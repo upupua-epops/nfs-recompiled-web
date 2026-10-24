@@ -2,6 +2,7 @@
 #include <lib/thread.h>
 #include <SDL3/SDL.h>
 #include <cstring>
+#include <lib/webdiagnostics.h>
 
 #define WM_KEYDOWN  0x0100
 #define WM_KEYUP    0x0101
@@ -59,8 +60,25 @@ WindowClass::~WindowClass()
 }
 
 Window::Window(const char *title, int /*x*/, int /*y*/, int w, int h)
-    :   m_window(SDL_CreateWindow(title, w, h, SDL_WINDOW_RESIZABLE|SDL_WINDOW_OPENGL))
+    :   m_window(nullptr)
 {
+#ifdef __EMSCRIPTEN__
+    traceWebCanvas("before SDL_CreateWindow");
+    bool profile = SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+    traceWebGraphics("SDL_GL_SetAttribute ES profile", nullptr, nullptr, profile, profile ? nullptr : SDL_GetError());
+    NFS2_ASSERT(profile);
+    bool major = SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+    traceWebGraphics("SDL_GL_SetAttribute major=3", nullptr, nullptr, major, major ? nullptr : SDL_GetError());
+    NFS2_ASSERT(major);
+    bool minor = SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+    traceWebGraphics("SDL_GL_SetAttribute minor=0", nullptr, nullptr, minor, minor ? nullptr : SDL_GetError());
+    NFS2_ASSERT(minor);
+#endif
+    m_window = SDL_CreateWindow(title, w, h, SDL_WINDOW_RESIZABLE|SDL_WINDOW_OPENGL);
+#ifdef __EMSCRIPTEN__
+    traceWebGraphics("SDL_CreateWindow", m_window, nullptr, m_window != nullptr, m_window ? nullptr : SDL_GetError());
+    NFS2_ASSERT(m_window);
+#endif
     if (!m_window)
     {
         SDL_LogError(SDL_LOG_CATEGORY_VIDEO, "Failed to create window: %s", SDL_GetError());

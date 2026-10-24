@@ -229,6 +229,9 @@ void ExitProcess(WinApplication* app, x86::CPU& cpu,
 {
     NFS2_USE(app);
     NFS2_USE(uExitCode);
+#ifdef __EMSCRIPTEN__
+    SDL_Log("[process] ExitProcess(%u): terminating translated thread", unsigned(uExitCode));
+#endif
     win32::Window::postMessage(0, 0x0012, 0, 0);
     cpu.terminate = true;
 }

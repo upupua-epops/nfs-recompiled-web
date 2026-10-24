@@ -1,3 +1,4 @@
+#include <lib/webperformance.h>
 #include <lib/thread.h>
 #include <lib/event.h>
 #include <lib/window.h>
@@ -43,6 +44,11 @@ Thread::Thread(WinApplication *app, x86::reg32 method, x86::reg32 parameter, x86
     ,   m_thread(SDL_CreateThread(&run, "thread", this))
 {
     m_refCount->value = 1;
+#if defined(__EMSCRIPTEN__) && defined(NFS_WEB_DIAGNOSTICS)
+    SDL_Log("[thread] SDL_CreateThread entry=0x%08x flags=0x%x pointer=%p id=%u error=\"%s\"",
+            unsigned(method), unsigned(flags), static_cast<void*>(m_thread), unsigned(m_data.m_threadId),
+            m_thread ? "" : SDL_GetError());
+#endif
 }
 
 Thread::~Thread()
@@ -90,6 +96,7 @@ x86::reg32 Thread::threadId() const
 
 void Thread::sleep(x86::reg32 milliseconds)
 {
+    webperf::Scope measured(webperf::Sleep);
     SDL_Delay(milliseconds);
 }
 

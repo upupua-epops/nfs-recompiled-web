@@ -65,6 +65,12 @@ MMRESULT timeSetEvent(WinApplication* app, x86::CPU& cpu,
     if (!cpu.terminate)
     {
         win32::Timer* timer = new win32::Timer(uDelay, app, lpTimeProc, dwUser);
+        if (!timer->valid())
+        {
+            SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "timeSetEvent failed: %s", SDL_GetError());
+            delete timer;
+            return 0;
+        }
         return app->allocateResource(timer);
     }
     else

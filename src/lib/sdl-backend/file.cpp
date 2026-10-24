@@ -1,3 +1,4 @@
+#include <lib/webperformance.h>
 #include <lib/file.h>
 #include <sys/types.h>
 #include <sys/stat.h>
@@ -181,6 +182,10 @@ FileEnumerator::FileEnumerator(const char* filename)
         filePattern = m_pattern;
     }
     dirPath = resolvePathCaseInsensitive(dirPath);
+#if defined(__EMSCRIPTEN__) && defined(NFS_WEB_DIAGNOSTICS)
+    std::fprintf(stderr, "[files] FindFirstFile guest=\"%s\" mapped=\"%s\" directory=\"%s\" mask=\"%s\"\n",
+                 filename, m_pattern.c_str(), dirPath.c_str(), filePattern.c_str());
+#endif
     DIR* d = opendir(dirPath.c_str());
     if (d)
     {
@@ -203,6 +208,9 @@ FileEnumerator::FileEnumerator(const char* filename)
         }
         closedir(d);
     }
+#if defined(__EMSCRIPTEN__) && defined(NFS_WEB_DIAGNOSTICS)
+    std::fprintf(stderr, "[files] FindFirstFile matches=%zu\n", m_files.size());
+#endif
 #endif
 }
 
@@ -285,6 +293,7 @@ File::File(const char* path, x86::reg32 mode, x86::reg32 flags, x86::reg32 creat
     m_file = _open(m_filename.c_str(), openFlags, 0664);
     if (m_file == -1)
     {
+        webperf::add(webperf::FileErrors);
         SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "unable to open file %s", m_filename.c_str());
     }
     else
@@ -326,7 +335,9 @@ x86::reg32 File::seek(x86::reg32 mode, x86::sreg32 offset)
 
 x86::reg32 File::read(void* buffer, x86::reg32 max, x86::reg32* totalRead)
 {
+    webperf::Scope measured(webperf::FileRead);
     *totalRead = ::_read(m_file, buffer, max);
+    if (*totalRead != x86::reg32(-1)) webperf::add(webperf::ReadBytes, *totalRead);
     return *totalRead != x86::reg32(-1); //*totalRead == max;
 }
 

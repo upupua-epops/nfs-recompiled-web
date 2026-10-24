@@ -4,6 +4,21 @@ Readme and CMakeLists mostly AI-generated.
 
 # nfs-recompiled
 
+The experimental NFS III browser build, local data preparation, current blockers,
+and full-race acceptance procedure are documented in [docs/web-port.md](docs/web-port.md).
+The user manually completed a full race in Safari 26.2 with build
+`nfs3-perf-20261024T205132Z`. This validates that run only; automation did not
+complete it. See [docs/manual-validation.md](docs/manual-validation.md) for scope
+and remaining limitations.
+The first Safari startup failure and its diagnostic regression checks are described
+in [docs/startup-diagnostics.md](docs/startup-diagnostics.md).
+The Safari renderer checks are recorded in
+[docs/renderer-diagnostics.md](docs/renderer-diagnostics.md); the subsequent timer
+and data-path fixes are in [docs/timer-diagnostics.md](docs/timer-diagnostics.md).
+Local tests use port 8001.
+The current performance build, Safari measurements, isolated log-view fix and
+remaining full-race checks are in [docs/performance-diagnostics.md](docs/performance-diagnostics.md).
+
 A static recompilation of **Need for Speed II: Special Edition** and **Need for Speed III: Hot Pursuit** from their original Win32 x86 executables into portable C++ that runs natively on Linux (and potentially other platforms). This is a toy project and not meant to be serious. But it works.
 
 <a href="screenshots/nfsiise-1.png"><img src="screenshots/nfsiise-1.png" alt="nfs2 intro video" width="50%"></a>

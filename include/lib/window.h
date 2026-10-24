@@ -4,6 +4,9 @@
 #include <lib/winapp.h>
 #include <winapi/types.h>
 #include <SDL3/SDL.h>
+#ifdef __EMSCRIPTEN__
+#include <memory>
+#endif
 
 namespace win32
 {
@@ -37,6 +40,9 @@ public:
 
 private:
     SDL_Window*     m_window;
+#ifdef __EMSCRIPTEN__
+    std::weak_ptr<void> m_webContext;
+#endif
 };
 
 }

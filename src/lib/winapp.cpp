@@ -1,7 +1,11 @@
+#include <lib/webperformance.h>
 #include <lib/winapp.h>
 #include <lib/mutex.h>
 #include <lib/event.h>
 #include <lib/library.h>
+#ifdef __EMSCRIPTEN__
+#include <lib/timer.h>
+#endif
 #include <lib/registry.h>
 #include <winapi/types.h>
 #include <SDL3/SDL.h>
@@ -79,6 +83,9 @@ WinApplication::WinApplication(const char* appName, x86::reg32 baseAddress, cons
 
 WinApplication::~WinApplication()
 {
+#ifdef __EMSCRIPTEN__
+    Timer::shutdown();
+#endif
     delete m_appNameW;
     delete m_appName;
     m_resourceContext->lock();
@@ -192,6 +199,7 @@ int WinApplication::runThread(x86::CPU& cpu, x86::reg32 entryPoint, x86::reg32 p
         cpu.init(threadStorage.getBlockStart(), entryPoint);
         getMemory<Mutex*>(cpu.efs + 8) = threadLock ? m_executionContext : nullptr;
         LockContext ctx(*this, cpu);
+        if (entryPoint == 0x48ed30) webperf::timerEntered();
         cpu.esp = threadStack.getBlockStart() + threadStack.getBlockSize() - 8;
         getMemory<x86::reg32>(cpu.esp + 4) = parameter;
         getMemory<x86::reg32>(cpu.esp) = cpu.ip;

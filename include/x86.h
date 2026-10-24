@@ -4,7 +4,12 @@
 #include    <cstdint>
 #include    <cstdlib>
 
-#ifdef _MSC_VER
+#ifdef __EMSCRIPTEN__
+# include <cstdio>
+# define NFS2_ASSERT(x)         \
+    do { if (!(x)) { std::fprintf(stderr, "Assertion failed: %s (%s:%d)\n", \
+        #x, __FILE__, __LINE__); __builtin_trap(); } } while (0)
+#elif defined(_MSC_VER)
 # define __restrict__ __restrict
 # define NFS2_ASSERT(x)         \
     if (! (x)) __debugbreak()

@@ -1,3 +1,4 @@
+#include <lib/webperformance.h>
 #include <lib/memmap.h>
 #include <SDL3/SDL.h>
 #include <vector>
@@ -8,6 +9,11 @@
 #endif
 #include <lib/mutex.h>
 #include <cstdlib>
+#if defined(__EMSCRIPTEN__) && defined(NFS_WEB_DIAGNOSTICS)
+#include <atomic>
+#include <cerrno>
+#include <cstdio>
+#endif
 
 namespace win32
 {
@@ -61,7 +67,22 @@ static void protect(void* mem, x86::reg32 size, bool read, bool write)
     uintptr_t addr = reinterpret_cast<uintptr_t>(mem);
     uintptr_t alignedAddr = addr & ~uintptr_t(4095);
     x86::reg32 alignedSize = ((addr - alignedAddr) + size + 4095) & ~4095u;
+    webperf::add(webperf::MemoryProtectCalls);
     int ret = mprotect(reinterpret_cast<void*>(alignedAddr), alignedSize, protection);
+#if defined(__EMSCRIPTEN__) && defined(NFS_WEB_DIAGNOSTICS)
+    const int resultErrno = errno;
+    static std::atomic<unsigned> reports{0};
+    if (reports.fetch_add(1, std::memory_order_relaxed) < 16 || ret != 0)
+    {
+        std::fprintf(stderr, "[memory] mprotect address=%p size=%u prot=0x%x return=%d errno=%d (errno meaningful only on failure)\n",
+                     reinterpret_cast<void*>(alignedAddr), unsigned(alignedSize), protection, ret, resultErrno);
+    }
+    errno = resultErrno;
+#endif
+    if (ret != 0) {
+        webperf::add(webperf::MemoryProtectFailures);
+        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "mprotect failed: return=%d address=%p size=%u", ret, mem, unsigned(size));
+    }
     NFS2_ASSERT(ret == 0);
 #endif
 }

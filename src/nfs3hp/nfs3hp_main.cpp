@@ -3,6 +3,9 @@
 #include <lib/registry.h>
 #include <nfs3hp.h>
 #include <string>
+#ifdef __EMSCRIPTEN__
+#include <web_build_info.h>
+#endif
 
 static std::string getExeDirectory(const char* argv0)
 {
@@ -33,7 +36,15 @@ int main(int argc, char* argv[])
         win32::File::setDataDirectory(exeDir.c_str());
         win32::File::setCdDirectory(exeDir.c_str());
     }
-    SDL_Init(SDL_INIT_EVENTS|SDL_INIT_VIDEO|SDL_INIT_AUDIO|SDL_INIT_JOYSTICK);
+    if (!SDL_Init(SDL_INIT_EVENTS|SDL_INIT_VIDEO|SDL_INIT_AUDIO|SDL_INIT_JOYSTICK))
+    {
+        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "SDL initialization failed: %s", SDL_GetError());
+        return 1;
+    }
+#ifdef __EMSCRIPTEN__
+    SDL_Log("[build] worker runtime %s; WebGL main-thread proxy via OFFSCREEN_FRAMEBUFFER", NFS_WEB_BUILD_ID);
+    SDL_Log("NFS III WebAssembly: SDL initialized; original translated game logic, WebGL2, pthreads, SIMD");
+#endif
     {
         nfs3hp::Application app("nfs3.exe");
         app.addRegistryKey(win32::HKEY_LOCAL_MACHINE, "SOFTWARE\\Electronic Arts\\Need For Speed III", "3D Device Description", new win32::RegistryValue("3Dfx Voodoo 2"));

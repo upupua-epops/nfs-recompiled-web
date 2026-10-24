@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NFS III browser development build</title>
+<style>
+  body { margin: 24px auto; max-width: 1000px; padding: 0 16px; background: #15171b; color: #eee; font: 16px system-ui; }
+  canvas { display: block; max-width: 100%; width: 800px; height: auto; background: black; }
+  button { padding: 10px 16px; margin: 8px 8px 16px 0; cursor: pointer; }
+  textarea { display: block; width: 100%; height: 180px; background: #080a0d; color: #cbd5e1; }
+</style>
+<h1>Need for Speed III: Hot Pursuit</h1>
+<p id="build">Build: @NFS_WEB_BUILD_ID@</p>
+<p id="status" role="status">Loading the engine and original game data…</p>
+<p id="metrics" aria-live="polite">Performance samples appear every five seconds.</p>
+<button id="start" disabled>Start game</button>
+<button id="audio">Enable audio</button>
+<button id="download">Download log</button>
+<select id="phase" aria-label="Measured game phase"><option>intro</option><option>menu</option><option>race</option></select>
+<button id="mark">Mark phase</button>
+<pre id="game-message" role="alert" hidden style="white-space:pre-wrap"></pre>
+<canvas id="canvas" width="800" height="600" tabindex="0" aria-label="Game"></canvas>
+<p>Click the game to focus it. Use the game's control settings to confirm the driving keys. Reload to restart.</p>
+<textarea id="log" aria-label="Diagnostic log preview; Download log includes full samples" wrap="off" readonly></textarea>
+<script>
+  const status = document.getElementById('status');
+  const canvas = document.getElementById('canvas');
+  const start = document.getElementById('start');
+  const output = document.getElementById('log');
+  const logLines = [];
+  const expectedBuild = '@NFS_WEB_BUILD_ID@';
+  const immediateLogView = new URL(location.href).searchParams.get('logView') === 'immediate';
+  const unboundedLogView = new URL(location.href).searchParams.get('logView') === 'unbounded';
+  output.wrap = immediateLogView || unboundedLogView ? 'soft' : 'off';
+  const previewLines = [];
+  let previewCharacters = 0;
+  let logDirty = false;
+  function refreshLog() {
+    if (!logDirty) return;
+    const began = performance.now();
+    output.value = (immediateLogView || unboundedLogView) ? logLines.slice(-1500).join('\n') : previewLines.join('\n');
+    output.scrollTop = output.scrollHeight;
+    logDirty = false;
+    if (typeof perf !== 'undefined') { perf.add('logUiMs', performance.now()-began); perf.add('logUiUpdates'); }
+  }
+  function log(message) {
+    const timestamp = new Date().toISOString() + ' ';
+    const text = String(message);
+    logLines.push(timestamp + text);
+    // Histogram JSON stays in the complete downloadable log. The live view is
+    // bounded independently, so long sessions cannot grow layout work forever.
+    const preview = timestamp + (text.startsWith('[perf] ') ? '[perf] Full aggregate sample recorded; use Download log.' : text);
+    previewLines.push(preview); previewCharacters += preview.length;
+    while (previewLines.length > 200 || (previewCharacters > 32768 && previewLines.length > 1))
+      previewCharacters -= previewLines.shift().length;
+    logDirty = true;
+    if (typeof perf !== 'undefined') { perf.add('logLines'); perf.add('logCharacters', String(message).length); }
+    if (immediateLogView) refreshLog();
+  }
+  @NFS_WEB_PERFORMANCE_JS@
+  setInterval(refreshLog, 250);
+  log('[build] page=' + expectedBuild + '; URL=' + location.href);
+  window.addEventListener('error', event => {
+    status.textContent = 'Browser reported an error. Download the log.';
+    log('[browser error] ' + event.message + '; ' + (event.error?.name || '') + ': ' +
+        (event.error?.message || '') + '\n' + (event.error?.stack || ''));
+  });
+  window.addEventListener('unhandledrejection', event => {
+    status.textContent = 'Browser reported an unhandled rejection. Download the log.';
+    log('[unhandled rejection] ' + String(event.reason) + '\n' + (event.reason?.stack || ''));
+  });
+  canvas.addEventListener('contextmenu', event => event.preventDefault());
+  canvas.addEventListener('click', () => canvas.focus());
+  canvas.addEventListener('keydown', event => {
+    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Tab'].includes(event.code)) event.preventDefault();
+  });
+  canvas.addEventListener('webglcontextlost', event => {
+    event.preventDefault();
+    status.textContent = 'Graphics context lost. Download the log and reload.';
+    log('WebGL context lost');
+  });
+  var Module = {
+    canvas,
+    noInitialRun: true,
+    locateFile(path, prefix) {
+      const url = new URL(path, prefix || document.baseURI);
+      url.searchParams.set('build', expectedBuild);
+      return url.href;
+    },
+    preRun: [() => {
+      // Emscripten's file packager omits empty directories from the CD.
+      for (const directory of ['/game/fedata/save', '/game/fedata/speeds', '/game/fedata/stats/prh'])
+        Module.FS.mkdirTree(directory);
+    }],
+    print: message => log(message),
+    printErr: message => {
+      // Keep the first occurrence and aggregate only this known SDK warning.
+      // Unexpected errors, fatal messages and failed mprotect checks stay intact.
+      const warning = 'warning: unsupported syscall: __syscall_mprotect';
+      if (!immediateLogView && String(message) === warning) {
+        perf.add('mprotectWarnings');
+        if (Module.nfsMprotectWarningSeen) return;
+        Module.nfsMprotectWarningSeen = true;
+        log(warning + ' (further occurrences counted in [perf])');
+      } else log(message);
+    },
+    onGameMessage(report) {
+      const panel = document.getElementById('game-message');
+      panel.textContent = report.caption + '\n\n' + report.message;
+      panel.hidden = false;
+      status.textContent = 'The game reported a message. Download the log for diagnosis.';
+      log('[messagebox UI] mainRuntimeThread=' + report.mainRuntimeThread +
+          '; type=0x' + (report.type >>> 0).toString(16) + '\n' +
+          report.caption + '\n' + report.message);
+    },
+    setStatus: message => { if (message) status.textContent = message; },
+    onAbort: reason => { status.textContent = 'Engine stopped. Download the log.'; log(reason); },
+    onExit: code => { status.textContent = 'Engine exited (' + code + ').'; log('Exit code: ' + code); },
+    onRuntimeInitialized() {
+      const runtimeBuild = typeof Module._nfs_web_build_id === 'function'
+        ? Module.UTF8ToString(Module._nfs_web_build_id()) : 'missing';
+      log('[build] WASM=' + runtimeBuild + '; page=' + expectedBuild);
+      if (runtimeBuild !== expectedBuild) {
+        status.textContent = 'Build mismatch. Reload from the current project server.';
+        return;
+      }
+      log('Runtime ready; crossOriginIsolated=' + window.crossOriginIsolated + '; ' + navigator.userAgent);
+      if (!window.crossOriginIsolated) {
+        status.textContent = 'Thread isolation is unavailable. Start the supplied local server.';
+        return;
+      }
+      try { Module.FS.stat('/game/install.win'); }
+      catch (_) { status.textContent = 'Game data missing. Prepare data and rebuild using scripts/build-web.sh.'; return; }
+      status.textContent = 'Ready. Start the game, then enable audio if needed.';
+      start.disabled = false;
+    }
+  };
+  start.addEventListener('click', () => {
+    start.disabled = true;
+    canvas.focus();
+    status.textContent = 'Starting the game…';
+    log('Starting with data/CD root /game');
+    perf.mark('intro');
+    Module.callMain(['/game']);
+  });
+  document.getElementById('mark').addEventListener('click', () => {
+    perf.mark(document.getElementById('phase').value); canvas.focus();
+  });
+  document.getElementById('audio').addEventListener('click', async () => {
+    const context = Module.SDL3?.audioContext;
+    if (context) {
+      try { await context.resume(); log('Audio context: ' + context.state); }
+      catch (error) { log('Audio resume failed: ' + error); }
+    } else log('Audio is not initialized yet. Try again after the game starts.');
+    canvas.focus();
+  });
+  document.getElementById('download').addEventListener('click', () => {
+    perf.collect(); refreshLog();
+    const url = URL.createObjectURL(new Blob([logLines.join('\n')], { type: 'text/plain' }));
+    const link = document.createElement('a');
+    link.href = url; link.download = expectedBuild + '-browser-log.txt'; link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
+</script>
+<template id="engine-loader">{{{ SCRIPT }}}</template>
+<script>
+  // Keep Emscripten's generated script tag inert until the server confirms the
+  // build. The versioned script URL is inherited by its pthread workers.
+  (async () => {
+    try {
+      const response = await fetch('build-info.json?build=' + expectedBuild, {cache: 'no-store'});
+      if (!response.ok) throw new Error('Build metadata HTTP ' + response.status);
+      const info = await response.json();
+      const servedBuild = response.headers.get('X-NFS-Build-ID');
+      log('[build] server=' + info.id + '; HTTP header=' + servedBuild);
+      if (info.id !== expectedBuild || servedBuild !== expectedBuild)
+        throw new Error('Page/server build mismatch. Restart the project server and reload.');
+      const original = document.getElementById('engine-loader').content.querySelector('script[src]');
+      if (!original) throw new Error('Generated engine script tag is missing');
+      const script = document.createElement('script');
+      const url = new URL(original.getAttribute('src'), document.baseURI);
+      url.searchParams.set('build', expectedBuild);
+      script.src = url.href;
+      script.onerror = () => { status.textContent = 'Engine script failed to load.'; log('Script load failed: ' + script.src); };
+      log('[build] engine=' + script.src);
+      document.body.appendChild(script);
+    } catch (error) {
+      status.textContent = 'Build verification failed. Download the log.';
+      log(error.stack || error);
+    }
+  })();
+</script>
+</html>

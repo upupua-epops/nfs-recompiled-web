@@ -23,6 +23,9 @@ private:
     std::string m_name;
     x86::reg32  m_owner;
     x86::reg32  m_count;
+#ifdef NFS_WEB_PERFORMANCE
+    double m_holdStart = 0;
+#endif
 };
 
 }

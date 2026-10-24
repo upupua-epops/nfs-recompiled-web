@@ -1,0 +1,4 @@
+#ifndef NFS_WEB_BUILD_INFO_H_
+#define NFS_WEB_BUILD_INFO_H_
+#define NFS_WEB_BUILD_ID "@NFS_WEB_BUILD_ID@"
+#endif

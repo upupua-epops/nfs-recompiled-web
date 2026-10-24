@@ -1,3 +1,4 @@
+#include <lib/webperformance.h>
 #include <lib/audio.h>
 #include <lib/mutex.h>
 #include <SDL3/SDL.h>
@@ -47,6 +48,8 @@ void AudioDevice::stop(AudioBuffer* buffer)
 
 void AudioDevice::audioCallback22050(void* userdata, SDL_AudioStream* stream, int additional_amount, int /*total_amount*/)
 {
+    webperf::Scope measured(webperf::AudioFeed);
+    webperf::add(webperf::AudioRequestedBytes, additional_amount);
     AudioDevice* audio = reinterpret_cast<AudioDevice*>(userdata);
     std::vector<x86::reg8> buffer(additional_amount, 0);
     for (std::vector<AudioBuffer*>::iterator it = audio->m_playingBuffers.begin();
@@ -55,7 +58,9 @@ void AudioDevice::audioCallback22050(void* userdata, SDL_AudioStream* stream, in
     {
         (*it)->audioCallback22050(buffer.data(), additional_amount);
     }
-    SDL_PutAudioStreamData(stream, buffer.data(), additional_amount);
+    if (!SDL_PutAudioStreamData(stream, buffer.data(), additional_amount))
+        SDL_LogError(SDL_LOG_CATEGORY_AUDIO, "SDL_PutAudioStreamData: %s", SDL_GetError());
+    else webperf::add(webperf::AudioFedBytes, additional_amount);
     return;
 }
 
@@ -100,6 +105,8 @@ void AudioBuffer::audioCallback22050(x86::reg8* stream, int len)
     x86::reg32 stop = start + len;
     if (stop > m_playStop)
     {
+        webperf::add(webperf::AudioShortBytes, stop-m_playStop);
+        webperf::add(webperf::AudioShortEvents);
         stop = m_playStop;
         len = stop - start;
     }
@@ -168,6 +175,7 @@ x86::reg32 AudioBuffer::lock()
 void AudioBuffer::unlock(x86::reg32 bufferWritten)
 {
     SDL_LockAudioStream(m_device->stream());
+    webperf::add(webperf::AudioWrittenBytes, bufferWritten);
     m_playStop += bufferWritten;
     SDL_UnlockAudioStream(m_device->stream());
 }

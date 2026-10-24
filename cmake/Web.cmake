@@ -1,0 +1,49 @@
+# Emscripten supplies SDL3 as a source port; keep desktop dependency discovery
+# out of this cross build. All objects must agree on threading and SIMD flags.
+set(NFS3_WEB_DATA_DIR "" CACHE PATH "Prepared original game data (kept outside Git)")
+option(NFS_WEB_DIAGNOSTIC_TESTS "Build worker diagnostics and original startup-check probes" OFF)
+option(NFS_WEB_PERFORMANCE "Collect aggregated browser performance counters" ON)
+set(NFS_WEB_FLAVOR "debug" CACHE STRING "Visible build profile")
+string(TIMESTAMP NFS_WEB_BUILD_ID "nfs3-${NFS_WEB_FLAVOR}-%Y%m%dT%H%M%SZ" UTC)
+file(READ "${CMAKE_SOURCE_DIR}/web/performance.js" NFS_WEB_PERFORMANCE_JS)
+file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/generated")
+configure_file(web/build-info.h.in "${CMAKE_BINARY_DIR}/generated/web_build_info.h" @ONLY)
+configure_file(web/shell.html "${CMAKE_BINARY_DIR}/web-shell.html" @ONLY)
+file(WRITE "${CMAKE_BINARY_DIR}/web-build-id.txt" "${NFS_WEB_BUILD_ID}\n")
+add_library(nfs_web_platform INTERFACE)
+target_include_directories(nfs_web_platform INTERFACE "${CMAKE_BINARY_DIR}/generated")
+target_compile_features(nfs_web_platform INTERFACE cxx_std_17)
+target_compile_options(nfs_web_platform INTERFACE
+    -pthread -msimd128 -msse2 -sUSE_SDL=3
+    "$<$<CONFIG:Debug>:-O1>" "$<$<CONFIG:Debug>:-g3>"
+    "$<$<CONFIG:Debug>:-fno-inline-functions>")
+target_compile_definitions(nfs_web_platform INTERFACE
+    "$<$<BOOL:${NFS_WEB_PERFORMANCE}>:NFS_WEB_PERFORMANCE=1>"
+    "$<$<CONFIG:Debug>:NFS_WEB_DIAGNOSTICS=1>")
+target_link_options(nfs_web_platform INTERFACE
+    -pthread -msimd128 -msse2 -sUSE_SDL=3
+    -sPROXY_TO_PTHREAD=1
+    -sPTHREAD_POOL_SIZE=8
+    -sALLOW_MEMORY_GROWTH=1
+    -sINITIAL_MEMORY=268435456
+    -sSTACK_SIZE=4194304
+    -sDEFAULT_PTHREAD_STACK_SIZE=4194304
+    -sMIN_WEBGL_VERSION=2
+    -sMAX_WEBGL_VERSION=2
+    -sGL_ENABLE_GET_PROC_ADDRESS=1
+    -sOFFSCREEN_FRAMEBUFFER=1
+    "$<IF:$<CONFIG:Debug>,-sASSERTIONS=2,-sASSERTIONS=1>"
+    -sEXPORTED_RUNTIME_METHODS=callMain,FS,UTF8ToString
+    -sINVOKE_RUN=0
+    -sEXIT_RUNTIME=1
+    "$<$<CONFIG:Debug>:-g3>"
+    "$<$<CONFIG:Debug>:--emit-symbol-map>"
+    "$<$<CONFIG:Debug>:-sSTACK_OVERFLOW_CHECK=2>"
+    "$<$<CONFIG:Debug>:-sGL_ASSERTIONS=1>")
+target_compile_options(nfs_web_platform INTERFACE "$<$<CONFIG:Release>:-O3>" "$<$<CONFIG:Release>:-g2>")
+target_link_options(nfs_web_platform INTERFACE
+    "$<$<CONFIG:Release>:-O3>" "$<$<CONFIG:Release>:-g2>"
+    "$<$<CONFIG:Release>:--emit-symbol-map>"
+    "$<$<BOOL:${NFS_WEB_PERFORMANCE}>:-Wl,--wrap=emscripten_wait_for_call_v>"
+    "$<$<BOOL:${NFS_WEB_PERFORMANCE}>:-Wl,--wrap=emscripten_async_run_in_main_thread>")
+add_library(SDL3::SDL3 ALIAS nfs_web_platform)

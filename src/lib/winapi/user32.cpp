@@ -3,6 +3,7 @@
 #include <lib/window.h>
 #include <cctype>
 #include <SDL3/SDL.h>
+#include <lib/webdiagnostics.h>
 
 namespace win32 { namespace user32
 {
@@ -373,11 +374,17 @@ int MessageBoxA(WinApplication* app, x86::CPU& cpu,
     NFS2_USE(app);
     NFS2_USE(cpu);
     NFS2_USE(hWnd);
+#ifdef __EMSCRIPTEN__
+    reportWebMessageBox(lpCaption, lpText, uType, cpu);
+#else
     Uint32 type = 0;
     if (uType & 0x0001) type |= SDL_MESSAGEBOX_ERROR;
     if (uType & 0x0002) type |= SDL_MESSAGEBOX_WARNING;
     if (uType & 0x0000) type |= SDL_MESSAGEBOX_INFORMATION;
     SDL_ShowSimpleMessageBox(type, lpCaption, lpText, nullptr);
+#endif
+    // Keep the existing return convention. In particular, do not clear
+    // cpu.terminate or skip the caller's fatal-error / ExitProcess path.
     return 0;
 }
 

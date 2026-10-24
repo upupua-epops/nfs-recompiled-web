@@ -1,12 +1,21 @@
+#include <lib/webperformance.h>
 #include <lib/gliderenderer.h>
 #include <lib/renderer.h>
 #include <lib/glidetmu.h>
 #include <SDL3/SDL.h>
+#ifdef __EMSCRIPTEN__
+#include <GLES3/gl3.h>
+#include <lib/webglperformance.h>
+#define NFS_SHADER_VERSION "#version 300 es\nprecision highp float;\nprecision highp int;\n"
+#else
 #include <SDL3/SDL_opengl.h>
+#define NFS_SHADER_VERSION "#version 400\n"
+#endif
 
 namespace win32
 {
 
+#ifndef __EMSCRIPTEN__
 static PFNGLBLENDFUNCSEPARATEPROC glBlendFuncSeparate;
 static PFNGLATTACHSHADERPROC glAttachShader;
 static PFNGLCOMPILESHADERPROC glCompileShader;
@@ -42,9 +51,10 @@ static PFNGLDELETERENDERBUFFERSPROC glDeleteRenderbuffers;
 static PFNGLBINDRENDERBUFFERPROC glBindRenderbuffer;
 static PFNGLRENDERBUFFERSTORAGEPROC glRenderbufferStorage;
 static PFNGLDRAWBUFFERSPROC glDrawBuffers;
+#endif
 
 static const char g_glVertexShader[] = ""
-"#version 400\n"
+NFS_SHADER_VERSION
 "in vec3 g_position;"
 "in vec4 g_color;"
 "in vec2 g_texCoord;"
@@ -65,7 +75,7 @@ static const char g_glVertexShader[] = ""
 "}";
 
 static const char g_glFragmentShader[] =
-"#version 400\n"
+NFS_SHADER_VERSION
 "in vec3 v_texCoord;"
 "in vec4 v_color;"
 "flat in vec4 v_combine;"
@@ -75,8 +85,8 @@ static const char g_glFragmentShader[] =
 ""
 "vec4 getColor(vec2 coords)"
 "{"
-"    vec2 texCoords = (v_atlasInfo.pq + clamp(coords, 0, v_atlasInfo.t-1))/v_atlasInfo.s;"
-"    return texture2D(u_texture, texCoords);"
+"    vec2 texCoords = (v_atlasInfo.pq + clamp(coords, vec2(0.0), vec2(v_atlasInfo.t-1.0)))/v_atlasInfo.s;"
+"    return texture(u_texture, texCoords);"
 "}"
 "void main()"
 "{"
@@ -85,10 +95,10 @@ static const char g_glFragmentShader[] =
 "    vec2 tex2mod = mod(vec2(texelPos.x+0.25, texelPos.y-0.25), v_atlasInfo.t);"
 "    vec2 tex3mod = mod(vec2(texelPos.x-0.25, texelPos.y+0.25), v_atlasInfo.t);"
 "    vec2 tex4mod = mod(vec2(texelPos.x+0.25, texelPos.y+0.25), v_atlasInfo.t);"
-"    vec2 tex1clamp = clamp(vec2(texelPos.x-0.25, texelPos.y-0.25), 0, v_atlasInfo.t);"
-"    vec2 tex2clamp = clamp(vec2(texelPos.x+0.25, texelPos.y-0.25), 0, v_atlasInfo.t);"
-"    vec2 tex3clamp = clamp(vec2(texelPos.x-0.25, texelPos.y+0.25), 0, v_atlasInfo.t);"
-"    vec2 tex4clamp = clamp(vec2(texelPos.x+0.25, texelPos.y+0.25), 0, v_atlasInfo.t);"
+"    vec2 tex1clamp = clamp(vec2(texelPos.x-0.25, texelPos.y-0.25), vec2(0.0), vec2(v_atlasInfo.t));"
+"    vec2 tex2clamp = clamp(vec2(texelPos.x+0.25, texelPos.y-0.25), vec2(0.0), vec2(v_atlasInfo.t));"
+"    vec2 tex3clamp = clamp(vec2(texelPos.x-0.25, texelPos.y+0.25), vec2(0.0), vec2(v_atlasInfo.t));"
+"    vec2 tex4clamp = clamp(vec2(texelPos.x+0.25, texelPos.y+0.25), vec2(0.0), vec2(v_atlasInfo.t));"
 "    vec2 tex1 = mix(tex1clamp, tex1mod, v_combine.p);"
 "    vec2 tex2 = mix(tex2clamp, tex2mod, v_combine.p);"
 "    vec2 tex3 = mix(tex3clamp, tex3mod, v_combine.p);"
@@ -125,6 +135,7 @@ GlideRenderer::GlideRenderer(Renderer* renderer)
     m_tmus[0] = new GlideTMU(s_atlasSize);
     //m_tmus[1] = new GlideTMU(s_atlasSize);
     m_renderer->setCurrent();
+#ifndef __EMSCRIPTEN__
     glBlendFuncSeparate = (PFNGLBLENDFUNCSEPARATEPROC)SDL_GL_GetProcAddress("glBlendFuncSeparate");
     NFS2_ASSERT(glBlendFuncSeparate);
     glAttachShader = (PFNGLATTACHSHADERPROC)SDL_GL_GetProcAddress("glAttachShader");
@@ -195,6 +206,7 @@ GlideRenderer::GlideRenderer(Renderer* renderer)
     NFS2_ASSERT(glRenderbufferStorage);
     glDrawBuffers = (PFNGLDRAWBUFFERSPROC)SDL_GL_GetProcAddress("glDrawBuffers");
     NFS2_ASSERT(glDrawBuffers);
+#endif
 
     compileShaders();
     glGenTextures(1, &m_atlas);
@@ -230,9 +242,11 @@ GlideRenderer::GlideRenderer(Renderer* renderer)
 
 GlideRenderer::~GlideRenderer()
 {
+    m_renderer->setCurrent();
     delete[] m_vertices;
     delete m_tmus[0];
     glDeleteFramebuffers(1, &m_framebuffer);
+    m_renderer->clearCurrent();
 }
 
 void GlideRenderer::compileShaders()
@@ -261,6 +275,7 @@ void GlideRenderer::compileShaders()
             SDL_LogError(SDL_LOG_CATEGORY_RENDER, "%s", log);
             free(log);
         }
+        NFS2_ASSERT(status);
     }
     fragmentShader = glCreateShader(GL_FRAGMENT_SHADER);
     glShaderSource(fragmentShader, 1, &fragmentShaderSrc, &fragmentShaderLen);
@@ -279,6 +294,7 @@ void GlideRenderer::compileShaders()
             SDL_LogError(SDL_LOG_CATEGORY_RENDER, "%s", log);
             free(log);
         }
+        NFS2_ASSERT(status);
     }
 
     m_shaderProgram = glCreateProgram();
@@ -299,6 +315,7 @@ void GlideRenderer::compileShaders()
             SDL_LogError(SDL_LOG_CATEGORY_RENDER, "%s", log);
             free(log);
         }
+        NFS2_ASSERT(status);
     }
     m_attributes[0] = glGetAttribLocation(m_shaderProgram, "g_position");
     m_attributes[1] = glGetAttribLocation(m_shaderProgram, "g_color");
@@ -316,7 +333,11 @@ void GlideRenderer::clear(x86::reg32 color)
     glBindFramebuffer(GL_FRAMEBUFFER, m_framebuffer);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m_renderer->m_texture, 0);
     glClearColor(float(color >> 16 & 0xff)/255.0f, float(color >> 8 & 0xff)/255.0f, float(color >> 0 & 0xff)/255.0f, 0.0f);
+#ifdef __EMSCRIPTEN__
+    glClearDepthf(1.0f);
+#else
     glClearDepth(1.0);
+#endif
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     m_renderer->clearCurrent();
@@ -339,15 +360,30 @@ void GlideRenderer::flush()
 
 void GlideRenderer::swap()
 {
+    webperf::frame(true);
+    const double began = webperf::now();
+    webperf::add(webperf::GlideVertices, m_vertexCount);
     m_renderer->setCurrent();
     glBindFramebuffer(GL_FRAMEBUFFER, m_framebuffer);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m_renderer->m_texture, 0);
+#ifndef __EMSCRIPTEN__
     const SDL_DisplayMode* mode = SDL_GetCurrentDisplayMode(SDL_GetPrimaryDisplay());
     SDL_GL_SetSwapInterval(mode ? (int)(mode->refresh_rate / 60) : 1);
+#endif
     if (m_vertexCount)
     {
         flush();
         glViewport(0, 0, m_renderer->m_width, m_renderer->m_height);
+#ifdef __EMSCRIPTEN__
+        float matrix[16] = {
+            2.0f / m_renderer->m_width, 0, 0, 0,
+            0, 2.0f / m_renderer->m_height, 0, 0,
+            0, 0, 2.0f / 65536.0f, 0,
+            -1, -1, -1, 1
+        };
+        glBindVertexArray(m_vertexArray);
+        glUseProgram(m_shaderProgram);
+#else
         glMatrixMode(GL_PROJECTION);
         glLoadIdentity();
         glOrtho(0, m_renderer->m_width, 0, m_renderer->m_height, 0, -65536.0f);
@@ -356,6 +392,7 @@ void GlideRenderer::swap()
         glUseProgram(m_shaderProgram);
         float matrix[16];
         glGetFloatv(GL_PROJECTION_MATRIX, matrix);
+#endif
         glUniformMatrix4fv(m_transform, 1, GL_FALSE, matrix);
         glBindTexture(GL_TEXTURE_2D, m_atlas);
         glBindBuffer(GL_ARRAY_BUFFER, m_vertexBuffer);
@@ -390,6 +427,7 @@ void GlideRenderer::swap()
             {
                 glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE, GL_ONE, GL_ZERO);
             }
+            webperf::add(webperf::GlideDraws);
             glDrawArrays(GL_TRIANGLES, first, it->lastTriangle-first);
             first = it->lastTriangle;
         }
@@ -401,6 +439,7 @@ void GlideRenderer::swap()
     glBindTexture(GL_TEXTURE_2D, m_renderer->m_texture);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    webperf::sample(webperf::GlideSubmit, webperf::now()-began);
     m_renderer->present();
     m_renderer->clearCurrent();
     m_vertexCount = 0;
@@ -470,6 +509,7 @@ void GlideRenderer::setTexture(x86::reg32 tmu, x86::reg32 address)
 void GlideRenderer::setTextureData(x86::reg32 tmu, x86::reg32 address, const void* data,
                                    x86::reg32 largeMipmap, x86::reg32 smallMipmap, TextureFormat format)
 {
+    webperf::Scope measured(webperf::TextureUpload);
     NFS2_ASSERT(tmu == 0);
     x86::reg32 largeMipmapSize = 256 >> largeMipmap;
     x86::reg32 smallMipmapSize = 256 >> smallMipmap;
@@ -527,7 +567,13 @@ void GlideRenderer::setTextureData(x86::reg32 tmu, x86::reg32 address, const voi
                 NFS2_ASSERT(false);
             }
         }
+#ifdef __EMSCRIPTEN__
+        for (x86::reg32 i = 0; i < largeMipmapSize*largeMipmapSize; ++i)
+            textureData[i] = __builtin_bswap32(textureData[i]);
+        glTexSubImage2D(GL_TEXTURE_2D, lod, x, y, largeMipmapSize, largeMipmapSize, GL_RGBA, GL_UNSIGNED_BYTE, textureData);
+#else
         glTexSubImage2D(GL_TEXTURE_2D, lod, x, y, largeMipmapSize, largeMipmapSize, GL_RGBA, GL_UNSIGNED_INT_8_8_8_8, textureData);
+#endif
         data = pixelData + largeMipmapSize * largeMipmapSize;
         break;
     }

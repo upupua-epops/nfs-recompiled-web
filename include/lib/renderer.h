@@ -7,6 +7,10 @@
 
 struct SDL_Renderer;
 struct SDL_Texture;
+struct SDL_Window;
+#ifdef __EMSCRIPTEN__
+#include <memory>
+#endif
 
 namespace win32
 {
@@ -45,8 +49,14 @@ private:
 private:
     WinApplication* m_application;
     Window*         m_window;
+    SDL_Window*     m_sdlWindow;
     void*           m_renderer;
     unsigned int    m_texture;
+#ifdef __EMSCRIPTEN__
+    std::shared_ptr<void> m_webContext;
+    unsigned int    m_presentProgram;
+    unsigned int    m_presentVertexArray;
+#endif
     MemMap*         m_videoMemory;
     x86::reg32      m_currentBuffer;
     x86::reg32      m_width;

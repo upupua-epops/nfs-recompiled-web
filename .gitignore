@@ -1,3 +1,9 @@
 build
 .vscode
 **/*.pyc
+
+# Local-only game resources, build output and host metadata
+/local/
+/build/
+.DS_Store
+__pycache__/

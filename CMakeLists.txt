@@ -40,8 +40,14 @@ if(TARGET_WINDOWS)
     set(SDL3_DIR "${CMAKE_SOURCE_DIR}/sdl3/cmake" CACHE PATH "SDL3 CMake directory")
 endif()
 
-find_package(SDL3 REQUIRED)
-find_package(OpenGL REQUIRED)
+if(EMSCRIPTEN)
+    include(cmake/Web.cmake)
+    set(NFS_GRAPHICS_TARGET nfs_web_platform)
+else()
+    find_package(SDL3 REQUIRED)
+    find_package(OpenGL REQUIRED)
+    set(NFS_GRAPHICS_TARGET OpenGL::GL)
+endif()
 
 # prefer modern imported targets if available
 if(TARGET SDL3::SDL3)
@@ -85,9 +91,9 @@ file(GLOB LIB_CPP_SOURCES
 
 # x87.asm provides 80-bit extended-precision FPU helpers and is only needed
 # (and only supported) on Linux with WITH_PEDANTIC_FPU=ON.
-if(WITH_PEDANTIC_FPU AND TARGET_WINDOWS)
+if(WITH_PEDANTIC_FPU AND (TARGET_WINDOWS OR EMSCRIPTEN))
     message(FATAL_ERROR
-        "WITH_PEDANTIC_FPU is not supported on Windows: the x87 NASM helper "
+        "WITH_PEDANTIC_FPU is not supported on Windows or WebAssembly: the x87 NASM helper "
         "relies on Linux-specific 80-bit long double ABI conventions.")
 endif()
 
@@ -107,7 +113,7 @@ endif()
 add_library(nfs_core STATIC ${LIB_CPP_SOURCES})
 target_include_directories(nfs_core PRIVATE
     ${CMAKE_SOURCE_DIR}/include)
-target_link_libraries(nfs_core PRIVATE ${SDL3_MAIN_TARGET} ${SDL3_LIB_TARGET} OpenGL::GL)
+target_link_libraries(nfs_core PRIVATE ${SDL3_MAIN_TARGET} ${SDL3_LIB_TARGET} ${NFS_GRAPHICS_TARGET})
 
 # helper function for adding the game executables
 function(add_game_exe name)
@@ -131,13 +137,39 @@ function(add_game_exe name)
 
     # adding the headers to the executable source list is what makes CMake
     # aware that the custom command must run before compilation starts.
-    add_executable(${name} ${GAME_SOURCES} ${DISASM_SOURCES} ${DISASM_HEADERS})
+    if(EMSCRIPTEN AND name STREQUAL "nfs3hp" AND NFS_WEB_DIAGNOSTIC_TESTS)
+        # Reuse the actual translated routines in the headless startup probe.
+        add_library(nfs3hp_translated OBJECT ${DISASM_SOURCES})
+        target_include_directories(nfs3hp_translated PRIVATE
+            ${CMAKE_SOURCE_DIR}/include ${game_src_dir}/disassembly)
+        target_link_libraries(nfs3hp_translated PRIVATE nfs_web_platform)
+        add_executable(${name} ${GAME_SOURCES} $<TARGET_OBJECTS:nfs3hp_translated> ${DISASM_HEADERS})
+    else()
+        add_executable(${name} ${GAME_SOURCES} ${DISASM_SOURCES} ${DISASM_HEADERS})
+    endif()
     set_source_files_properties(${DISASM_HEADERS} PROPERTIES HEADER_FILE_ONLY TRUE)
     target_include_directories(${name} PRIVATE
         ${game_src_dir}
         ${CMAKE_SOURCE_DIR}/src/${name}/disassembly
         ${CMAKE_SOURCE_DIR}/include)
-    target_link_libraries(${name} PRIVATE ${SDL3_MAIN_TARGET} nfs_core ${SDL3_LIB_TARGET} OpenGL::GL)
+    target_link_libraries(${name} PRIVATE ${SDL3_MAIN_TARGET} nfs_core ${SDL3_LIB_TARGET} ${NFS_GRAPHICS_TARGET})
+    if(EMSCRIPTEN)
+        set_target_properties(${name} PROPERTIES SUFFIX ".html")
+        target_link_options(${name} PRIVATE
+            "--shell-file=${CMAKE_BINARY_DIR}/web-shell.html")
+        set_property(TARGET ${name} APPEND PROPERTY LINK_DEPENDS
+            "${CMAKE_BINARY_DIR}/web-shell.html")
+        if(NFS3_WEB_DATA_DIR)
+            if(NOT EXISTS "${NFS3_WEB_DATA_DIR}/install.win")
+                message(FATAL_ERROR "NFS3_WEB_DATA_DIR must contain prepared install.win and original assets")
+            endif()
+            target_link_options(${name} PRIVATE
+                "--preload-file=${NFS3_WEB_DATA_DIR}@/game")
+            file(GLOB_RECURSE NFS_WEB_DATA_FILES CONFIGURE_DEPENDS
+                "${NFS3_WEB_DATA_DIR}/*")
+            set_property(TARGET ${name} APPEND PROPERTY LINK_DEPENDS ${NFS_WEB_DATA_FILES})
+        endif()
+    endif()
     if(WITH_PEDANTIC_FPU)
         target_compile_definitions(${name} PRIVATE WITH_PEDANTIC_FPU)
     endif()
@@ -146,5 +178,20 @@ function(add_game_exe name)
     endif()
 endfunction()
 
-add_game_exe(nfs2se)
+if(NOT EMSCRIPTEN)
+    add_game_exe(nfs2se)
+endif()
 add_game_exe(nfs3hp)
+
+if(EMSCRIPTEN AND NFS_WEB_DIAGNOSTIC_TESTS)
+    add_executable(web_timers_test tests/web_timers.cpp)
+    target_include_directories(web_timers_test PRIVATE include)
+    target_link_libraries(web_timers_test PRIVATE nfs_core nfs_web_platform)
+    add_executable(web_diagnostics_test tests/web_diagnostics.cpp)
+    target_include_directories(web_diagnostics_test PRIVATE include)
+    target_link_libraries(web_diagnostics_test PRIVATE nfs_core nfs_web_platform)
+    add_executable(nfs3hp_startup_probe tests/nfs3hp_startup.cpp $<TARGET_OBJECTS:nfs3hp_translated>)
+    target_include_directories(nfs3hp_startup_probe PRIVATE include src/nfs3hp/disassembly)
+    target_link_libraries(nfs3hp_startup_probe PRIVATE nfs_core nfs_web_platform)
+    target_link_options(nfs3hp_startup_probe PRIVATE "--preload-file=${NFS3_WEB_DATA_DIR}@/game")
+endif()

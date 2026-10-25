@@ -4,58 +4,97 @@
 #include <SDL3/SDL.h>
 #include <vector>
 #include <algorithm>
+#include <mutex>
+#include <cstring>
 
 namespace win32
 {
+
+// Shared by device and buffers: app teardown may delete the device handle
+// first. The stream/callback storage must outlive every attached buffer.
+struct AudioPlaybackState {
+    SDL_AudioStream* stream = nullptr;
+    std::mutex controls; // Worker control calls only; never acquired by callback.
+    std::vector<AudioBuffer*> playing;
+    ~AudioPlaybackState() { SDL_DestroyAudioStream(stream); }
+    void play(AudioBuffer* buffer) {
+        std::lock_guard<std::mutex> control(controls);
+        NFS2_ASSERT(SDL_LockAudioStream(stream));
+        bool start = playing.empty();
+        if (std::find(playing.begin(), playing.end(), buffer) == playing.end())
+            playing.push_back(buffer);
+        SDL_UnlockAudioStream(stream);
+        // SDL's device lock precedes its stream lock in the callback. Never
+        // acquire the device lock or proxy a device operation while holding
+        // the stream lock. Serialize control decisions separately instead.
+        if (start) NFS2_ASSERT(SDL_ResumeAudioDevice(SDL_GetAudioStreamDevice(stream)));
+    }
+    void stop(AudioBuffer* buffer) {
+        std::lock_guard<std::mutex> control(controls);
+        NFS2_ASSERT(SDL_LockAudioStream(stream));
+        playing.erase(std::remove(playing.begin(), playing.end(), buffer), playing.end());
+        bool pause = playing.empty();
+        SDL_UnlockAudioStream(stream);
+        if (pause) NFS2_ASSERT(SDL_PauseAudioDevice(SDL_GetAudioStreamDevice(stream)));
+    }
+};
+
+#ifdef NFS_AUDIO_LIFECYCLE_TEST
+// Present only in the separately compiled test object, never in game builds.
+bool audioTestBorrowed(AudioBuffer*);
+void audioTestCallbackExited();
+const x86::reg8* audioTestPCM(const AudioBuffer& buffer) { return reinterpret_cast<const x86::reg8*>(buffer.m_buffer); }
+size_t audioTestPlayingCount(const AudioDevice& device) { return device.m_playback->playing.size(); }
+bool audioTestContains(const AudioDevice& device, const AudioBuffer* buffer) {
+    auto& playing = device.m_playback->playing;
+    return std::find(playing.begin(), playing.end(), buffer) != playing.end();
+}
+#endif
 
 static const x86::reg32 s_channelCount = 2;
 static const x86::reg32 s_sampleCount = 4096;
 static const x86::reg32 s_sampleSize = s_sampleCount * s_channelCount;
 
 AudioDevice::AudioDevice()
-    :   m_stream(nullptr)
+    :   m_playback(std::make_shared<AudioPlaybackState>())
 {
     SDL_AudioSpec audioSpec;
     audioSpec.format   = SDL_AUDIO_S16;
     audioSpec.channels = s_channelCount;
     audioSpec.freq     = 22050;
-    m_stream = SDL_OpenAudioDeviceStream(
+    m_playback->stream = SDL_OpenAudioDeviceStream(
         SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK,
         &audioSpec,
         &audioCallback22050,
-        this);
+        m_playback.get());
+    if (!m_playback->stream) SDL_LogError(SDL_LOG_CATEGORY_AUDIO, "DirectSound stream creation failed: %s", SDL_GetError());
+    NFS2_ASSERT(m_playback->stream);
 }
 
-AudioDevice::~AudioDevice()
-{
-    SDL_DestroyAudioStream(m_stream);
-}
+AudioDevice::~AudioDevice() = default;
 
-void AudioDevice::play(AudioBuffer* buffer)
-{
-    if (m_playingBuffers.empty())
-        SDL_ResumeAudioDevice(SDL_GetAudioStreamDevice(m_stream));
-    m_playingBuffers.push_back(buffer);
-}
-
-void AudioDevice::stop(AudioBuffer* buffer)
-{
-    m_playingBuffers.erase(std::remove(m_playingBuffers.begin(), m_playingBuffers.end(), buffer), m_playingBuffers.end());
-    if (m_playingBuffers.empty())
-        SDL_PauseAudioDevice(SDL_GetAudioStreamDevice(m_stream));
-}
-
+SDL_AudioStream* AudioDevice::stream() const { return m_playback->stream; }
+void AudioDevice::play(AudioBuffer* buffer) { m_playback->play(buffer); }
+void AudioDevice::stop(AudioBuffer* buffer) { m_playback->stop(buffer); }
 
 void AudioDevice::audioCallback22050(void* userdata, SDL_AudioStream* stream, int additional_amount, int /*total_amount*/)
 {
+#ifdef NFS_AUDIO_LIFECYCLE_TEST
+    struct Exit { ~Exit() { audioTestCallbackExited(); } } exit;
+#endif
     webperf::Scope measured(webperf::AudioFeed);
     webperf::add(webperf::AudioRequestedBytes, additional_amount);
-    AudioDevice* audio = reinterpret_cast<AudioDevice*>(userdata);
+    auto* audio = static_cast<AudioPlaybackState*>(userdata);
     std::vector<x86::reg8> buffer(additional_amount, 0);
-    for (std::vector<AudioBuffer*>::iterator it = audio->m_playingBuffers.begin();
-        it != audio->m_playingBuffers.end();
+    for (std::vector<AudioBuffer*>::iterator it = audio->playing.begin();
+        it != audio->playing.end();
         ++it)
     {
+#ifdef NFS_AUDIO_LIFECYCLE_TEST
+        // A barrier after borrowing the actual list entry. The unsafe-baseline
+        // probe returns before dereferencing an invalidated entry/iterator.
+        if (!audioTestBorrowed(*it)) return;
+#endif
         (*it)->audioCallback22050(buffer.data(), additional_amount);
     }
     if (!SDL_PutAudioStreamData(stream, buffer.data(), additional_amount))
@@ -66,11 +105,12 @@ void AudioDevice::audioCallback22050(void* userdata, SDL_AudioStream* stream, in
 
 
 AudioBuffer::AudioBuffer(AudioDevice* device, WinApplication* app, x86::reg32 bufferSize)
-    :   m_device(device)
+    :   m_playback(device->m_playback)
     ,   m_bufferSize(bufferSize ? bufferSize : s_sampleSize  * sizeof(x86::sreg16))
     ,   m_memmap(new MemMap(m_bufferSize))
     ,   m_bufferMap(new MemMap(m_bufferSize))
     ,   m_buffer(&app->getMemory<x86::sreg16>(m_memmap->getBlockStart()))
+    ,   m_staging(&app->getMemory<x86::reg8>(m_bufferMap->getBlockStart()))
     ,   m_playStart(0)
     ,   m_playStop(0)
     ,   m_primary(bufferSize == 0)
@@ -84,18 +124,20 @@ x86::reg32 AudioBuffer::bufferSize() const
 
 AudioBuffer::~AudioBuffer()
 {
+    // Wait outside the callback, detach under its stream lock, then free PCM.
+    m_playback->stop(this);
     delete m_bufferMap;
     delete m_memmap;
 }
 
 void AudioBuffer::play()
 {
-    m_device->play(this);
+    m_playback->play(this);
 }
 
 void AudioBuffer::stop()
 {
-    m_device->stop(this);
+    m_playback->stop(this);
 }
 
 void AudioBuffer::audioCallback22050(x86::reg8* stream, int len)
@@ -169,16 +211,38 @@ void AudioBuffer::audioCallback22050(x86::reg8* stream, int len)
 
 x86::reg32 AudioBuffer::lock()
 {
-    return m_memmap->getBlockStart();
+    // Guest writes into the existing staging allocation, not callback-visible
+    // PCM. Publish only the requested (possibly wrapped) range at Unlock.
+    return m_bufferMap->getBlockStart();
 }
 
-void AudioBuffer::unlock(x86::reg32 bufferWritten)
+void AudioBuffer::unlock(x86::reg32 bufferWritten, x86::reg32 offset)
 {
-    SDL_LockAudioStream(m_device->stream());
+    NFS2_ASSERT(offset < m_bufferSize && bufferWritten <= m_bufferSize);
+    NFS2_ASSERT(SDL_LockAudioStream(m_playback->stream));
+    const auto first = std::min(bufferWritten, m_bufferSize - offset);
+    auto* destination = reinterpret_cast<x86::reg8*>(m_buffer);
+    std::memcpy(destination + offset, m_staging + offset, first);
+    std::memcpy(destination, m_staging, bufferWritten - first);
     webperf::add(webperf::AudioWrittenBytes, bufferWritten);
     m_playStop += bufferWritten;
-    SDL_UnlockAudioStream(m_device->stream());
+    SDL_UnlockAudioStream(m_playback->stream);
 }
 
+x86::reg32 AudioBuffer::playStart() const
+{
+    NFS2_ASSERT(SDL_LockAudioStream(m_playback->stream));
+    auto result = m_playStart;
+    SDL_UnlockAudioStream(m_playback->stream);
+    return result;
+}
+
+x86::reg32 AudioBuffer::playStop() const
+{
+    NFS2_ASSERT(SDL_LockAudioStream(m_playback->stream));
+    auto result = m_playStop;
+    SDL_UnlockAudioStream(m_playback->stream);
+    return result;
+}
 
 }

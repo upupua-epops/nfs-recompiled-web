@@ -20,8 +20,23 @@ tested with **nfs3-modern-perf-20261025T142100Z** in Safari 26.2. The user compl
 one race, started a second stationary race and reported over ten minutes without
 crashes, hangs or audible problems. This is session-specific manual evidence;
 see [manual validation](manual-validation.md). It does not imply full compatibility.
-That state is saved by the later checkpoint titled
-**Stabilize Modern Patch web runtime and implement snapshot audio**.
+That state is saved by checkpoint **63106b4bd8e6b7d9af1b64206e91c7caa914823e**,
+titled **Stabilize Modern Patch web runtime and implement snapshot audio**, pushed
+normally to `origin/port-web`. The subsequent
+[functional audit](modern-functional-audit.md) reviews that exact manual log,
+Modern-specific resource consumers, remaining API/CRT limitations and session
+lifecycle risks without changing engine behavior or investigating FPS.
+
+The subsequent [DirectSound lifecycle investigation](directsound-lifecycle-diagnostics.md)
+demonstrates and corrects callback/list and final buffer-release defects. Its
+separate build **nfs3-modern-audio-lifecycle-20261025T182652Z** is served at the
+same main URL from `build/web-modern-audio-lifecycle`. The user subsequently
+validated an in-game restart after about five minutes racing, and in a separate
+session a completed race followed by another race without reloading, with correct
+audio. This is manual evidence limited to those Safari 26.2 sessions; see
+[manual validation](manual-validation.md). Technical probes remain separate.
+Use the explicit serving command in that record for this artifact; the older
+manually validated performance directory remains intact.
 
 The base executable
 port remains recoverable from history, including `65c8bc2`. The original

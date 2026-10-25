@@ -71,6 +71,22 @@ IDirectSoundBuffer::IDirectSoundBuffer(WinApplication* app, x86::CPU& cpu, LPDIR
     Initialize(app, cpu, lpDirectSound, lpcDSBufferDesc);
 }
 
+ULONG IDirectSoundBuffer::Release(WinApplication* app, x86::CPU& cpu)
+{
+    // Generic IUnknown only returns the guest interface slot to its pool. Audio
+    // also needs to detach and destroy its backend on the final reference.
+    if (m_refCount == 1)
+    {
+        auto* buffer = dynamic_cast<AudioBuffer*>(m_resource);
+        NFS2_ASSERT(buffer);
+        const auto index = com::ComGetIndex(app, this);
+        if (app->primarySoundBuffer == index) app->primarySoundBuffer = 0;
+        app->freeResource(buffer->getResourceIndex());
+        m_resource = nullptr;
+    }
+    return IUnknown::Release(app, cpu);
+}
+
 BOOL IDirectSoundBuffer::QueryInterface(WinApplication* app, x86::CPU& cpu,
                                         REFGUID refiid, x86::reg32* pvvObject)
 {
@@ -295,7 +311,7 @@ HRESULT IDirectSoundBuffer::Unlock(WinApplication* app, x86::CPU& cpu, Packed<vo
     NFS2_USE(pvAudioPtr2);
     AudioBuffer* buffer = dynamic_cast<AudioBuffer*>(m_resource);
     //NFS2_ASSERT(pvAudioPtr1 - buffer->lock() == buffer->playStop() % buffer->bufferSize());
-    buffer->unlock(dwAudioBytes1 + dwAudioBytes2);
+    buffer->unlock(dwAudioBytes1 + dwAudioBytes2, x86::reg32(pvAudioPtr1) - buffer->getBackBuffer());
     return 0;
 }
 
@@ -330,10 +346,12 @@ x86::reg32 IDirectSoundBuffer::init(WinApplication *app, x86::reg32 memblockInde
     app->registerMethod(0x400079, {"IDirectSoundBuffer::Unlock", &Wrapper<decltype(&IDirectSoundBuffer::Unlock), &IDirectSoundBuffer::Unlock>::stdcall});
     app->registerMethod(0x40007a, {"IDirectSoundBuffer::Restore", &Wrapper<decltype(&IDirectSoundBuffer::Restore), &IDirectSoundBuffer::Restore>::stdcall});
 
+    app->registerMethod(0x400090, {"IDirectSoundBuffer::Release", &Wrapper<decltype(&IDirectSoundBuffer::Release), &IDirectSoundBuffer::Release>::stdcall});
+
     s_iDirectSoundBufferVtable = memblockIndex;
     vtable[0] = 0x400068;    // IDirectSoundBuffer_QueryInterface
     vtable[1] = 0x400001;    // IUnknown_AddRef
-    vtable[2] = 0x400002;    // IUnknown_Release
+    vtable[2] = 0x400090;    // IDirectSoundBuffer_Release
     vtable[3] = 0x400069;    // IDirectSoundBuffer_GetCaps
     vtable[4] = 0x40006a;    // IDirectSoundBuffer_GetCurrentPosition
     vtable[5] = 0x40006b;    // IDirectSoundBuffer_GetFormat

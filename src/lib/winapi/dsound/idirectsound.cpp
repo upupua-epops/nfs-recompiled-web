@@ -52,8 +52,6 @@ enum DirectSoundCaps
     DSCAPS_SECONDARY16BIT     = 0x00000800
 };
 
-static x86::reg32 s_primaryBuffer = 0;
-
 DEFINE_GUID(IID_IDirectSound,           0x279AFA83,0x4981,0x11CE,0xA5,0x21,0x00,0x20,0xAF,0x0B,0xE5,0x60);
 
 IDirectSound::IDirectSound()
@@ -70,17 +68,17 @@ HRESULT IDirectSound::CreateSoundBuffer(WinApplication* app, x86::CPU& cpu,
     NFS2_ASSERT(pUnkOuter == nullptr);
     if (lpcDSBufferDesc->dwFlags & 1)
     {
-        if (!s_primaryBuffer)
+        if (!app->primarySoundBuffer)
         {
-            s_primaryBuffer = Packed<IDirectSoundBuffer>(com::ComAlloc(app));
-            IDirectSoundBuffer* buffer = &app->getMemory<IDirectSoundBuffer>(s_primaryBuffer);
+            app->primarySoundBuffer = Packed<IDirectSoundBuffer>(com::ComAlloc(app));
+            IDirectSoundBuffer* buffer = &app->getMemory<IDirectSoundBuffer>(app->primarySoundBuffer);
             new (buffer) IDirectSoundBuffer(app, cpu, this, lpcDSBufferDesc);
         }
         else
         {
-            (&app->getMemory<IDirectSoundBuffer>(s_primaryBuffer))->AddRef(app, cpu);
+            (&app->getMemory<IDirectSoundBuffer>(app->primarySoundBuffer))->AddRef(app, cpu);
         }
-        *lplpDirectSoundBuffer = Packed<IDirectSoundBuffer>(s_primaryBuffer);
+        *lplpDirectSoundBuffer = Packed<IDirectSoundBuffer>(app->primarySoundBuffer);
     }
     else
     {

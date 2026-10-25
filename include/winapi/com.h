@@ -19,6 +19,9 @@ bool InitialiseComMemory(WinApplication* app);
 
 class IUnknown
 {
+#ifdef NFS_AUDIO_LIFECYCLE_TEST
+    friend struct AudioComProbe;
+#endif
 public:
     static x86::reg32 init(WinApplication* app, x86::reg32 memblockIndex, x86::reg8* memBlock);
 

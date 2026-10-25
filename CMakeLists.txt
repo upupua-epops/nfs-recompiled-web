@@ -213,6 +213,14 @@ if(EMSCRIPTEN AND (NFS_WEB_DIAGNOSTIC_TESTS OR NFS_WEB_API_TESTS))
 endif()
 
 if(EMSCRIPTEN AND NFS_WEB_DIAGNOSTIC_TESTS)
+    # Compile the real audio backend separately with deterministic test barriers.
+    # Its symbols satisfy nfs_core's audio references; the normal audio object
+    # (without hooks) remains used by game and other probe targets.
+    add_executable(web_audio_lifecycle_test tests/web_audio_lifecycle.cpp src/lib/sdl-backend/audio.cpp)
+    target_compile_definitions(web_audio_lifecycle_test PRIVATE
+        NFS_AUDIO_LIFECYCLE_TEST=1 SDL_LockAudioStream=audioTestLockAudioStream)
+    target_include_directories(web_audio_lifecycle_test PRIVATE include)
+    target_link_libraries(web_audio_lifecycle_test PRIVATE nfs_core nfs_web_platform)
     add_executable(web_timers_test tests/web_timers.cpp)
     target_include_directories(web_timers_test PRIVATE include)
     target_link_libraries(web_timers_test PRIVATE nfs_core nfs_web_platform)

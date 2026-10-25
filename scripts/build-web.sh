@@ -34,7 +34,7 @@ build_targets=(nfs3hp web_modern_api_test web_playsound_test)
 if [[ "$build_mode" == debug || "$build_mode" == profile-debug ]]; then build_type=Debug; fi
 if [[ "$build_mode" == debug ]]; then
     diagnostic_tests=ON
-    build_targets+=(web_diagnostics_test web_timers_test)
+    build_targets+=(web_diagnostics_test web_timers_test web_audio_lifecycle_test)
 fi
 build_directory="build/web-modern-$build_mode"
 modern_sources="${NFS_MODERN_DISASSEMBLY_DIR:-$project_root/build/modern-active/disassembly_modern}"

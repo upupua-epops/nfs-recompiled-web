@@ -27,6 +27,7 @@ private:
     typedef DSBCAPS* LPDSBCAPS;
     typedef WAVEFORMATEX* LPWAVEFORMATEX;
 
+    ULONG Release(WinApplication* app, x86::CPU& cpu);
     BOOL QueryInterface(WinApplication* app, x86::CPU& cpu,
                         REFGUID refiid, x86::reg32* pvvObject);
     HRESULT GetCaps(WinApplication* app, x86::CPU& cpu, LPDSBCAPS lpDSBufferCaps);

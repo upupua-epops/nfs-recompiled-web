@@ -1,5 +1,37 @@
 # Manual browser race validation
 
+## DirectSound lifecycle: in-game restart and consecutive races
+
+On 2026-10-25 the user manually validated
+**nfs3-modern-audio-lifecycle-20261025T182652Z** in **Safari 26.2**, in two sessions:
+
+1. Approximately five minutes racing, an in-game restart without reloading the
+   web page, and correct audio after the restart.
+2. A completed race followed by starting another race without reloading, with
+   correct sound throughout.
+
+The user drove/completed the race and evaluated sound. Neither automation nor
+audio counters establishes those manual results. Car, course, mode, laps and
+audio settings were not supplied as separate metadata; do not generalize to
+untested configurations or indefinitely repeated sessions.
+
+Both supplied logs identify the same page/server/WASM/worker build, contain no
+recorded abort, assertion or fatal exception, and report zero source-short audio
+bytes/events in the captured snapshots. This supports the manual observations
+but does not replace listening or independently prove a finish screen.
+
+| Local evidence file (not committed) | Bytes | SHA-256 |
+| --- | ---: | --- |
+| nfs3-modern-audio-lifecycle-20261025T182652Z-browser-log.txt | 482399 | 8bc3fe97f126dd2cf0a43e323f7b8e53b1898c91e1acef0b8406d6dbda50ee87 |
+| nfs3-modern-audio-lifecycle-20261025T182652Z-browser-log-3.txt | 381831 | 7764ccbdabd2a6d2a5cc923d70acc1b33a98ef98a9f9c8720dfc7ab69f980307 |
+
+Copies/read-only summaries are under ignored `local/geometry-contract-us2pk4ty/`.
+The tested four artifact hashes were verified before the checkpoint, and all
+149 engine object dependency records were inspected: none of 1,318 project
+source/header dependency entries was newer than its object. No tested artifact
+was rebuilt for this checkpoint. See [DirectSound diagnostics](directsound-lifecycle-diagnostics.md)
+for source locations, controlled technical tests and their separate limits.
+
 ## Modern runtime and repeated-race session
 
 On 2026-10-25 the user manually tested **nfs3-modern-perf-20261025T142100Z**

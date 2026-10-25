@@ -1,5 +1,10 @@
 # DirectSound callback and buffer lifetime
 
+This validated audio state is saved by checkpoint
+**7f1456557f732426bfde14b27469ad5f4e61eda0**. The subsequent active build and
+geometry follow-up are described in [window geometry diagnostics](window-geometry-diagnostics.md);
+the artifact/serving commands below identify the preserved audio build.
+
 Investigation date: 2026-10-25. Checkpoint `63106b4` and the functional
 audit documents are preserved. The initial investigation made no commits or pushes;
 the later user-authorized checkpoint includes this work and its manual validation.

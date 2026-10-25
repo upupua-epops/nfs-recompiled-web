@@ -29,7 +29,7 @@ lifecycle risks without changing engine behavior or investigating FPS.
 
 The subsequent [DirectSound lifecycle investigation](directsound-lifecycle-diagnostics.md)
 demonstrates and corrects callback/list and final buffer-release defects. Its
-separate build **nfs3-modern-audio-lifecycle-20261025T182652Z** is served at the
+separate build **nfs3-modern-audio-lifecycle-20261025T182652Z** was served at the
 same main URL from `build/web-modern-audio-lifecycle`. The user subsequently
 validated an in-game restart after about five minutes racing, and in a separate
 session a completed race followed by another race without reloading, with correct
@@ -37,6 +37,17 @@ audio. This is manual evidence limited to those Safari 26.2 sessions; see
 [manual validation](manual-validation.md). Technical probes remain separate.
 Use the explicit serving command in that record for this artifact; the older
 manually validated performance directory remains intact.
+
+The current main URL now serves the subsequent geometry build
+**nfs3-modern-geometry-20261025T192733Z** from `build/web-modern-geometry`.
+The DirectSound source checkpoint is **7f1456557f732426bfde14b27469ad5f4e61eda0**,
+**Fix DirectSound lifecycle and validate consecutive races in Safari**, pushed
+normally before geometry edits. See [window geometry diagnostics](window-geometry-diagnostics.md)
+for the reproduced CSS/SDL/client mismatch, corrected supported subset, real
+Safari tests and the user's confirmed preservation of proportions on browser
+resize. Manual selection/race-entry and audible checks remain separate. Use the explicit
+serving directory in that record for this exact artifact. New behavior does not
+inherit the prior build's manual race/audio validation.
 
 The base executable
 port remains recoverable from history, including `65c8bc2`. The original

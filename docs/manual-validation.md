@@ -1,5 +1,22 @@
 # Manual browser race validation
 
+## Window geometry: browser resize
+
+On 2026-10-25 the user confirmed that
+**nfs3-modern-geometry-20261025T192733Z** preserves display proportions when
+resizing Safari. This validates that observed resize behavior only; the user
+did not report completing a race or evaluating audio with this build.
+
+The user's accompanying log summary reports matching page/server/WASM IDs,
+SetWindowPos applying a 640x480 client and virtual origin 80,60, no recorded
+abort/assertion/fatal exception, and zero counted source-short audio samples.
+No new attachment path was available during the checkpoint review, so that
+summary is attributed to the user rather than presented as a fresh file audit.
+The preceding local technical Safari logs independently show the matching IDs
+and applied geometry. Audio counters do not establish audible correctness.
+See [window geometry diagnostics](window-geometry-diagnostics.md) for the
+controlled before/after tests and remaining coverage limits.
+
 ## DirectSound lifecycle: in-game restart and consecutive races
 
 On 2026-10-25 the user manually validated

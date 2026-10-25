@@ -1,0 +1,19 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Modern geometry contract</title>
+<style>
+body {margin:24px auto;max-width:1000px;padding:0 16px;font:16px system-ui;}
+canvas {display:block;max-width:100%;width:800px;height:auto;background:black;}
+</style>
+<h1>Modern geometry contract</h1><p>This tests a real SDL window and Win32 geometry subset; it does not run game main.</p>
+<p id="build">Build: loading…</p><button id="start" disabled>Run geometry checks</button><button id="download">Download log</button>
+<p id="status">Loading runtime…</p><canvas id="canvas" width="800" height="600" tabindex="0"></canvas><pre id="log"></pre>
+<script>
+const output=document.getElementById('log');let probeBuild='loading';
+var Module={canvas:document.getElementById('canvas'),noInitialRun:true,
+print:t=>output.textContent+=t+'\n',printErr:t=>output.textContent+=t+'\n',
+async onRuntimeInitialized(){
+ probeBuild=Module.UTF8ToString(Module._nfs_web_build_id());document.getElementById('build').textContent='Build: '+probeBuild;
+ try{const r=await fetch('build-info.json',{cache:'no-store'}),info=await r.json();if(info.id!==probeBuild||r.headers.get('X-NFS-Build-ID')!==probeBuild)throw Error('Build mismatch');document.getElementById('start').disabled=false;document.getElementById('status').textContent='Runtime ready; test has not run.';}catch(e){document.getElementById('status').textContent=String(e);}
+},onExit(code){document.getElementById('status').textContent='Probe exit '+code+'; inspect explicit test result.';}};
+document.getElementById('start').onclick=()=>{document.getElementById('start').disabled=true;Module.callMain(new URL(location.href).searchParams.has('baseline')?['--baseline-report']:[]);};
+document.getElementById('download').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['Build: '+probeBuild+'\n'+output.textContent],{type:'text/plain'}));a.download='nfs3-geometry-'+probeBuild+'-log.txt';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),0);};
+</script>{{{ SCRIPT }}}</html>

@@ -2,6 +2,7 @@
 #include <x86.h>
 #include <lib/window.h>
 #include <cctype>
+#include <limits>
 #include <SDL3/SDL.h>
 #include <lib/webdiagnostics.h>
 #include <lib/displaycontext.h>
@@ -15,10 +16,10 @@ BOOL AdjustWindowRect(WinApplication* app, x86::CPU& cpu,
 {
     NFS2_USE(app);
     NFS2_USE(cpu);
-    NFS2_USE(lpRect);
-    NFS2_USE(dwStyle);
-    NFS2_USE(bMenu);
-    return 1;
+    NFS2_USE(dwStyle); // The canvas window has no non-client decoration.
+    if (!lpRect) { kernel32::SetLastError(app, cpu, 87); return false; }
+    if (bMenu) { kernel32::SetLastError(app, cpu, 50); return false; }
+    return true;
 }
 
 HDC BeginPaint(WinApplication* app, x86::CPU& cpu,
@@ -70,11 +71,17 @@ DWORD CharUpperBuffA(WinApplication* app, x86::CPU& cpu,
 BOOL ClientToScreen(WinApplication* app, x86::CPU& cpu,
                     HWND hWnd, LPPOINT lpPoint)
 {
-    NFS2_USE(app);
-    NFS2_USE(cpu);
-    NFS2_USE(hWnd);
-    NFS2_USE(lpPoint);
-    return 1;
+    auto* window = dynamic_cast<Window*>(app->getResource(hWnd));
+    if (!window) { kernel32::SetLastError(app, cpu, 1400); return false; }
+    if (!lpPoint) { kernel32::SetLastError(app, cpu, 87); return false; }
+    const auto origin = window->clientOrigin();
+    const int64_t x = int64_t(origin.x) + lpPoint->x;
+    const int64_t y = int64_t(origin.y) + lpPoint->y;
+    if (x < std::numeric_limits<LONG>::min() || x > std::numeric_limits<LONG>::max() ||
+        y < std::numeric_limits<LONG>::min() || y > std::numeric_limits<LONG>::max())
+    { kernel32::SetLastError(app, cpu, 87); return false; }
+    lpPoint->x = LONG(x); lpPoint->y = LONG(y);
+    return true;
 }
 
 HWND CreateWindowExA(WinApplication* app, x86::CPU& cpu,
@@ -258,14 +265,17 @@ SHORT GetAsyncKeyState(WinApplication* app, x86::CPU& cpu,
 BOOL GetClientRect(WinApplication* app, x86::CPU& cpu,
                    HWND hWnd, LPRECT lpRect)
 {
-    NFS2_USE(app);
-    NFS2_USE(cpu);
-    NFS2_USE(hWnd);
-    lpRect->top = 0;
-    lpRect->left = 0;
-    lpRect->right = 800;
-    lpRect->bottom = 600;
-    return 1;
+    auto* window = dynamic_cast<Window*>(app->getResource(hWnd));
+    if (!window) { kernel32::SetLastError(app, cpu, 1400); return false; }
+    if (!lpRect) { kernel32::SetLastError(app, cpu, 87); return false; }
+    int width = 0, height = 0;
+    if (!window->clientSize(width, height))
+    {
+        SDL_LogError(SDL_LOG_CATEGORY_VIDEO, "[geometry] GetClientRect SDL failure: %s", SDL_GetError());
+        kernel32::SetLastError(app, cpu, 31); return false;
+    }
+    *lpRect = {0, 0, width, height};
+    return true;
 }
 
 HWND GetDesktopWindow(WinApplication* app, x86::CPU& cpu)
@@ -508,16 +518,34 @@ BOOL SetWindowPos(WinApplication* app, x86::CPU& cpu,
 {
     auto* window = dynamic_cast<Window*>(app->getResource(hWnd));
     if (!window) { kernel32::SetLastError(app, cpu, 1400); return false; }
-    // The current canvas backend has no native desktop positioning/Z-order.
-    // Modern's centering call at 0x4cdb64 ignores failure. Return a genuine
-    // unsupported result rather than asserting or claiming the move happened.
+#ifndef __EMSCRIPTEN__
+    // This task implements the web virtual desktop, not native window placement.
+    kernel32::SetLastError(app, cpu, 50); return false;
+#endif
+    constexpr UINT noSize = 1, noMove = 2, noZOrder = 4, noActivate = 0x10;
+    constexpr UINT supported = noSize | noMove | noZOrder | noActivate;
+    // Implement only borderless web-client geometry in the guest's virtual
+    // desktop. Native Z-order, focus, decorations and async positioning are not
+    // mapped to browser-window operations. Validate before changing any state.
+    if ((uFlags & ~supported) || (uFlags & (noZOrder | noActivate)) != (noZOrder | noActivate))
+    {
+        SDL_LogError(SDL_LOG_CATEGORY_VIDEO, "[geometry] SetWindowPos unsupported flags=0x%x hwnd=0x%x; returning FALSE", uFlags, hWnd);
+        kernel32::SetLastError(app, cpu, 50); return false;
+    }
+    NFS2_USE(hWndInsertAfter); // Win32 ignores this argument with NOZORDER.
+    if (!(uFlags & noSize) && (cx <= 0 || cy <= 0))
+    { kernel32::SetLastError(app, cpu, 87); return false; }
+    if (!(uFlags & noSize) && !window->setClientSize(cx, cy))
+    { kernel32::SetLastError(app, cpu, 31); return false; }
+    if (!(uFlags & noMove)) window->setClientOrigin(X, Y);
+    int width = 0, height = 0; window->clientSize(width, height);
+    const auto origin = window->clientOrigin();
     static unsigned reports = 0;
-    if (reports++ < 8)
-        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION,
-            "[window] SetWindowPos unsupported: hwnd=0x%x after=0x%x x=%d y=%d width=%d height=%d flags=0x%x; returning FALSE",
-            hWnd, hWndInsertAfter, X, Y, cx, cy, uFlags);
-    kernel32::SetLastError(app, cpu, 50);
-    return false;
+    if (reports++ < 16)
+        SDL_Log("[geometry] SetWindowPos virtual hwnd=0x%x request=%d,%d %dx%d flags=0x%x appliedOrigin=%d,%d client=%dx%d SDLmain=%d thread=%llu",
+            hWnd, X, Y, cx, cy, uFlags, int(origin.x), int(origin.y), width, height,
+            SDL_IsMainThread(), static_cast<unsigned long long>(SDL_GetCurrentThreadID()));
+    return true;
 }
 
 HHOOK SetWindowsHookExA(WinApplication* app, x86::CPU& cpu,

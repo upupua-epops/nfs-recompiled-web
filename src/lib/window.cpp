@@ -3,6 +3,9 @@
 #include <SDL3/SDL.h>
 #include <cstring>
 #include <lib/webdiagnostics.h>
+#ifdef __EMSCRIPTEN__
+#include <emscripten/threading.h>
+#endif
 
 #define WM_KEYDOWN  0x0100
 #define WM_KEYUP    0x0101
@@ -59,10 +62,19 @@ WindowClass::~WindowClass()
 {
 }
 
-Window::Window(const char *title, int /*x*/, int /*y*/, int w, int h)
+Window::Window(const char *title, int x, int y, int w, int h)
     :   m_window(nullptr)
+    ,   m_clientOrigin{x, y}
 {
 #ifdef __EMSCRIPTEN__
+    // SDL probes a 1x1 intrinsic canvas to detect CSS sizing. With width:800px
+    // and height:auto that becomes a square unless the requested aspect is
+    // explicit. Preserve the existing CSS width; do not derive game resolution
+    // from the responsive layout or devicePixelRatio.
+    MAIN_THREAD_EM_ASM({
+        const canvas = document.getElementById('canvas');
+        if (canvas) canvas.style.aspectRatio = $0 + ' / ' + $1;
+    }, w, h);
     traceWebCanvas("before SDL_CreateWindow");
     bool profile = SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
     traceWebGraphics("SDL_GL_SetAttribute ES profile", nullptr, nullptr, profile, profile ? nullptr : SDL_GetError());
@@ -74,7 +86,13 @@ Window::Window(const char *title, int /*x*/, int /*y*/, int w, int h)
     traceWebGraphics("SDL_GL_SetAttribute minor=0", nullptr, nullptr, minor, minor ? nullptr : SDL_GetError());
     NFS2_ASSERT(minor);
 #endif
-    m_window = SDL_CreateWindow(title, w, h, SDL_WINDOW_RESIZABLE|SDL_WINDOW_OPENGL);
+    SDL_WindowFlags flags = SDL_WINDOW_OPENGL;
+#ifndef __EMSCRIPTEN__
+    flags |= SDL_WINDOW_RESIZABLE;
+#endif
+    // Web CSS resizing scales presentation only. SDL's RESIZABLE browser hook
+    // otherwise replaces logical/backing sizes with CSS dimensions on resize.
+    m_window = SDL_CreateWindow(title, w, h, flags);
 #ifdef __EMSCRIPTEN__
     traceWebGraphics("SDL_CreateWindow", m_window, nullptr, m_window != nullptr, m_window ? nullptr : SDL_GetError());
     NFS2_ASSERT(m_window);
@@ -85,6 +103,9 @@ Window::Window(const char *title, int /*x*/, int /*y*/, int w, int h)
         return;
     }
 #ifdef __EMSCRIPTEN__
+    // CSS may have constrained the initial layout width. Restore the exact
+    // client size requested by the game after SDL's external-CSS detection.
+    NFS2_ASSERT(setClientSize(w, h));
     // Win32 character messages are available throughout the window's life.
     // SDL3, unlike SDL2, requires text input to be explicitly enabled. Keep
     // key events for controls; printable WM_CHAR messages come from text events.
@@ -95,6 +116,33 @@ Window::Window(const char *title, int /*x*/, int /*y*/, int w, int h)
         textInput ? "" : SDL_GetError());
     NFS2_ASSERT(textInput);
 #endif
+}
+
+bool Window::clientSize(int& width, int& height) const
+{
+    return SDL_GetWindowSize(m_window, &width, &height);
+}
+
+bool Window::setClientSize(int width, int height)
+{
+    if (!SDL_SetWindowSize(m_window, width, height))
+    {
+        SDL_LogError(SDL_LOG_CATEGORY_VIDEO, "[geometry] SDL_SetWindowSize %dx%d failed: %s", width, height, SDL_GetError());
+        return false;
+    }
+    int actualWidth = 0, actualHeight = 0;
+    if (!clientSize(actualWidth, actualHeight) || actualWidth != width || actualHeight != height)
+    {
+        SDL_LogError(SDL_LOG_CATEGORY_VIDEO, "[geometry] SDL size request %dx%d not applied; actual=%dx%d error=%s", width, height, actualWidth, actualHeight, SDL_GetError());
+        return false;
+    }
+#ifdef __EMSCRIPTEN__
+    MAIN_THREAD_EM_ASM({
+        const canvas = document.getElementById('canvas');
+        if (canvas) canvas.style.aspectRatio = $0 + ' / ' + $1;
+    }, width, height);
+#endif
+    return true;
 }
 
 Window::~Window()

@@ -3,6 +3,8 @@
 Follow-up: [DirectSound lifecycle diagnostics](directsound-lifecycle-diagnostics.md)
 records the subsequent controlled S2 reproduction and scoped correction. The
 original audit findings and evidence below are preserved as their earlier state.
+The later [window geometry investigation](window-geometry-diagnostics.md) records
+the controlled W1 reproduction and correction after the DirectSound checkpoint.
 
 Audit date: 2026-10-25. This is an analysis/documentation phase. No engine,
 translator, launcher, resource, timing or rendering behavior was changed. No

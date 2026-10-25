@@ -34,12 +34,19 @@ public:
     Window(const char* title, int x, int y, int w, int h);
     ~Window();
 
+    bool clientSize(int& width, int& height) const;
+    bool setClientSize(int width, int height);
+    POINT clientOrigin() const { return m_clientOrigin; }
+    void setClientOrigin(int x, int y) { m_clientOrigin = {x, y}; }
+
+
     static x86::reg32 getMessage(const x86::CPU& cpu, MSG* result, Window* window, x86::reg32 filterMin, x86::reg32 msgMax);
     static x86::reg32 postMessage(x86::reg32 hWnd, x86::reg32 message, x86::reg32 wParam, x86::reg32 lParam);
     static x86::reg32 getMessageHandler();
 
 private:
     SDL_Window*     m_window;
+    POINT           m_clientOrigin; // Guest virtual desktop, independent of CSS/OS placement.
 #ifdef __EMSCRIPTEN__
     std::weak_ptr<void> m_webContext;
 #endif

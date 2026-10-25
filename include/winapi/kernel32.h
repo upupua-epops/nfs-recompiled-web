@@ -236,7 +236,7 @@ x86::reg32 VirtualAlloc(WinApplication* app, x86::CPU& cpu,
 BOOL VirtualFree(WinApplication* app, x86::CPU& cpu,
                  Packed<void> lpAddress, SIZE_T dwSize, DWORD dwFreeType);
 BOOL VirtualProtect(WinApplication* app, x86::CPU& cpu,
-                    Packed<void> lpAddress, SIZE_T dwSize, DWORD flNewProtect, DWORD* lpflOldProtect);
+                    Packed<void> lpAddress, SIZE_T dwSize, DWORD flNewProtect, Packed<DWORD> lpflOldProtect);
 SIZE_T VirtualQuery(WinApplication* app, x86::CPU& cpu,
                     Packed<const void> lpAddress, PMEMORY_BASIC_INFORMATION lpBuffer, SIZE_T dwLength);
 DWORD WaitForMultipleObjectsEx(WinApplication* app, x86::CPU& cpu,

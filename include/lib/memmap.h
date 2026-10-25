@@ -30,6 +30,9 @@ public:
     static MemMap* findBlock(x86::reg32 memIndex);
     // Checked allocation for APIs whose contract reports exhaustion to guests.
     static MemMap* tryAllocate(x86::reg32 size);
+    // Validate one live mapping without asserting on untrusted API arguments.
+    // This checks allocation ownership, not read/write/execute permissions.
+    static bool containsRange(x86::reg32 address, x86::reg32 size);
 
     static void fillDebugGraph(x86::reg16* graph);
     static void fillDebugGraph(x86::reg32* graph);
@@ -47,6 +50,7 @@ private:
     static x86::reg32           s_addressOffset;
     static Mutex*               s_lock;
     static std::vector<MemMap*> s_memMaps;
+    static std::vector<Section> s_sections;
 };
 
 }

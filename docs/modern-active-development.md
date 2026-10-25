@@ -38,7 +38,7 @@ audio. This is manual evidence limited to those Safari 26.2 sessions; see
 Use the explicit serving command in that record for this artifact; the older
 manually validated performance directory remains intact.
 
-The current main URL now serves the subsequent geometry build
+The main URL subsequently served the geometry build
 **nfs3-modern-geometry-20261025T192733Z** from `build/web-modern-geometry`.
 The DirectSound source checkpoint is **7f1456557f732426bfde14b27469ad5f4e61eda0**,
 **Fix DirectSound lifecycle and validate consecutive races in Safari**, pushed
@@ -48,6 +48,17 @@ Safari tests and the user's confirmed preservation of proportions on browser
 resize. Manual selection/race-entry and audible checks remain separate. Use the explicit
 serving directory in that record for this exact artifact. New behavior does not
 inherit the prior build's manual race/audio validation.
+
+The current main URL serves **nfs3-modern-memory-protection-20261025T225125Z**
+from `build/web-modern-memory-protection`. Geometry was saved and pushed as
+**0f4cd84b4774dc599cd49b0c1274920276e8f7cb**, **Fix web window geometry and
+preserve display aspect ratio**, before the uncommitted memory-API follow-up.
+See [VirtualProtect contract](virtual-protect-contract.md): valid protection
+requests now fail explicitly instead of returning fake success. There is no
+permission enforcement or software-renderer compatibility claim. Technical
+runtime/probe checks and actual Safari startup/basic-menu observations remain
+separate from the user's subsequent successful startup/menu/name/race-entry/
+driving/audio sample. A completed race was not reported for this rebuilt artifact.
 
 The base executable
 port remains recoverable from history, including `65c8bc2`. The original

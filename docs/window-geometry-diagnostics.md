@@ -1,5 +1,11 @@
 # Modern window geometry contract
 
+This geometry state was saved and pushed as
+**0f4cd84b4774dc599cd49b0c1274920276e8f7cb**, **Fix web window geometry and
+preserve display aspect ratio**. Its tested artifacts remain preserved. The
+subsequent active build is documented in [VirtualProtect contract](virtual-protect-contract.md);
+the serving commands below identify this historical geometry artifact.
+
 Investigation date: 2026-10-25. The preceding DirectSound/manual-validation
 checkpoint is **7f1456557f732426bfde14b27469ad5f4e61eda0**, titled
 **Fix DirectSound lifecycle and validate consecutive races in Safari**. Its normal

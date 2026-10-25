@@ -28,6 +28,7 @@ x86::reg32 MemMap::s_sectionSize = 0;
 x86::reg32 MemMap::s_addressOffset = 0;
 Mutex*     MemMap::s_lock = nullptr;
 std::vector<MemMap*> MemMap::s_memMaps;
+std::vector<Section> MemMap::s_sections;
 
 
 static void* alloc(x86::reg32 size)
@@ -187,6 +188,26 @@ MemMap* MemMap::findBlock(x86::reg32 memIndex)
     return result;
 }
 
+bool MemMap::containsRange(x86::reg32 address, x86::reg32 size)
+{
+    if (!s_lock || !size || uint64_t(address) + size > (uint64_t(1) << 32))
+        return false;
+    const uint64_t end = uint64_t(address) + size;
+    bool found = false;
+    s_lock->lock();
+    for (const auto* map : s_memMaps)
+        if (address >= map->getBlockStart() &&
+            end <= uint64_t(map->getBlockStart()) + map->getBlockSize())
+        { found = true; break; }
+    if (!found)
+        for (const auto& section : s_sections)
+            if (address >= section.baseAddress &&
+                end <= uint64_t(section.baseAddress) + section.size)
+            { found = true; break; }
+    s_lock->unlock();
+    return found;
+}
+
 x86::reg8* MemMap::init(x86::reg32 baseAddress, const std::vector<Section>& sections)
 {
     s_blockCount = s_simulatedMemory / 4096;
@@ -214,6 +235,7 @@ x86::reg8* MemMap::init(x86::reg32 baseAddress, const std::vector<Section>& sect
         }
     }
     s_lock = new Mutex("MemMap");
+    s_sections = sections;
     return s_memory;
 }
 
@@ -225,6 +247,7 @@ void MemMap::fini()
         delete *it;
     }
     NFS2_ASSERT(s_memMaps.empty());
+    s_sections.clear();
     s_blocks = nullptr;
     s_blockCount = 0;
     s_blockSize = 0;

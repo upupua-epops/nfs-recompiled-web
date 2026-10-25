@@ -5,6 +5,9 @@ records the subsequent controlled S2 reproduction and scoped correction. The
 original audit findings and evidence below are preserved as their earlier state.
 The later [window geometry investigation](window-geometry-diagnostics.md) records
 the controlled W1 reproduction and correction after the DirectSound checkpoint.
+The subsequent [VirtualProtect contract correction](virtual-protect-contract.md)
+replaces M2's fake success with validated explicit failure. It does not implement
+native/guest permission enforcement or validate the software renderer.
 
 Audit date: 2026-10-25. This is an analysis/documentation phase. No engine,
 translator, launcher, resource, timing or rendering behavior was changed. No

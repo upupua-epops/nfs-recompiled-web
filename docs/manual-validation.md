@@ -1,5 +1,22 @@
 # Manual browser race validation
 
+## VirtualProtect: manual startup and driving sample
+
+The user tested **nfs3-modern-memory-protection-20261025T225125Z** in Safari
+and confirmed startup, navigation, player-name input, race entry, driving and
+audio worked well. **A completed race was not reported for this build.** This
+observation applies only to that session/configuration; car/course/mode were not
+specified. The listening result is the user's observation, not an audio metric.
+
+The accompanying user-provided log summary describes about 78 seconds, matching
+page/server/WASM IDs, no recorded abort/assertion/fatal exception and zero counted
+source-short audio samples. Known failed file probes remain. No separate new log
+path was available for independent inspection during this checkpoint review;
+these details are attributed to that summary. Neither it nor the technical Glide
+startup proves execution or compatibility of the software VirtualProtect consumer.
+See [VirtualProtect contract](virtual-protect-contract.md) for controlled tests,
+source/build traceability and the explicit lack of permission enforcement.
+
 ## Window geometry: browser resize
 
 On 2026-10-25 the user confirmed that

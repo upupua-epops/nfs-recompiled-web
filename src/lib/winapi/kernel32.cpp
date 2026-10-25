@@ -1312,16 +1312,35 @@ BOOL VirtualFree(WinApplication* app, x86::CPU& cpu,
 }
 
 BOOL VirtualProtect(WinApplication* app, x86::CPU& cpu,
-                    Packed<void> lpAddress, SIZE_T dwSize, DWORD flNewProtect, DWORD* lpflOldProtect)
+                    Packed<void> lpAddress, SIZE_T dwSize, DWORD flNewProtect, Packed<DWORD> lpflOldProtect)
 {
-    NFS2_USE(app);
-    NFS2_USE(cpu);
-    NFS2_USE(lpAddress);
-    NFS2_USE(dwSize);
-    NFS2_USE(flNewProtect);
-    NFS2_USE(lpflOldProtect);
-    // TODO?
-    return 1;
+    DWORD error = 50; // ERROR_NOT_SUPPORTED: no guest permission enforcement.
+    const uint64_t end = uint64_t(x86::reg32(lpAddress)) + dwSize;
+    const DWORD base = flNewProtect & 0xff;
+    const bool validBase = base && !(base & (base - 1)) && base <= 0x80;
+    const DWORD modifiers = flNewProtect & ~DWORD(0xff);
+    if (!dwSize || end > (uint64_t(1) << 32) || !validBase ||
+        (modifiers & ~DWORD(0x700)) ||
+        ((modifiers & 0x100) && base == 1) ||
+        ((modifiers & 0x200) && (base == 1 || (modifiers & 0x500))) ||
+        ((modifiers & 0x400) && (base == 1 || (modifiers & 0x300))))
+        error = 87; // ERROR_INVALID_PARAMETER.
+    else if (!MemMap::containsRange(lpflOldProtect, sizeof(DWORD)))
+        error = 998; // ERROR_NOACCESS: no valid guest DWORD output.
+    else if (!MemMap::containsRange(lpAddress, dwSize))
+        error = 487; // ERROR_INVALID_ADDRESS: unmapped/freed/cross-allocation range.
+
+    // Keep the raw guest output address until validation: Unpacker<T*> otherwise
+    // forms an out-of-bounds host pointer for a malformed guest argument.
+    // Even a valid request fails. Wasm mprotect is a successful SDK stub; neither
+    // it nor a permission label could supply faults, guard pages, COW or dynamic
+    // x86 execution. Do not invent an old protection or modify memory on failure.
+    static std::atomic<unsigned> reports{0};
+    if (reports.fetch_add(1, std::memory_order_relaxed) < 16)
+        SDL_Log("[memory-api] VirtualProtect address=0x%x size=%u protection=0x%x oldOutput=0x%x error=%u; returning FALSE; no permissions changed",
+            x86::reg32(lpAddress), dwSize, flNewProtect, x86::reg32(lpflOldProtect), error);
+    SetLastError(app, cpu, error);
+    return false;
 }
 
 SIZE_T VirtualQuery(WinApplication* app, x86::CPU& cpu,

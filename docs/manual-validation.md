@@ -34,8 +34,10 @@ sequence, first error, phase changes and a downloaded log before reloading.
 - Original resources and the prepared asset bundle are local-only and excluded
   from Git. No original executable, archive, patch or generated JS/WASM/data
   artifact is part of this port change.
-- Missing-file diagnostics and the reliability of phase labels need a separate
-  analysis. A successful race does not classify every failed file open as safe.
+- The subsequent [manual log analysis](manual-log-analysis.md) classifies the
+  observed file probes and explains the manual phase labels. Wider menu-path
+  applicability remains open; a successful race does not make every failed open
+  safe.
 - Broader compatibility, long-session stability, mathematical physics precision
   and other race configurations remain outside the evidence of this one test.
 - Modern Patch, multiplayer and automatic race completion are out of scope.

@@ -8,6 +8,8 @@
 #include <emscripten/threading.h>
 #include <emscripten/html5_webgl.h>
 #include <SDL3/SDL_thread.h>
+#include <SDL3/SDL.h>
+#include <atomic>
 #include <web_build_info.h>
 
 extern "C" EMSCRIPTEN_KEEPALIVE const char* nfs_web_build_id()
@@ -15,8 +17,37 @@ extern "C" EMSCRIPTEN_KEEPALIVE const char* nfs_web_build_id()
     return NFS_WEB_BUILD_ID;
 }
 
+static std::atomic<unsigned> s_textTraceBudget{0};
+static std::atomic<double> s_textTraceDeadline{0};
+
+extern "C" EMSCRIPTEN_KEEPALIVE void nfs_web_trace_text_input()
+{
+    s_textTraceDeadline.store(emscripten_get_now() + 10000);
+    s_textTraceBudget.store(16);
+    SDL_Window* focus = SDL_GetKeyboardFocus();
+    SDL_Log("[text-input] ten-second name-edit probe armed; focus=%p active=%d textEvents=%d sdlMainThread=%d",
+        focus, focus ? SDL_TextInputActive(focus) : false,
+        SDL_EventEnabled(SDL_EVENT_TEXT_INPUT), SDL_IsMainThread());
+}
+
 namespace win32
 {
+void traceWebTextMessage(unsigned type, unsigned message, unsigned character)
+{
+    unsigned budget = s_textTraceBudget.load();
+    if (!budget) return;
+    if (emscripten_get_now() > s_textTraceDeadline.load())
+    {
+        s_textTraceBudget.store(0);
+        return;
+    }
+    if (!s_textTraceBudget.compare_exchange_strong(budget, budget - 1)) return;
+    SDL_Window* focus = SDL_GetKeyboardFocus();
+    SDL_Log("[text-input] SDL=0x%x -> Win32=0x%x value=0x%x focus=%p active=%d thread=%llu",
+        type, message, character, focus, focus ? SDL_TextInputActive(focus) : false,
+        static_cast<unsigned long long>(SDL_GetCurrentThreadID()));
+}
+
 void traceWebGraphics(const char* operation, const void* window, const void* context,
                       bool success, const char* error)
 {

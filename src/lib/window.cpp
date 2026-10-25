@@ -84,10 +84,29 @@ Window::Window(const char *title, int /*x*/, int /*y*/, int w, int h)
         SDL_LogError(SDL_LOG_CATEGORY_VIDEO, "Failed to create window: %s", SDL_GetError());
         return;
     }
+#ifdef __EMSCRIPTEN__
+    // Win32 character messages are available throughout the window's life.
+    // SDL3, unlike SDL2, requires text input to be explicitly enabled. Keep
+    // key events for controls; printable WM_CHAR messages come from text events.
+    const bool textInput = SDL_StartTextInput(m_window);
+    SDL_Log("[text-input] start success=%d active=%d sdlMainThread=%d thread=%llu error=\"%s\"",
+        textInput, SDL_TextInputActive(m_window), SDL_IsMainThread(),
+        static_cast<unsigned long long>(SDL_GetCurrentThreadID()),
+        textInput ? "" : SDL_GetError());
+    NFS2_ASSERT(textInput);
+#endif
 }
 
 Window::~Window()
 {
+#ifdef __EMSCRIPTEN__
+    if (m_window)
+    {
+        const bool stopped = SDL_StopTextInput(m_window);
+        if (!stopped)
+            SDL_LogError(SDL_LOG_CATEGORY_INPUT, "SDL_StopTextInput failed: %s", SDL_GetError());
+    }
+#endif
 }
 
 x86::reg32 Window::getMessage(const x86::CPU& cpu, MSG* result, Window *window, x86::reg32 filterMin, x86::reg32 msgMax)
@@ -272,6 +291,9 @@ x86::reg32 Window::getMessage(const x86::CPU& cpu, MSG* result, Window *window, 
 
                         if (sym >= SDLK_A && sym <= SDLK_Z)
                             result->wParam = sym & ~0x20;
+#ifdef __EMSCRIPTEN__
+                        traceWebTextMessage(event.type, result->message, result->wParam);
+#endif
                     }
                     return 1;
                 case SDL_EVENT_JOYSTICK_BUTTON_DOWN:
@@ -436,6 +458,9 @@ x86::reg32 Window::getMessage(const x86::CPU& cpu, MSG* result, Window *window, 
                         result->message = WM_CHAR;
                         result->wParam = event.text.text[0];
                         result->lParam = s_lastLParam;
+#ifdef __EMSCRIPTEN__
+                        traceWebTextMessage(event.type, result->message, result->wParam);
+#endif
                     }
                     return 1;
                 default:

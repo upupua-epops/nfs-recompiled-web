@@ -4,6 +4,8 @@
 #include <cctype>
 #include <SDL3/SDL.h>
 #include <lib/webdiagnostics.h>
+#include <lib/displaycontext.h>
+#include <winapi/kernel32.h>
 
 namespace win32 { namespace user32
 {
@@ -268,10 +270,18 @@ BOOL GetClientRect(WinApplication* app, x86::CPU& cpu,
 
 HWND GetDesktopWindow(WinApplication* app, x86::CPU& cpu)
 {
-    NFS2_USE(app);
-    NFS2_USE(cpu);
-    NFS2_ASSERT(false);
-    return -1;
+    if (!app->desktopWindowHandle)
+    {
+        auto display = SDL_GetPrimaryDisplay();
+        if (!display)
+        {
+            SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "[display] GetDesktopWindow failed: %s", SDL_GetError());
+            kernel32::SetLastError(app, cpu, 31);
+            return 0;
+        }
+        app->desktopWindowHandle = app->allocateResource(new DesktopWindow(display));
+    }
+    return app->desktopWindowHandle;
 }
 
 SHORT GetKeyState(WinApplication* app, x86::CPU& cpu,
@@ -332,11 +342,15 @@ int GetSystemMetrics(WinApplication* app, x86::CPU& cpu,
 HDC GetWindowDC(WinApplication* app, x86::CPU& cpu,
                 HWND hWnd)
 {
-    NFS2_USE(app);
-    NFS2_USE(cpu);
-    NFS2_USE(hWnd);
-    NFS2_ASSERT(false);
-    return -1;
+    if (!hWnd) hWnd = GetDesktopWindow(app, cpu);
+    auto* desktop = dynamic_cast<DesktopWindow*>(app->getResource(hWnd));
+    if (!desktop)
+    {
+        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "[display] GetWindowDC unsupported window=0x%x", hWnd);
+        kernel32::SetLastError(app, cpu, 1400);
+        return 0;
+    }
+    return app->allocateResource(new DisplayContext(desktop->display));
 }
 
 LONG GetWindowLongA(WinApplication* app, x86::CPU& cpu,
@@ -492,17 +506,18 @@ BOOL SetForegroundWindow(WinApplication* app, x86::CPU& cpu,
 BOOL SetWindowPos(WinApplication* app, x86::CPU& cpu,
                   HWND hWnd, HWND hWndInsertAfter, int X, int Y, int cx, int cy, UINT uFlags)
 {
-    NFS2_USE(app);
-    NFS2_USE(cpu);
-    NFS2_USE(hWnd);
-    NFS2_USE(hWndInsertAfter);
-    NFS2_USE(X);
-    NFS2_USE(Y);
-    NFS2_USE(cx);
-    NFS2_USE(cy);
-    NFS2_USE(uFlags);
-    NFS2_ASSERT(false);
-    return 0;
+    auto* window = dynamic_cast<Window*>(app->getResource(hWnd));
+    if (!window) { kernel32::SetLastError(app, cpu, 1400); return false; }
+    // The current canvas backend has no native desktop positioning/Z-order.
+    // Modern's centering call at 0x4cdb64 ignores failure. Return a genuine
+    // unsupported result rather than asserting or claiming the move happened.
+    static unsigned reports = 0;
+    if (reports++ < 8)
+        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION,
+            "[window] SetWindowPos unsupported: hwnd=0x%x after=0x%x x=%d y=%d width=%d height=%d flags=0x%x; returning FALSE",
+            hWnd, hWndInsertAfter, X, Y, cx, cy, uFlags);
+    kernel32::SetLastError(app, cpu, 50);
+    return false;
 }
 
 HHOOK SetWindowsHookExA(WinApplication* app, x86::CPU& cpu,

@@ -82,6 +82,7 @@ class DLL(Module):
                                                             '\n    '.join(self.generate(instruction, (function_start, function_end), function_names))))
                             fallthrough = instruction.mnemonic not in ['jmp', 'ret']
                         if subroutine.dynamic_labels:
+                            methods.write('\n'.join(self.dynamic_jump_cases(subroutine)) + '\n')
                             methods.write('  default:\n'
                                           '    NFS2_ASSERT(false);\n'
                                           '  }\n')

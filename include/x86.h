@@ -3,6 +3,7 @@
 
 #include    <cstdint>
 #include    <cstdlib>
+#include    <cstdio>
 
 #ifdef __EMSCRIPTEN__
 # include <cstdio>
@@ -33,6 +34,13 @@ typedef int8_t sreg8;
 typedef int16_t sreg16;
 typedef int32_t sreg32;
 typedef int64_t sreg64;
+
+[[noreturn]] inline void unsupportedInstruction(reg32 address, const char* instruction)
+{
+    std::fprintf(stderr, "Unsupported guest instruction at 0x%08x: %s\n", address, instruction);
+    std::fflush(stderr);
+    std::abort();
+}
 
 struct CPU;
 struct FPU;

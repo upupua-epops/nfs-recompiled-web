@@ -29,11 +29,13 @@ enum
     FILE_ATTRIBUTE_READONLY         = 0x0001,
     FILE_ATTRIBUTE_HIDDEN           = 0x0002,
     FILE_ATTRIBUTE_SYSTEM           = 0x0004,
+    FILE_ATTRIBUTE_DIRECTORY        = 0x0010,
     FILE_ATTRIBUTE_ARCHIVE          = 0x0020,
     FILE_ATTRIBUTE_NORMAL           = 0x0080,
     FILE_ATTRIBUTE_TEMPORARY        = 0x0100,
     FILE_ATTRIBUTE_OFFLINE          = 0x1000,
     FILE_ATTRIBUTE_ENCRYPTED        = 0x4000,
+    INVALID_FILE_ATTRIBUTES         = 0xffffffff,
 
     FILE_FLAG_OPEN_NO_RECALL        = 0x00100000,
     FILE_FLAG_OPEN_REPARSE_POINT    = 0x00200000,
@@ -81,6 +83,8 @@ public:
     static void setDataDirectory(const char* path);
     static void setCdDirectory(const char* path);
     static x86::reg32 remove(const char* filename);
+    static x86::reg32 getAttributes(const char* filename, x86::reg32& error);
+    static std::string resolvePath(const char* filename);
 
     operator void*() { return reinterpret_cast<void*>(static_cast<intptr_t>(m_file)+1); }
 private:

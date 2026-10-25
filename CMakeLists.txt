@@ -4,6 +4,24 @@ project(nfs_recompiled LANGUAGES C CXX ASM)
 # options
 option(WITH_PEDANTIC_FPU "Compile pedantic FPU implementation" OFF)
 option(WITH_MMX "Enable MMX support" ON)
+set(NFS3_VARIANT "original" CACHE STRING "NFS III executable variant: original or modern")
+set_property(CACHE NFS3_VARIANT PROPERTY STRINGS original modern)
+if(NOT NFS3_VARIANT MATCHES "^(original|modern)$")
+    message(FATAL_ERROR "NFS3_VARIANT must be original or modern")
+endif()
+set(NFS3HP_DISASM_DIR "${CMAKE_SOURCE_DIR}/src/nfs3hp/disassembly")
+if(NFS3_VARIANT STREQUAL "modern")
+    set(NFS3_MODERN_DISASSEMBLY_DIR "${CMAKE_SOURCE_DIR}/build/disassembly_modern"
+        CACHE PATH "Locally generated Modern Patch translation; never add to Git")
+    set(NFS3HP_DISASM_DIR "${NFS3_MODERN_DISASSEMBLY_DIR}")
+    if(NOT EXISTS "${NFS3HP_DISASM_DIR}/generation-info.json")
+        message(FATAL_ERROR "Generate Modern Patch into a separate ignored directory first; see docs/modern-web-integration.md")
+    endif()
+    message(STATUS "Experimental Modern Patch sources: ${NFS3HP_DISASM_DIR}")
+    if(EMSCRIPTEN AND NFS3HP_DISASM_DIR MATCHES "/src/nfs3hp/disassembly$")
+        message(FATAL_ERROR "Modern Patch cannot use the original translation directory")
+    endif()
+endif()
 
 # add compile definitions based on options
 if(WITH_PEDANTIC_FPU)
@@ -73,9 +91,9 @@ file(GLOB NFS2SE_DISASM_HEADERS
      "${CMAKE_SOURCE_DIR}/src/nfs2se/disassembly/*.h")
 
 file(GLOB NFS3HP_DISASM_SOURCES
-     "${CMAKE_SOURCE_DIR}/src/nfs3hp/disassembly/*.cpp")
+     "${NFS3HP_DISASM_DIR}/*.cpp")
 file(GLOB NFS3HP_DISASM_HEADERS
-     "${CMAKE_SOURCE_DIR}/src/nfs3hp/disassembly/*.h")
+     "${NFS3HP_DISASM_DIR}/*.h")
 
 # ---------------------------------------------------------------------------
 # core static library
@@ -130,9 +148,13 @@ function(add_game_exe name)
     elseif(name STREQUAL "nfs3hp")
         set(DISASM_SOURCES ${NFS3HP_DISASM_SOURCES})
         set(DISASM_HEADERS ${NFS3HP_DISASM_HEADERS})
+        set(game_disasm_dir "${NFS3HP_DISASM_DIR}")
     else()
         set(DISASM_SOURCES "")
         set(DISASM_HEADERS "")
+    endif()
+    if(NOT game_disasm_dir)
+        set(game_disasm_dir "${game_src_dir}/disassembly")
     endif()
 
     # adding the headers to the executable source list is what makes CMake
@@ -141,7 +163,7 @@ function(add_game_exe name)
         # Reuse the actual translated routines in the headless startup probe.
         add_library(nfs3hp_translated OBJECT ${DISASM_SOURCES})
         target_include_directories(nfs3hp_translated PRIVATE
-            ${CMAKE_SOURCE_DIR}/include ${game_src_dir}/disassembly)
+            ${CMAKE_SOURCE_DIR}/include ${game_disasm_dir})
         target_link_libraries(nfs3hp_translated PRIVATE nfs_web_platform)
         add_executable(${name} ${GAME_SOURCES} $<TARGET_OBJECTS:nfs3hp_translated> ${DISASM_HEADERS})
     else()
@@ -150,9 +172,12 @@ function(add_game_exe name)
     set_source_files_properties(${DISASM_HEADERS} PROPERTIES HEADER_FILE_ONLY TRUE)
     target_include_directories(${name} PRIVATE
         ${game_src_dir}
-        ${CMAKE_SOURCE_DIR}/src/${name}/disassembly
+        ${game_disasm_dir}
         ${CMAKE_SOURCE_DIR}/include)
     target_link_libraries(${name} PRIVATE ${SDL3_MAIN_TARGET} nfs_core ${SDL3_LIB_TARGET} ${NFS_GRAPHICS_TARGET})
+    if(name STREQUAL "nfs3hp" AND NFS3_VARIANT STREQUAL "modern")
+        target_compile_definitions(${name} PRIVATE NFS3_MODERN_PATCH=1)
+    endif()
     if(EMSCRIPTEN)
         set_target_properties(${name} PROPERTIES SUFFIX ".html")
         target_link_options(${name} PRIVATE
@@ -183,7 +208,19 @@ if(NOT EMSCRIPTEN)
 endif()
 add_game_exe(nfs3hp)
 
-if(EMSCRIPTEN AND NFS_WEB_DIAGNOSTIC_TESTS)
+option(NFS_WEB_API_TESTS "Build focused guest WinAPI probes" OFF)
+if(EMSCRIPTEN AND (NFS_WEB_DIAGNOSTIC_TESTS OR NFS_WEB_API_TESTS))
+    add_executable(web_modern_api_test tests/web_modern_api.cpp)
+    target_include_directories(web_modern_api_test PRIVATE include)
+    target_link_libraries(web_modern_api_test PRIVATE nfs_core nfs_web_platform)
+    if(NFS3_VARIANT STREQUAL "modern" AND NFS3_WEB_DATA_DIR)
+        target_compile_definitions(web_modern_api_test PRIVATE NFS_TEST_MODERN_PE=1)
+        target_link_options(web_modern_api_test PRIVATE
+            "--preload-file=${NFS3_WEB_DATA_DIR}/nfs3.exe@/test-modern.exe")
+    endif()
+endif()
+
+if(EMSCRIPTEN AND NFS_WEB_DIAGNOSTIC_TESTS AND NFS3_VARIANT STREQUAL "original")
     add_executable(web_timers_test tests/web_timers.cpp)
     target_include_directories(web_timers_test PRIVATE include)
     target_link_libraries(web_timers_test PRIVATE nfs_core nfs_web_platform)

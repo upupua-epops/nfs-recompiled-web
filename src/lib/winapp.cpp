@@ -3,6 +3,7 @@
 #include <lib/mutex.h>
 #include <lib/event.h>
 #include <lib/library.h>
+#include <lib/file.h>
 #ifdef __EMSCRIPTEN__
 #include <lib/timer.h>
 #endif
@@ -165,6 +166,43 @@ GenericResource* WinApplication::getResource(x86::reg32 resource)
     else
     {
         result = nullptr;
+    }
+    m_resourceContext->unlock();
+    return result;
+}
+
+bool WinApplication::bindLibraryPath(const char* path, const char* translatedLibrary)
+{
+    auto* library = Library::findLibrary(translatedLibrary);
+    x86::reg32 error;
+    auto attributes = File::getAttributes(path, error);
+    if (!library || attributes == INVALID_FILE_ATTRIBUTES || (attributes & FILE_ATTRIBUTE_DIRECTORY))
+    {
+        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "[modules] Cannot bind path=%s library=%s error=%u", path, translatedLibrary, error);
+        return false;
+    }
+    m_libraryPaths[File::resolvePath(path)] = library;
+    SDL_Log("[modules] Bound verified staged path=%s to translated library=%s", path, translatedLibrary);
+    return true;
+}
+
+Library* WinApplication::resolveLibrary(const char* name)
+{
+    if (!name) return nullptr;
+    if (!std::strchr(name, '\\') && !std::strchr(name, '/')) return Library::findLibrary(name);
+    auto found = m_libraryPaths.find(File::resolvePath(name));
+    return found == m_libraryPaths.end() ? nullptr : found->second;
+}
+
+x86::reg32 WinApplication::findLibraryHandle(Library* library)
+{
+    if (!library) return 0;
+    x86::reg32 result = 0;
+    m_resourceContext->lock();
+    for (const auto& item : m_resources)
+    {
+        auto* handle = dynamic_cast<LibraryHandle*>(item.second);
+        if (handle && handle->getLibrary() == library) { result = item.first; break; }
     }
     m_resourceContext->unlock();
     return result;

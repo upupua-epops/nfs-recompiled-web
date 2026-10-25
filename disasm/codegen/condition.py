@@ -17,6 +17,21 @@ def cg_setnbe(instruction, function_bounds, function_names, destination):
 cg_seta = cg_setnbe
 
 
+def _set_condition(expression):
+    def emit(instruction, bounds, names, destination):
+        return ['%s = %s;' % (arguments.get_value(instruction, destination), expression)]
+    return emit
+
+
+cg_setae = cg_setnb = cg_setnc = _set_condition('!cpu.flags.cf')
+cg_setb = cg_setc = cg_setnae = _set_condition('cpu.flags.cf')
+cg_setbe = cg_setna = _set_condition('(cpu.flags.cf || cpu.flags.zf)')
+cg_setl = cg_setnge = _set_condition('(cpu.flags.sf != cpu.flags.of)')
+cg_setle = cg_setng = _set_condition('(cpu.flags.zf || cpu.flags.sf != cpu.flags.of)')
+cg_setge = cg_setnl = _set_condition('(cpu.flags.sf == cpu.flags.of)')
+cg_setg = cg_setnle = _set_condition('(!cpu.flags.zf && cpu.flags.sf == cpu.flags.of)')
+
+
 def cg_test(instruction, function_bounds, function_names, destination, operand):
     return ['cpu.clear_co();',
             'cpu.set_szp(static_cast<x86::reg%s>(%s & %s));' % (destination.size*8,

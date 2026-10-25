@@ -124,7 +124,11 @@ def disassemble(name, exe_path, data_segments=[], known_subroutines=[], split_in
                                 for extra_inst in disassembler.disasm(application.read_section_data(section, split_instruction, instruction.address + instruction.size), split_instruction):
                                     subroutine.add_instruction(extra_inst)
                     else:
-                        print('Invalid instruction or end of stream at address 0x%08x' % (instruction.address + instruction.size))
+                        end = instruction.address + instruction.size
+                        if end == application.get_address_end(section):
+                            print('Reached end of code section at address 0x%08x' % end)
+                        else:
+                            print('Invalid instruction or truncated decode at address 0x%08x' % end)
                         current_address = instruction.address + instruction.size + 1
                     application.add_subroutine(subroutine)
                 else:

@@ -2,6 +2,7 @@
 #define winmm_H_
 
 #include <x86.h>
+#include <lib/winapp.h>
 #include <winapi/types.h>
 
 namespace win32 { class WinApplication; }
@@ -17,6 +18,9 @@ struct TIMECAPS
 };
 typedef TIMECAPS*   LPTIMECAPS;
 typedef x86::reg32  LPTIMECALLBACK;
+
+DWORD timeGetTime(WinApplication* app, x86::CPU& cpu);
+BOOL PlaySoundA(WinApplication* app, x86::CPU& cpu, Packed<const void> sound, HMODULE module, DWORD flags);
 
 
 UINT joyGetNumDevs(WinApplication* app, x86::CPU& cpu);

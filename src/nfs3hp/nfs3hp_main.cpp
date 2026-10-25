@@ -43,10 +43,17 @@ int main(int argc, char* argv[])
     }
 #ifdef __EMSCRIPTEN__
     SDL_Log("[build] worker runtime %s; WebGL main-thread proxy via OFFSCREEN_FRAMEBUFFER", NFS_WEB_BUILD_ID);
-    SDL_Log("NFS III WebAssembly: SDL initialized; original translated game logic, WebGL2, pthreads, SIMD");
+    SDL_Log("NFS III WebAssembly: SDL initialized; translated game logic, WebGL2, pthreads, SIMD");
 #endif
     {
         nfs3hp::Application app("nfs3.exe");
+#ifdef NFS3_MODERN_PATCH
+        // These are the three fingerprint-checked original DLL inputs staged
+        // for this variant. Never resolve an arbitrary path by basename alone.
+        NFS2_ASSERT(app.bindLibraryPath("eacsnd.dll", "eacsnd.dll"));
+        NFS2_ASSERT(app.bindLibraryPath("drivers\\webglide2\\voodoo2a.dll", "voodoo2a.dll"));
+        NFS2_ASSERT(app.bindLibraryPath("drivers\\softtri\\softtria.dll", "softtria.dll"));
+#endif
         app.addRegistryKey(win32::HKEY_LOCAL_MACHINE, "SOFTWARE\\Electronic Arts\\Need For Speed III", "3D Device Description", new win32::RegistryValue("3Dfx Voodoo 2"));
         app.addRegistryKey(win32::HKEY_LOCAL_MACHINE, "SOFTWARE\\Electronic Arts\\Need For Speed III", "3D Card", new win32::RegistryValue("3Dfx Voodoo 2"));
         //app.addRegistryKey(win32::HKEY_LOCAL_MACHINE, "SOFTWARE\\Electronic Arts\\Need For Speed III", "Thrash Driver", new win32::RegistryValue("softtri"));

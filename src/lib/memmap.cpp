@@ -88,13 +88,33 @@ static void protect(void* mem, x86::reg32 size, bool read, bool write)
 }
 
 MemMap::MemMap(x86::reg32 size)
+    : MemMap(size, false)
+{
+}
+
+MemMap* MemMap::tryAllocate(x86::reg32 size)
+{
+    auto* result = new MemMap(size, true);
+    if (result->m_block == x86::reg32(-1))
+    {
+        delete result;
+        return nullptr;
+    }
+    return result;
+}
+
+MemMap::MemMap(x86::reg32 size, bool allowFailure)
     :   m_block(x86::reg32(-1))
     ,   m_blockCount(0)
 {
-    m_blockCount = ((size+4095) & ~4095u) / 4096;
-    NFS2_ASSERT(m_blockCount >= 1);
+    if (!size || size > s_simulatedMemory)
+    {
+        NFS2_ASSERT(allowFailure);
+        return;
+    }
+    m_blockCount = (size + 4095) / 4096;
     s_lock->lock();
-    for (x86::reg32 b = 0; b < s_blockCount - m_blockCount; /* nothing */)
+    for (x86::reg32 b = 0; b <= s_blockCount - m_blockCount; /* nothing */)
     {
         bool success = true;
         for (x86::reg32 s = b; s < b + m_blockCount; ++s)
@@ -102,7 +122,7 @@ MemMap::MemMap(x86::reg32 size)
             if (s_blocks[s])
             {
                 success = false;
-                b = s + 2;
+                b = s + 1;
                 break;
             }
         }
@@ -111,6 +131,12 @@ MemMap::MemMap(x86::reg32 size)
             m_block = b;
             break;
         }
+    }
+    if (m_block == x86::reg32(-1))
+    {
+        s_lock->unlock();
+        NFS2_ASSERT(allowFailure);
+        return;
     }
     for (x86::reg32 s = m_block; s < m_block + m_blockCount; ++s)
     {
@@ -124,6 +150,7 @@ MemMap::MemMap(x86::reg32 size)
 
 MemMap::~MemMap()
 {
+    if (m_block == x86::reg32(-1)) return;
     protect(s_memory + s_sectionSize + s_blockSize + m_block * 4096, m_blockCount*4096, false, false);
     s_lock->lock();
     for (std::vector<MemMap*>::iterator it = s_memMaps.begin(); it != s_memMaps.end(); ++it)

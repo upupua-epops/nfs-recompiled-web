@@ -13,7 +13,8 @@ def _unknown(instruction, *kl):
     if instruction.mnemonic not in unknown:
         unknown.add(instruction.mnemonic)
         print('Unhandled instruction: %s' % instruction.mnemonic)
-    return ['NFS2_ASSERT(false);']
+    return ['x86::unsupportedInstruction(0x%08x, "%s %s");' %
+            (instruction.address, instruction.mnemonic, instruction.op_str)]
 
 
 def _do_import(section, index, offset, base):
@@ -260,6 +261,21 @@ class Module:
         while len(reduced_subroutines) != len(self.subroutines):
             self.subroutines = reduced_subroutines
             reduced_subroutines = _reduce(self.subroutines, found_subroutines, merge_hints)
+
+    def dynamic_jump_cases(self, subroutine):
+        """Preserve the guest stack for known external tail jumps only."""
+        addresses = {i.address for i in subroutine.instructions}
+        entries = {s.get_entry_point() for s in self.subroutines}
+        targets = {dest for _, dest in subroutine.dynamic_labels}
+        result = []
+        for target in sorted(targets - addresses):
+            if subroutine.get_start_address() <= target < subroutine.get_end_address():
+                raise ValueError('Indirect target is not an instruction boundary: %#x' % target)
+            if target not in entries:
+                raise ValueError('Unregistered external indirect target: %#x' % target)
+            result += ['  case 0x%08x:' % target,
+                       '    return app->dynamic_call(cpu.ip, cpu);']
+        return result
 
     def generate(self, instruction, function_bounds, function_names):
         # Check for REP/REPNE prefix using Capstone's prefix array,

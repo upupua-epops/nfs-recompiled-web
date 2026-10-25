@@ -1,4 +1,5 @@
 #include <lib/webperformance.h>
+#include <lib/webstacktrace.h>
 #include <lib/renderer.h>
 #include <lib/window.h>
 #include <lib/gamepad.h>
@@ -276,7 +277,13 @@ void Renderer::present()
     NFS2_ASSERT(committed == EMSCRIPTEN_RESULT_SUCCESS);
     // SDL's browser swap interval does not block a pthread as desktop vsync does.
     webperf::sample(webperf::Present, webperf::now()-began);
-    { webperf::Scope pacing(webperf::Pacing); SDL_Delay(16); }
+    { webperf::Scope pacing(webperf::Pacing);
+#ifdef NFS_WEB_STACK_TRACE
+      SDL_Delay(stackTracePresentationDelay(16));
+#else
+      SDL_Delay(16);
+#endif
+    }
 #endif
 }
 

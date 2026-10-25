@@ -1,4 +1,25 @@
-# First functional browser milestone
+# Manual browser race validation
+
+## Modern Patch milestone
+
+On 2026-10-25 the user reported completing a full Modern Patch race without
+problems in **Safari 26.2**, using **nfs3-modern-stack-fixed-20261025T132916Z**.
+The user drove and completed this race manually; automation did not complete it.
+This is the completed-race acceptance evidence for that build and tested run.
+
+The report does not specify the manually selected car, track, mode, lap count or
+audio settings. Do not substitute the earlier automated Corvette B / Hometown
+stationary samples for that missing metadata, or generalize to other configurations.
+The user's report is the manual observation; audio counters alone do not establish
+audible correctness, and no separate detailed listening report was supplied.
+
+The build still has 60 fatal unsupported CRT instruction sites (LES, FNSAVE,
+FRSTOR and INT 6) and PlaySoundA returns FALSE for sound requests. The successful
+race does not establish compatibility of those unexercised paths. Other game
+audio uses its existing backend. See [Modern race-loop diagnostics](modern-race-stack-diagnostics.md)
+for the translation correction and the distinct partial automated observations.
+
+## Original milestone (historical)
 
 On 2026-10-24 the user reported completing a full original-game race without
 problems in **Safari 26.2**, using **nfs3-perf-20261024T205132Z**. The user confirmed
@@ -40,7 +61,8 @@ sequence, first error, phase changes and a downloaded log before reloading.
   safe.
 - Broader compatibility, long-session stability, mathematical physics precision
   and other race configurations remain outside the evidence of this one test.
-- Modern Patch, multiplayer and automatic race completion are out of scope.
+- Multiplayer and automatic race completion are out of scope. The original
+  milestone predates the separate Modern validation documented above.
 
 The development URL is always **http://127.0.0.1:8001/nfs3hp.html**. See
 [web-port.md](web-port.md) for build/test instructions and

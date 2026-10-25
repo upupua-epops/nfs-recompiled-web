@@ -28,10 +28,13 @@ public:
     static x86::reg8* init(x86::reg32 baseAddress, const std::vector<Section>& sections);
     static void fini();
     static MemMap* findBlock(x86::reg32 memIndex);
+    // Checked allocation for APIs whose contract reports exhaustion to guests.
+    static MemMap* tryAllocate(x86::reg32 size);
 
     static void fillDebugGraph(x86::reg16* graph);
     static void fillDebugGraph(x86::reg32* graph);
 private:
+    MemMap(x86::reg32 size, bool allowFailure);
     x86::reg32 m_block;
     x86::reg32 m_blockCount;
 

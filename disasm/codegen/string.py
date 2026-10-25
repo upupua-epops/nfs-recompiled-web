@@ -52,11 +52,20 @@ def cg_cmpsb(instruction, function_bounds, function_names, esi, edi):
     return condition.cg_cmp(instruction, function_bounds, function_names, esi, edi) + [
             'if (cpu.flags.df)',
             '{',
-            '    cpu.edi -= 1;',
-            '    cpu.esi -= 1;',
+            '    cpu.edi -= %d;' % esi.size,
+            '    cpu.esi -= %d;' % esi.size,
             '}',
             'else',
             '{',
-            '    cpu.edi += 1;',
-            '    cpu.esi += 1;',
+            '    cpu.edi += %d;' % esi.size,
+            '    cpu.esi += %d;' % esi.size,
             '}']
+
+cg_cmpsw = cg_cmpsd = cg_cmpsb
+
+
+def cg_lodsb(instruction, function_bounds, function_names, accumulator, source):
+    return ['%s = %s;' % (arguments.get_value(instruction, accumulator), arguments.get_value(instruction, source)),
+            'cpu.esi = x86::reg32(cpu.esi + (cpu.flags.df ? -%d : %d));' % (source.size, source.size)]
+
+cg_lodsw = cg_lodsd = cg_lodsb

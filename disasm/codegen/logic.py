@@ -2,6 +2,43 @@ from . import arguments
 from capstone import x86
 
 
+def _bit(instruction, destination, index, operation=None):
+    bits = destination.size * 8
+    assert bits in (16, 32)
+    lines = ['{', '    x86::reg32 bit = x86::reg32(%s);' % arguments.get_value(instruction, index)]
+    if destination.type == x86.X86_OP_MEM:
+        address = arguments.get_address(instruction, destination)
+        if index.type == x86.X86_OP_REG:
+            # Memory bit strings allow signed indices outside the first word.
+            lines += ['    x86::sreg32 offset = x86::sreg%d(bit);' % bits,
+                      '    x86::sreg32 word = offset / %d - (offset < 0 && offset %% %d != 0);' % (bits, bits)]
+            address = 'x86::reg32(%s + word * %d)' % (address, destination.size)
+        lines += ['    auto value = app->getMemory<x86::reg%d>(%s);' % (bits, address)]
+    else:
+        lines += ['    auto& value = %s;' % arguments.get_value(instruction, destination)]
+    lines += ['    x86::reg%d mask = x86::reg%d(1u << (bit & %d));' % (bits, bits, bits - 1),
+              '    cpu.flags.cf = (value & mask) != 0;']
+    if operation:
+        lines += ['    value %s mask;' % operation]
+    return lines + ['}']
+
+
+def cg_bt(instruction, function_bounds, function_names, destination, index):
+    return _bit(instruction, destination, index)
+
+
+def cg_bts(instruction, function_bounds, function_names, destination, index):
+    return _bit(instruction, destination, index, '|=')
+
+
+def cg_btr(instruction, function_bounds, function_names, destination, index):
+    return _bit(instruction, destination, index, '&= ~')
+
+
+def cg_btc(instruction, function_bounds, function_names, destination, index):
+    return _bit(instruction, destination, index, '^=')
+
+
 def cg_bswap(instruction, function_bounds, function_names, parameter):
     assert parameter.size == 4
     if parameter.type == x86.X86_OP_MEM:

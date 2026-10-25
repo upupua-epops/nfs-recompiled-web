@@ -21,9 +21,10 @@ public:
         return *this;
     }
 
-    Symbol operator[](const std::string& symbolName)
+    Symbol operator[](const std::string& symbolName) const
     {
-        return m_methods[symbolName];
+        auto found = m_methods.find(symbolName);
+        return found == m_methods.end() ? Symbol{0, nullptr} : found->second;
     }
 
     static Library* findLibrary(std::string name);
@@ -42,6 +43,7 @@ class LibraryHandle : public GenericResource
 {
 public:
     LibraryHandle(const char* name);
+    explicit LibraryHandle(Library* library) : m_library(library) {}
     ~LibraryHandle();
 
     inline operator void*() const { return m_library; }

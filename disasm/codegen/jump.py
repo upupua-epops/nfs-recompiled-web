@@ -1,6 +1,19 @@
 from . import arguments
 
 
+def cg_loop(instruction, function_bounds, function_names, destination):
+    counter = 'cpu.cx' if instruction.addr_size == 2 else 'cpu.ecx'
+    condition = '--%s != 0' % counter
+    if instruction.mnemonic in ('loope', 'loopz'):
+        condition += ' && cpu.flags.zf'
+    elif instruction.mnemonic in ('loopne', 'loopnz'):
+        condition += ' && !cpu.flags.zf'
+    return ['if (%s)' % condition, '{',
+            '    ' + arguments.get_goto_address(instruction, function_bounds, function_names, destination), '}']
+
+cg_loope = cg_loopz = cg_loopne = cg_loopnz = cg_loop
+
+
 def cg_jmp(instruction, function_bounds, function_names, destination):
     return [arguments.get_goto_address(instruction, function_bounds, function_names, destination)]
 

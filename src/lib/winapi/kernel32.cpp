@@ -11,10 +11,13 @@
 #include <lib/thread.h>
 #include <cstring>
 #include <vector>
+#include <atomic>
 #include <SDL3/SDL.h>
 
 namespace win32 { namespace kernel32
 {
+
+static thread_local DWORD s_lastError = 0;
 
 struct OSVERSIONINFOA
 {
@@ -470,17 +473,13 @@ x86::reg32 GetEnvironmentStrings(WinApplication* app, x86::CPU& cpu)
 DWORD GetFileAttributesA(WinApplication* app, x86::CPU& cpu,
                          LPCSTR lpFileName)
 {
-    NFS2_USE(app);
-    NFS2_USE(cpu);
-    File f(lpFileName, GENERIC_READ, 0, OPEN_EXISTING);
-    if (f)
-    {
-        return 0x1;
-    }
-    else
-    {
-        return 0xffffffff;
-    }
+    DWORD error;
+    DWORD attributes = File::getAttributes(lpFileName, error);
+    if (attributes == INVALID_FILE_ATTRIBUTES) SetLastError(app, cpu, error);
+    static std::atomic<unsigned> reports{0};
+    if (reports.fetch_add(1, std::memory_order_relaxed) < 32)
+        SDL_Log("[files] GetFileAttributesA guest=\"%s\" attributes=0x%x error=%u", lpFileName ? lpFileName : "<null>", attributes, error);
+    return attributes;
 }
 
 BOOL GetFileTime(WinApplication* app, x86::CPU& cpu,
@@ -541,8 +540,7 @@ DWORD GetLastError(WinApplication* app, x86::CPU& cpu)
 {
     NFS2_USE(app);
     NFS2_USE(cpu);
-    //NFS2_ASSERT(false);
-    return 0;
+    return s_lastError;
 }
 
 void GetLocalTime(WinApplication* app, x86::CPU& cpu,
@@ -616,17 +614,12 @@ DWORD GetModuleFileNameW(WinApplication* app, x86::CPU& cpu,
 HMODULE GetModuleHandleA(WinApplication* app, x86::CPU& cpu,
                          LPCSTR lpModuleName)
 {
-    NFS2_USE(app);
-    NFS2_USE(cpu);
-    if (lpModuleName)
-    {
-        NFS2_ASSERT(false);
-        return 0xffffffff;
-    }
-    else
-    {
-        return 1;
-    }
+    if (!lpModuleName || SDL_strcasecmp(lpModuleName, app->getAppNameRaw()) == 0) return 1;
+    auto handle = app->findLibraryHandle(app->resolveLibrary(lpModuleName));
+    if (handle) return handle;
+    SDL_Log("[modules] GetModuleHandleA unavailable module=\"%s\"; returning NULL", lpModuleName);
+    SetLastError(app, cpu, 126);
+    return 0;
 }
 
 UINT GetOEMCP(WinApplication* app, x86::CPU& cpu)
@@ -651,13 +644,29 @@ BOOL GetOverlappedResult(WinApplication* app, x86::CPU& cpu,
 }
 
 FARPROC GetProcAddress(WinApplication* app, x86::CPU& cpu,
-                       HMODULE hModule, LPCSTR lpProcName)
+                       HMODULE hModule, Packed<const char> lpProcName)
 {
-    NFS2_USE(cpu);
     win32::LibraryHandle* libraryHandle = dynamic_cast<win32::LibraryHandle*>(app->getResource(hModule));
+    if (!libraryHandle || !libraryHandle->getLibrary())
+    {
+        SetLastError(app, cpu, 6);
+        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "[modules] GetProcAddress invalid module=0x%x", hModule);
+        return 0;
+    }
+    if (x86::reg32(lpProcName) <= 0xffff)
+    {
+        SetLastError(app, cpu, 127);
+        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "[modules] GetProcAddress ordinal lookup unsupported");
+        return 0;
+    }
     win32::Library* l = libraryHandle->getLibrary();
-    win32::Library::Symbol s = (*l)[lpProcName];
-    NFS2_ASSERT(s.first);
+    const char* name = &app->getMemory<char>(lpProcName);
+    win32::Library::Symbol s = (*l)[name];
+    if (!s.first)
+    {
+        SetLastError(app, cpu, 127);
+        SDL_Log("[modules] GetProcAddress missing export=\"%s\"; returning NULL", name);
+    }
     return s.first;
 }
 
@@ -838,7 +847,7 @@ HMODULE LoadLibraryA(WinApplication* app, x86::CPU& cpu,
 {
     NFS2_USE(cpu);
     SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "Loading library %s", lpLibFileName);
-    win32::LibraryHandle* lib = new win32::LibraryHandle(lpLibFileName);
+    win32::LibraryHandle* lib = new win32::LibraryHandle(app->resolveLibrary(lpLibFileName));
     if (*lib)
     {
         //lib->getLibrary()->registerSymbols(app);
@@ -847,8 +856,9 @@ HMODULE LoadLibraryA(WinApplication* app, x86::CPU& cpu,
     else
     {
         delete lib;
-        //NFS2_ASSERT(false);
-        return -1;
+        SetLastError(app, cpu, 126);
+        SDL_Log("[modules] LoadLibraryA unavailable module=\"%s\"; returning NULL", lpLibFileName);
+        return 0;
     }
 }
 
@@ -1153,7 +1163,7 @@ void SetLastError(WinApplication* app, x86::CPU& cpu,
 {
     NFS2_USE(app);
     NFS2_USE(cpu);
-    NFS2_USE(dwErrCode);
+    s_lastError = dwErrCode;
 }
 
 BOOL SetStdHandle(WinApplication* app, x86::CPU& cpu,

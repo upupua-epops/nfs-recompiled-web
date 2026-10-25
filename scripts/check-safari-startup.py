@@ -13,6 +13,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--session", help="Reuse an existing WebDriver session instead of creating one")
     parser.add_argument("--directory", type=Path, default=Path("build/web-perf"))
+    parser.add_argument("--page-path", choices=["/nfs3hp.html", "/modern-preview/nfs3hp.html"], default="/nfs3hp.html")
     parser.add_argument("--log-view", choices=["batched", "immediate"], default="batched")
     parser.add_argument("--observe-seconds", type=int, default=60,
                         help="Observe actual game execution after Start (default: 60)")
@@ -45,6 +46,7 @@ def main():
         build: document.getElementById('build').textContent,
         ready: !document.getElementById('start').disabled,
         hidden: document.hidden,
+        focused: document.hasFocus(),
         performance: window.nfsPerformance?.snapshots || [],
         log: typeof logLines !== 'undefined' ? logLines.join('\\n') : document.getElementById('log').value
     };"""
@@ -54,18 +56,18 @@ def main():
 
     def fatal(state):
         return any(token in state["log"] for token in (
-            "Assertion failed:", "ReferenceError:", "context lost", "[browser error]",
+            "Assertion failed:", "Unsupported guest instruction", "ReferenceError:", "context lost", "[browser error]",
             "[unhandled rejection]", "captured an uncaught exception", "[process] ExitProcess(", "Exit code:"))
 
     try:
         request(base + "/window/rect", {"x": 100, "y": 80, "width": 1100, "height": 900})
-        request(base + "/url", {"url": "http://127.0.0.1:8001/nfs3hp.html?logView=" + args.log_view})
+        request(base + "/url", {"url": "http://127.0.0.1:8001" + args.page_path + "?logView=" + args.log_view})
         for _ in range(30):
             state = snapshot()
             if state["ready"] or "failed" in state["status"].lower() or "mismatch" in state["status"].lower():
                 break
             time.sleep(1)
-        if state["ready"] and state["hidden"]:
+        if state["ready"] and (state["hidden"] or not state["focused"]):
             handle = request(base + "/window")
             request(base + "/window", {"handle": handle})
             request(base + "/window/maximize", {})
@@ -91,6 +93,7 @@ def main():
         output.with_suffix(".json").write_text(json.dumps(state, indent=2) + "\n")
         output.with_suffix(".png").write_bytes(base64.b64decode(request(base + "/screenshot")))
         print("Safari build:", state["build"])
+        print("Document focus at snapshot:", state["focused"])
         print("Start method:", "DOM diagnostic; input/audio activation unvalidated" if args.start_via_script else "native WebDriver click")
         print("Evidence:", output)
         for line in state["log"].splitlines():

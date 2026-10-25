@@ -11,6 +11,7 @@
 </style>
 <h1>Need for Speed III: Hot Pursuit</h1>
 <p id="build">Build: @NFS_WEB_BUILD_ID@</p>
+<p id="preview-warning" hidden>Experimental Modern preview. Translation is incomplete; unsupported instructions remain fatal. PlaySoundA does not play sound and returns FALSE; other game audio uses its existing backend. No complete-race validation.</p>
 <p id="status" role="status">Loading the engine and original game data…</p>
 <p id="metrics" aria-live="polite">Performance samples appear every five seconds.</p>
 <button id="start" disabled>Start game</button>
@@ -57,6 +58,19 @@
     if (typeof perf !== 'undefined') { perf.add('logLines'); perf.add('logCharacters', String(message).length); }
     if (immediateLogView) refreshLog();
   }
+  // Optional compiled race-loop probe. Aggregate samples only; collect the
+  // full active instrumented call chain once, after an observed fatal error.
+  function stackProbe(fatal = false) {
+    if (typeof Module?._nfs_web_stack_snapshot !== 'function') return;
+    try {
+      log('[stack] ' + Module.UTF8ToString(Module._nfs_web_stack_snapshot()));
+      if (fatal && !Module.stackChainSaved) {
+        Module.stackChainSaved = true;
+        log('[stack-chain] ' + Module.UTF8ToString(Module._nfs_web_stack_chain()));
+      }
+    } catch (error) { log('[stack probe failure] ' + String(error)); }
+  }
+  setInterval(() => stackProbe(), 500);
   @NFS_WEB_PERFORMANCE_JS@
   setInterval(refreshLog, 250);
   log('[build] page=' + expectedBuild + '; URL=' + location.href);
@@ -64,6 +78,7 @@
     status.textContent = 'Browser reported an error. Download the log.';
     log('[browser error] ' + event.message + '; ' + (event.error?.name || '') + ': ' +
         (event.error?.message || '') + '\n' + (event.error?.stack || ''));
+    stackProbe(true);
   });
   window.addEventListener('unhandledrejection', event => {
     status.textContent = 'Browser reported an unhandled rejection. Download the log.';
@@ -175,6 +190,12 @@
       log('[build] server=' + info.id + '; HTTP header=' + servedBuild);
       if (info.id !== expectedBuild || servedBuild !== expectedBuild)
         throw new Error('Page/server build mismatch. Restart the project server and reload.');
+      if (info.diagnosticPreview) {
+        const warning = document.getElementById('preview-warning');
+        warning.hidden = false;
+        warning.textContent += ' Pending instruction sites: ' + info.diagnosticPreview.unsupportedInstructionSites + '.';
+        log('[build] INCOMPLETE MODERN PREVIEW: ' + JSON.stringify(info.diagnosticPreview));
+      }
       const original = document.getElementById('engine-loader').content.querySelector('script[src]');
       if (!original) throw new Error('Generated engine script tag is missing');
       const script = document.createElement('script');

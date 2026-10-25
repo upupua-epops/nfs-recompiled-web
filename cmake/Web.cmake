@@ -1,8 +1,18 @@
 # Emscripten supplies SDL3 as a source port; keep desktop dependency discovery
 # out of this cross build. All objects must agree on threading and SIMD flags.
 set(NFS3_WEB_DATA_DIR "" CACHE PATH "Prepared original game data (kept outside Git)")
+if(NFS3_WEB_DATA_DIR)
+    if(NFS3_VARIANT STREQUAL "modern")
+        if(NOT EXISTS "${NFS3_WEB_DATA_DIR}/modern-layer.json")
+            message(FATAL_ERROR "Modern Patch requires a separate derived resource layer")
+        endif()
+    elseif(EXISTS "${NFS3_WEB_DATA_DIR}/modern-layer.json")
+        message(FATAL_ERROR "Original variant cannot load Modern Patch resources")
+    endif()
+endif()
 option(NFS_WEB_DIAGNOSTIC_TESTS "Build worker diagnostics and original startup-check probes" OFF)
 option(NFS_WEB_PERFORMANCE "Collect aggregated browser performance counters" ON)
+option(NFS_WEB_STACK_TRACE "Trace the NFS III race-loop call graph without changing guest execution" OFF)
 set(NFS_WEB_FLAVOR "debug" CACHE STRING "Visible build profile")
 string(TIMESTAMP NFS_WEB_BUILD_ID "nfs3-${NFS_WEB_FLAVOR}-%Y%m%dT%H%M%SZ" UTC)
 file(READ "${CMAKE_SOURCE_DIR}/web/performance.js" NFS_WEB_PERFORMANCE_JS)
@@ -18,6 +28,7 @@ target_compile_options(nfs_web_platform INTERFACE
     "$<$<CONFIG:Debug>:-O1>" "$<$<CONFIG:Debug>:-g3>"
     "$<$<CONFIG:Debug>:-fno-inline-functions>")
 target_compile_definitions(nfs_web_platform INTERFACE
+    "$<$<BOOL:${NFS_WEB_STACK_TRACE}>:NFS_WEB_STACK_TRACE=1>"
     "$<$<BOOL:${NFS_WEB_PERFORMANCE}>:NFS_WEB_PERFORMANCE=1>"
     "$<$<CONFIG:Debug>:NFS_WEB_DIAGNOSTICS=1>")
 target_link_options(nfs_web_platform INTERFACE

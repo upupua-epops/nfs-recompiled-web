@@ -1,6 +1,37 @@
 from . import arguments
 from capstone import x86
 
+
+def cg_xadd(instruction, function_bounds, function_names, destination, source):
+    bits = destination.size * 8
+    locked = instruction.prefix[0] == 0xf0
+    assert source.type == x86.X86_OP_REG
+    if locked:
+        assert destination.type == x86.X86_OP_MEM and bits in (8, 16, 32)
+    operand = arguments.get_value(instruction, destination)
+    register = arguments.get_value(instruction, source)
+    lines = ['{', '    x86::reg%d addend = %s;' % (bits, register)]
+    if locked:
+        # MemoryAccessor's address-of returns the actual host pointer. A single
+        # atomic RMW, not a load followed by a store, is required for LOCK.
+        lines += ['    auto* address = &%s;' % operand,
+                  '    NFS2_ASSERT((reinterpret_cast<uintptr_t>(address) & %d) == 0);' % (destination.size - 1),
+                  '    x86::reg%d before = __atomic_fetch_add(address, addend, __ATOMIC_SEQ_CST);' % bits]
+    else:
+        reference = 'auto' if destination.type == x86.X86_OP_MEM else 'auto&'
+        lines += ['    %s target = %s;' % (reference, operand),
+                  '    x86::reg%d before = target;' % bits]
+    lines += ['    x86::reg%d result = x86::reg%d(before + addend);' % (bits, bits),
+              '    cpu.flags.cf = result < before;',
+              '    cpu.flags.of = ((~(before ^ addend) & (before ^ result)) >> %d) & 1;' % (bits - 1),
+              '    cpu.flags.af = ((before ^ addend ^ result) & 0x10) != 0;',
+              '    cpu.set_szp(result);',
+              '    cpu.flags.pf = !__builtin_parity(unsigned(result & 0xff));',
+              '    %s = before;' % register]
+    if not locked:
+        lines += ['    target = result;']
+    return lines + ['}']
+
 def cg_movsx(instruction, function_bounds, function_names, destination, operand):
     return ['%s = x86::reg%d(static_cast<x86::sreg%d>(%s));' % (arguments.get_value(instruction, destination),
                                                                 destination.size*8,

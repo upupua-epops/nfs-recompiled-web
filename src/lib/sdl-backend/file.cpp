@@ -21,6 +21,7 @@
 # define O_BINARY 0
 #endif
 #include <algorithm>
+#include <cerrno>
 #include <SDL3/SDL.h>
 
 
@@ -135,6 +136,60 @@ static std::string resolvePathCaseInsensitive(const std::string& path)
     return resolved;
 }
 
+static std::string resolveGamePath(const char* filename)
+{
+    std::string path = moveToRoot(filename);
+    std::transform(path.begin(), path.end(), path.begin(), ::tolower);
+    std::replace(path.begin(), path.end(), '\\', '/');
+    return resolvePathCaseInsensitive(path);
+}
+
+std::string File::resolvePath(const char* filename)
+{
+    return resolveGamePath(filename);
+}
+
+x86::reg32 File::getAttributes(const char* filename, x86::reg32& error)
+{
+    error = 0;
+    if (!filename || !*filename)
+    {
+        error = filename ? 3 : 87; // PATH_NOT_FOUND / INVALID_PARAMETER
+        return INVALID_FILE_ATTRIBUTES;
+    }
+    std::string path = resolveGamePath(filename);
+#ifdef _WIN32
+    auto attributes = ::GetFileAttributesA(path.c_str());
+    if (attributes == INVALID_FILE_ATTRIBUTES) error = ::GetLastError();
+    return attributes;
+#else
+    struct stat data;
+    if (stat(path.c_str(), &data) == 0)
+    {
+        if (S_ISDIR(data.st_mode)) return FILE_ATTRIBUTE_DIRECTORY;
+        return (data.st_mode & (S_IWUSR | S_IWGRP | S_IWOTH))
+            ? FILE_ATTRIBUTE_NORMAL : FILE_ATTRIBUTE_READONLY;
+    }
+    const int failure = errno;
+    switch (failure)
+    {
+    case ENOENT:
+    {
+        while (path.size() > 1 && path.back() == '/') path.pop_back();
+        auto slash = path.rfind('/');
+        std::string parent = slash == std::string::npos ? "." : slash == 0 ? "/" : path.substr(0, slash);
+        error = stat(parent.c_str(), &data) == 0 && S_ISDIR(data.st_mode) ? 2 : 3;
+        break;
+    }
+    case ENOTDIR: error = 3; break;
+    case EACCES: case EPERM: error = 5; break;
+    case ENAMETOOLONG: error = 206; break;
+    default: error = 31; break; // GEN_FAILURE, never fabricated attributes.
+    }
+    return INVALID_FILE_ATTRIBUTES;
+#endif
+}
+
 FileEnumerator::FileEnumerator(const char* filename)
     :   m_pattern(moveToRoot(filename))
     ,   m_index(-1)
@@ -247,14 +302,10 @@ File::File(const File& other)
 
 File::File(const char* path, x86::reg32 mode, x86::reg32 flags, x86::reg32 creationFlags)
     :   m_file()
-    ,   m_filename(moveToRoot(path))
+    ,   m_filename(resolveGamePath(path))
 {
     NFS2_USE(flags);
-    std::transform(m_filename.begin(), m_filename.end(), m_filename.begin(), ::tolower);
     //NFS2_ASSERT((flags & FILE_FLAG_OVERLAPPED) == 0);
-    for (std::string::iterator it = m_filename.begin(); it != m_filename.end(); ++it)
-        if (*it == '\\') *it = '/';
-    m_filename = resolvePathCaseInsensitive(m_filename);
     int openFlags = O_BINARY;
     switch(mode)
     {

@@ -14,6 +14,19 @@ struct OSVERSIONINFOA;
 typedef OSVERSIONINFOA* LPOSVERSIONINFOA;
 typedef int HFILE;
 
+HANDLE GetProcessHeap(WinApplication* app, x86::CPU& cpu);
+x86::reg32 HeapAlloc(WinApplication* app, x86::CPU& cpu, HANDLE heap, DWORD flags, SIZE_T bytes);
+BOOL HeapFree(WinApplication* app, x86::CPU& cpu, HANDLE heap, DWORD flags, Packed<void> memory);
+x86::reg32 HeapReAlloc(WinApplication* app, x86::CPU& cpu, HANDLE heap, DWORD flags, Packed<void> memory, SIZE_T bytes);
+SIZE_T HeapSize(WinApplication* app, x86::CPU& cpu, HANDLE heap, DWORD flags, Packed<const void> memory);
+HANDLE FindResourceA(WinApplication* app, x86::CPU& cpu, HMODULE module, Packed<const char> name, Packed<const char> type);
+x86::reg32 LoadResource(WinApplication* app, x86::CPU& cpu, HMODULE module, HANDLE resource);
+x86::reg32 LockResource(WinApplication* app, x86::CPU& cpu, HANDLE resource);
+DWORD SizeofResource(WinApplication* app, x86::CPU& cpu, HMODULE module, HANDLE resource);
+UINT GetPrivateProfileIntA(WinApplication* app, x86::CPU& cpu, LPCSTR section, LPCSTR key, int fallback, LPCSTR filename);
+DWORD GetPrivateProfileStringA(WinApplication* app, x86::CPU& cpu, LPCSTR section, LPCSTR key, LPCSTR fallback, LPSTR buffer, DWORD capacity, LPCSTR filename);
+DWORD GetPrivateProfileSectionA(WinApplication* app, x86::CPU& cpu, LPCSTR section, LPSTR buffer, DWORD capacity, LPCSTR filename);
+
 BOOL CloseHandle(WinApplication* app, x86::CPU& cpu,
                  HANDLE hObject);
 LONG CompareFileTime(WinApplication* app, x86::CPU& cpu,
@@ -116,7 +129,7 @@ BOOL GetOverlappedResult(WinApplication* app, x86::CPU& cpu,
                          HANDLE hFile, LPOVERLAPPED lpOverlapped,
                          LPDWORD lpNumberOfBytesTransferred, BOOL bWait);
 FARPROC GetProcAddress(WinApplication* app, x86::CPU& cpu,
-                       HMODULE hModule, LPCSTR lpProcName);
+                       HMODULE hModule, Packed<const char> lpProcName);
 HANDLE GetStdHandle(WinApplication* app, x86::CPU& cpu,
                     DWORD nStdHandle);
 void GetSystemInfo(WinApplication* app, x86::CPU& cpu,

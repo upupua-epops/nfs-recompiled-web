@@ -1,6 +1,45 @@
 from . import arguments
 
 
+def _integer_arithmetic(instruction, operand, operation, reverse=False):
+    assert operand.size in (2, 4)
+    value = 'x86::Float(x86::sreg%d(%s))' % (operand.size * 8, arguments.get_value(instruction, operand))
+    if reverse:
+        return ['cpu.fpu.st(0) = %s %s cpu.fpu.st(0);' % (value, operation)]
+    return ['cpu.fpu.st(0) %s= %s;' % (operation, value)]
+
+
+def cg_fiadd(instruction, function_bounds, function_names, operand):
+    return _integer_arithmetic(instruction, operand, '+')
+
+
+def cg_fimul(instruction, function_bounds, function_names, operand):
+    return _integer_arithmetic(instruction, operand, '*')
+
+
+def cg_fidiv(instruction, function_bounds, function_names, operand):
+    return _integer_arithmetic(instruction, operand, '/')
+
+
+def cg_fisubr(instruction, function_bounds, function_names, operand):
+    return _integer_arithmetic(instruction, operand, '-', reverse=True)
+
+
+def cg_fist(instruction, function_bounds, function_names, destination):
+    assert destination.size in (2, 4)
+    bits = destination.size * 8
+    # Use the existing guest rounding control, and avoid undefined host casts
+    # for NaN/overflow. Unmasked invalid-operation cannot yet be emulated.
+    return ['{', '    auto rounded = cpu.fpu.rndint();',
+            '    if (!std::isfinite(double(rounded)) || double(rounded) < -%d.0 || double(rounded) >= %d.0)' % (1 << (bits-1), 1 << (bits-1)),
+            '    {', '        cpu.fpu.status.ie = 1;',
+            '        NFS2_ASSERT(cpu.fpu.control.im);',
+            '        %s = x86::reg%d(1u << %d);' % (arguments.get_value(instruction, destination), bits, bits-1),
+            '    }', '    else',
+            '        %s = x86::reg%d(x86::sreg%d(rounded));' % (arguments.get_value(instruction, destination), bits, bits),
+            '}']
+
+
 def cg_fninit(instruction, function_bounds, function_names):
     return ['cpu.fpu.init();']
 

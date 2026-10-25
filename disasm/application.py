@@ -55,6 +55,9 @@ class Application(Module):
                 src.write('Application::Application(const char* appName)\n'
                             '    :   WinApplication(appName, 0x%x, { %s })\n'
                             '{\n' % (self.sections[0][1], sections))
+                for data, address, length, name, ro, code in self.sections:
+                    if name == b'_rsrc':
+                        src.write('    configureResources(0x%x, %d, 0x400000);\n' % (address, length))
                 for dll in dlls:
                     print(dll)
                     src.write('        %s::s_registry->registerSymbols(this);\n' % dll.application_name)
@@ -85,6 +88,7 @@ class Application(Module):
                 for index in range(0, 1+int(len(self.subroutines)/100)):
                     methods = open('src/%s/disassembly/%s.%d.cpp' % (app_name, app_name, index), 'w')
                     methods.write('#include "%s.h"\n'
+                                  '#include <lib/webstacktrace.h>\n'
                                   '#include <lib/thread.h>\n\n'
                                   'namespace %s\n'
                                   '{\n\n' % (app_name, app_name))
@@ -105,6 +109,11 @@ class Application(Module):
                                       '{\n'
                                       '  NFS2_USE(cpu);\n'
                                       '  NFS2_USE(app);\n' % name)
+                        race_loop = app_name == 'nfs3hp' and function_start < 0x4c5520 and function_end > 0x4c4e40
+                        if race_loop:
+                            methods.write('#if defined(__EMSCRIPTEN__) && defined(NFS_WEB_STACK_TRACE)\n'
+                                          '    win32::RaceLoopScope raceTrace(*app, cpu, 0x%x);\n'
+                                          '#endif\n' % function_entry)
                         if subroutine.thread_unsafe:
                             methods.write('  win32::LockContext lock(*app);\n')
                         if subroutine.dynamic_labels:
@@ -124,6 +133,10 @@ class Application(Module):
                                 methods.write('L_0x%08x:\n' % (instruction.address))
                             if function_entry != function_start and instruction.address == function_entry:
                                 methods.write('L_entry_0x%08x:\n' % (instruction.address))
+                            if race_loop and instruction.address in (0x4c4e84, 0x4c4f00, 0x4c4f0d, 0x4c5243, 0x4c5281, 0x4c54b6, 0x4c54eb):
+                                methods.write('#if defined(__EMSCRIPTEN__) && defined(NFS_WEB_STACK_TRACE)\n'
+                                              '    raceTrace.checkpoint(*app, cpu, 0x%x);\n'
+                                              '#endif\n' % instruction.address)
                             if instruction.address in thread_segments:
                                 methods.write('    app->unlockContext(cpu);\n'
                                               '    win32::Thread::sleep(0);\n'
@@ -134,6 +147,7 @@ class Application(Module):
                                                            '\n    '.join(self.generate(instruction, (function_start, function_end), function_names))))
                             fallthrough = instruction.mnemonic not in ['jmp', 'ret']
                         if subroutine.dynamic_labels:
+                            methods.write('\n'.join(self.dynamic_jump_cases(subroutine)) + '\n')
                             methods.write('  default:\n'
                                           '    NFS2_ASSERT(false);\n'
                                           '  }\n')

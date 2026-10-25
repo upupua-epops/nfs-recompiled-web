@@ -16,6 +16,15 @@ The Safari renderer checks are recorded in
 [docs/renderer-diagnostics.md](docs/renderer-diagnostics.md); the subsequent timer
 and data-path fixes are in [docs/timer-diagnostics.md](docs/timer-diagnostics.md).
 Local tests use port 8001.
+The isolated Modern Patch 1.6.1 investigation, binary checks and current
+translation limits and Safari checks are recorded in
+[docs/modern-web-integration.md](docs/modern-web-integration.md). The original
+variant remains the default. The separate Modern preview and the race-loop
+stack correction are documented in
+[docs/modern-race-stack-diagnostics.md](docs/modern-race-stack-diagnostics.md).
+The user also manually completed a Modern race without problems in Safari 26.2
+with `nfs3-modern-stack-fixed-20261025T132916Z`; its scope and remaining CRT and
+PlaySoundA limitations are recorded in [docs/manual-validation.md](docs/manual-validation.md).
 The current performance build, Safari measurements, isolated log-view fix and
 remaining full-race checks are in [docs/performance-diagnostics.md](docs/performance-diagnostics.md).
 

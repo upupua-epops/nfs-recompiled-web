@@ -16,6 +16,7 @@ namespace win32
 class WinApplication;
 class Mutex;
 class RegistryValue;
+class Library;
 
 typedef void (*MethodPtr)(WinApplication* application, x86::CPU& cpu);
 
@@ -143,10 +144,19 @@ public:
     GenericResource* getResource(x86::reg32 resource);
     void freeResource(x86::reg32 resource);
     x86::reg32 allocateResource(GenericResource* resource);
+    x86::reg32 findLibraryHandle(Library* library);
+    bool bindLibraryPath(const char* path, const char* translatedLibrary);
+    Library* resolveLibrary(const char* name);
     x86::reg32 getAppName() const { return m_appName->getBlockStart(); }
     x86::reg32 getAppNameW() const { return m_appNameW->getBlockStart(); }
     x86::reg32 getEnv() const { return m_env->getBlockStart(); }
     char* getAppNameRaw() { return &getMemory<char>(m_appName->getBlockStart()); }
+    x86::reg32 processHeapHandle = 0; // Owned by the application's resource table.
+    x86::reg32 desktopWindowHandle = 0;
+    void configureResources(x86::reg32 base, x86::reg32 size, x86::reg32 imageBase)
+    { m_resourceSection = {nullptr, base, size}; m_resourceImageBase = imageBase; }
+    Section resourceSection() const { return m_resourceSection; }
+    x86::reg32 resourceImageBase() const { return m_resourceImageBase; }
 
     void addRegistryKey(x86::reg32 root, const char* keyname, const char* valuename, RegistryValue* value);
 
@@ -178,6 +188,9 @@ protected:
     x86::reg32 allocateResourceFixed(GenericResource *resource, x86::reg32 fixedHandle);
 
 private:
+    Section                                 m_resourceSection{nullptr, 0, 0};
+    std::map<std::string, Library*>           m_libraryPaths;
+    x86::reg32                               m_resourceImageBase = 0x400000;
     x86::reg8*                              m_memory;
     MemMap*                                 m_appName;
     MemMap*                                 m_appNameW;

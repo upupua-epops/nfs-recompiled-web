@@ -4,6 +4,14 @@ def cg_cld(instruction, function_bounds, function_names):
 def cg_std(instruction, function_bounds, function_names):
     return ['cpu.flags.df = 1;']
 
+
+def cg_lock(instruction, code):
+    # Only XADD currently has an explicitly atomic implementation. Never
+    # silently remove LOCK from another instruction.
+    assert instruction.mnemonic == 'lock xadd', instruction.mnemonic
+    assert any('__atomic_fetch_add' in line for line in code)
+    return code
+
 def cg_rep(instruction, code):
     return ['while (cpu.ecx)', '{'] + ['    %s'%c for c in code] + [
                 '    --cpu.ecx;',

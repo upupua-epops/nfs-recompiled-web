@@ -1,5 +1,9 @@
 # Manual Safari log analysis after the functional checkpoint
 
+Historical base-port record. Modern is now the sole active target; use
+[the active Modern guide](modern-active-development.md) for current build,
+preparation, serving and validation instructions.
+
 Analysis date: 2026-10-24. This document was prepared **after** checkpoint commit
 `8bfe6a5f631b4168421d4d2953e63af21cdd0197` and intentionally remains uncommitted.
 No engine, launcher, asset or persistence behavior was changed in this phase.

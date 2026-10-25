@@ -1,5 +1,9 @@
 # Browser performance audit — 2026-10-24
 
+Historical base-port record. Modern is now the sole active target; use
+[the active Modern guide](modern-active-development.md) for current build,
+preparation, serving and validation instructions.
+
 Current checkpoint: the user later completed one full race manually in Safari 26.2
 with `nfs3-perf-20261024T205132Z`. The historical measurements and pending-test
 statements below describe the earlier automated investigations, not a completed

@@ -1,5 +1,10 @@
 # Modern race-loop stack overflow
 
+Historical investigation record. Modern is now the only active target, served
+at the main URL. Use [the active Modern guide](modern-active-development.md)
+for current commands and limitations; original-serving and preview instructions
+below describe the earlier stages.
+
 **Manual milestone:** the user subsequently completed a full Modern race without
 problems in Safari 26.2 with `nfs3-modern-stack-fixed-20261025T132916Z`.
 See [manual validation](manual-validation.md) for the exact evidence boundary.

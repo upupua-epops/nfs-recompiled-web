@@ -5,7 +5,10 @@ const crypto = require('node:crypto');
 const path = require('node:path');
 const disk = require('node:fs');
 
-const build = path.resolve(process.argv[2] || path.join(__dirname, '../build/web-debug'));
+const build = path.resolve(process.argv[2] || path.join(__dirname, '../build/web-modern-debug'));
+const metadata = JSON.parse(disk.readFileSync(path.join(build, 'build-info.json'), 'utf8'));
+assert.equal(metadata.configuration.variant, 'modern', 'Only Modern is an active build target');
+const layout = JSON.parse(disk.readFileSync(path.join(__dirname, 'modern-layout.json'), 'utf8'));
 process.chdir(build); // Emscripten's Node package loader resolves .data from cwd.
 const timer = setTimeout(() => {
     console.error('Runtime initialization timed out');
@@ -17,6 +20,18 @@ runtime.onRuntimeInitialized = () => {
         const expectedBuild = disk.readFileSync(path.join(build, 'web-build-id.txt'), 'utf8').trim();
         assert.equal(runtime.UTF8ToString(runtime._nfs_web_build_id()), expectedBuild);
         const fs = runtime.FS;
+        const layer = JSON.parse(fs.readFile('/game/modern-layer.json', {encoding: 'utf8'}));
+        assert.equal(layer.variant, 'modern');
+        assert.deepEqual(layer.translationInputs, layout.binaries);
+        for (const [binary, filename] of Object.entries({
+            'nfs3.exe': 'nfs3.exe', 'eacsnd.dll': 'eacsnd.dll',
+            'softtria.dll': 'drivers/softtri/softtria.dll',
+            'voodoo2a.dll': 'drivers/webglide2/voodoo2a.dll'
+        })) {
+            const bytes = fs.readFile('/game/' + filename);
+            assert.equal(bytes.length, layout.binaries[binary].size, filename);
+            assert.equal(crypto.createHash('sha256').update(bytes).digest('hex'), layout.binaries[binary].sha256, filename);
+        }
         const lines = fs.readFile('/game/install.win', {encoding: 'utf8'}).trim().split(/\r?\n/);
         assert.equal(lines.length, 27);
         assert.deepEqual(lines.slice(0, 2), ['english', 'local']);

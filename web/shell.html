@@ -9,9 +9,9 @@
   button { padding: 10px 16px; margin: 8px 8px 16px 0; cursor: pointer; }
   textarea { display: block; width: 100%; height: 180px; background: #080a0d; color: #cbd5e1; }
 </style>
-<h1>Need for Speed III: Hot Pursuit</h1>
+<h1>Need for Speed III: Hot Pursuit — Modern Patch 1.6.1</h1>
 <p id="build">Build: @NFS_WEB_BUILD_ID@</p>
-<p id="preview-warning" hidden>Experimental Modern preview. Translation is incomplete; unsupported instructions remain fatal. PlaySoundA does not play sound and returns FALSE; other game audio uses its existing backend. No complete-race validation.</p>
+<p id="preview-warning" hidden>Known compatibility limitations remain. This build needs manual race and audio checks.</p>
 <p id="status" role="status">Loading the engine and original game data…</p>
 <p id="metrics" aria-live="polite">Performance samples appear every five seconds.</p>
 <button id="start" disabled>Start game</button>
@@ -190,11 +190,11 @@
       log('[build] server=' + info.id + '; HTTP header=' + servedBuild);
       if (info.id !== expectedBuild || servedBuild !== expectedBuild)
         throw new Error('Page/server build mismatch. Restart the project server and reload.');
-      if (info.diagnosticPreview) {
+      if (info.limitations || info.diagnosticPreview) {
+        const limitations = info.limitations || info.diagnosticPreview;
         const warning = document.getElementById('preview-warning');
         warning.hidden = false;
-        warning.textContent += ' Pending instruction sites: ' + info.diagnosticPreview.unsupportedInstructionSites + '.';
-        log('[build] INCOMPLETE MODERN PREVIEW: ' + JSON.stringify(info.diagnosticPreview));
+        log('[build] MODERN LIMITATIONS: ' + JSON.stringify(limitations));
       }
       const original = document.getElementById('engine-loader').content.querySelector('script[src]');
       if (!original) throw new Error('Generated engine script tag is missing');

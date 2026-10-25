@@ -1,5 +1,10 @@
 # NFS III browser port
 
+Historical investigation record. Modern is now the only active target, served
+at the main URL. Use [the active Modern guide](modern-active-development.md)
+for current commands and limitations; original-serving and preview instructions
+below describe the earlier stages.
+
 ## Functional checkpoint
 
 The user **manually completed a full race without problems in Safari 26.2** on

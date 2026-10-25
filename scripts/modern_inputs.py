@@ -13,6 +13,13 @@ def fingerprint(path):
     return {'size': path.stat().st_size, 'sha256': digest}
 
 
+def generator_inputs():
+    paths = list((PROJECT / 'disasm').rglob('*.py'))
+    paths += [PROJECT / name for name in ('disassemble_nfs3hp.py',
+              'disassemble_nfs3hp_modern.py', 'scripts/modern-layout.json')]
+    return {p.relative_to(PROJECT).as_posix(): fingerprint(p) for p in sorted(paths)}
+
+
 def verify_inputs(patch, dll_directory):
     paths = {'nfs3.exe': patch / 'nfs3.exe'}
     paths.update({name: dll_directory / name for name in LAYOUT['binaries'] if name != 'nfs3.exe'})
@@ -33,6 +40,8 @@ def require_ignored_destination(path):
 
 def verify_generation(directory):
     info = json.loads((directory / 'generation-info.json').read_text())
+    if info.get('generatorInputs') != generator_inputs():
+        raise ValueError('Generated translation is stale. Regenerate into a NEW ignored directory and select it with NFS_MODERN_DISASSEMBLY_DIR.')
     if info.get('variant') != 'modern' or info.get('inputs') != LAYOUT['binaries']:
         raise ValueError('Modern translation does not describe the supported input binaries')
     expected = set(info['files'])

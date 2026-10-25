@@ -12,8 +12,8 @@ from urllib.request import Request, urlopen
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--session", help="Reuse an existing WebDriver session instead of creating one")
-    parser.add_argument("--directory", type=Path, default=Path("build/web-perf"))
-    parser.add_argument("--page-path", choices=["/nfs3hp.html", "/modern-preview/nfs3hp.html"], default="/nfs3hp.html")
+    parser.add_argument("--directory", type=Path, default=Path("build/web-modern-perf"))
+    parser.add_argument("--page-path", choices=["/nfs3hp.html"], default="/nfs3hp.html")
     parser.add_argument("--log-view", choices=["batched", "immediate"], default="batched")
     parser.add_argument("--observe-seconds", type=int, default=60,
                         help="Observe actual game execution after Start (default: 60)")

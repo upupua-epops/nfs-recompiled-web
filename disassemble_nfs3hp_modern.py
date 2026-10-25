@@ -18,7 +18,7 @@ sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT / 'scripts'))
 sys.path.insert(0, str(ROOT / 'disasm'))
-from modern_inputs import LAYOUT, fingerprint, require_ignored_destination, verify_inputs
+from modern_inputs import LAYOUT, fingerprint, generator_inputs, require_ignored_destination, verify_inputs
 
 
 def main():
@@ -94,6 +94,7 @@ def main():
         problems = [line for line in diagnostic.splitlines() if
                     any(token in line for token in ('Unhandled instruction:', 'Invalid instruction', 'error!'))]
         manifest = {
+            'generatorInputs': generator_inputs(),
             'variant': 'modern', 'referenceCommit': LAYOUT['referenceCommit'],
             'capstone': capstone.__version__, 'inputs': {n: fingerprint(p) for n, p in paths.items()},
             'dllShift': hex(shift), 'dllBases': [hex(first_base),

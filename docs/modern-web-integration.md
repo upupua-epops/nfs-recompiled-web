@@ -1,5 +1,10 @@
 # Modern Patch 1.6.1: isolated web integration
 
+Historical investigation record. Modern is now the only active target, served
+at the main URL. Use [the active Modern guide](modern-active-development.md)
+for current commands and limitations; original-serving and preview instructions
+below describe the earlier stages.
+
 Latest continuation: [Modern race-loop stack diagnostics](modern-race-stack-diagnostics.md).
 The stack correction passes a stationary partial
 race observation through HUD 1:44.31 in Safari 26.2 after correcting recursive

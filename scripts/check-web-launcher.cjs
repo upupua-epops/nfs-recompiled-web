@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
-const build = path.resolve(process.argv[2] || path.join(__dirname, '../build/web-debug'));
+const build = path.resolve(process.argv[2] || path.join(__dirname, '../build/web-modern-debug'));
 const id = JSON.parse(fs.readFileSync(path.join(build, 'build-info.json'), 'utf8')).id;
 const html = fs.readFileSync(path.join(build, 'nfs3hp.html'), 'utf8');
 const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(match => match[1]);

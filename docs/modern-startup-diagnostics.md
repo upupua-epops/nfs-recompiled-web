@@ -1,5 +1,10 @@
 # Modern web startup: file attributes and subsequent runtime blockers
 
+Historical investigation record. Modern is now the only active target, served
+at the main URL. Use [the active Modern guide](modern-active-development.md)
+for current commands and limitations; original-serving and preview instructions
+below describe the earlier stages.
+
 Later race-loop investigation and partial-race results are documented in
 [Modern race-loop stack diagnostics](modern-race-stack-diagnostics.md). Statements
 below about races not being started describe this earlier startup investigation.

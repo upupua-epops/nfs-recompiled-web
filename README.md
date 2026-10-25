@@ -4,29 +4,22 @@ Readme and CMakeLists mostly AI-generated.
 
 # nfs-recompiled
 
-The experimental NFS III browser build, local data preparation, current blockers,
-and full-race acceptance procedure are documented in [docs/web-port.md](docs/web-port.md).
-The user manually completed a full race in Safari 26.2 with build
-`nfs3-perf-20261024T205132Z`. This validates that run only; automation did not
-complete it. See [docs/manual-validation.md](docs/manual-validation.md) for scope
-and remaining limitations.
-The first Safari startup failure and its diagnostic regression checks are described
-in [docs/startup-diagnostics.md](docs/startup-diagnostics.md).
-The Safari renderer checks are recorded in
-[docs/renderer-diagnostics.md](docs/renderer-diagnostics.md); the subsequent timer
-and data-path fixes are in [docs/timer-diagnostics.md](docs/timer-diagnostics.md).
-Local tests use port 8001.
-The isolated Modern Patch 1.6.1 investigation, binary checks and current
-translation limits and Safari checks are recorded in
-[docs/modern-web-integration.md](docs/modern-web-integration.md). The original
-variant remains the default. The separate Modern preview and the race-loop
-stack correction are documented in
-[docs/modern-race-stack-diagnostics.md](docs/modern-race-stack-diagnostics.md).
-The user also manually completed a Modern race without problems in Safari 26.2
-with `nfs3-modern-stack-fixed-20261025T132916Z`; its scope and remaining CRT and
-PlaySoundA limitations are recorded in [docs/manual-validation.md](docs/manual-validation.md).
-The current performance build, Safari measurements, isolated log-view fix and
-remaining full-race checks are in [docs/performance-diagnostics.md](docs/performance-diagnostics.md).
+Modern Patch 1.6.1 is the only active NFS III web development target.
+Build and run instructions, CRT limitations and the PlaySoundA subset are in
+[docs/modern-active-development.md](docs/modern-active-development.md).
+The fixed development URL is **http://127.0.0.1:8001/nfs3hp.html**.
+
+The user manually completed a Modern race without problems in Safari 26.2 with
+`nfs3-modern-stack-fixed-20261025T132916Z`. This validates that run only;
+automation did not complete it. See [docs/manual-validation.md](docs/manual-validation.md).
+The Modern checkpoint is `dbee0b919f70cb439e0b2fd49696e84bb417ed33`.
+The original executable port remains recoverable from Git history, including
+base checkpoint `65c8bc2f86c0132a1b334e936de95cc4217717ce`; it is no longer served
+or required as a regression build. The original translator/address references
+and shared code are retained where Modern still consumes them.
+
+The upstream desktop description below is background; use the active web guide
+above for current preparation, generation, build and validation commands.
 
 A static recompilation of **Need for Speed II: Special Edition** and **Need for Speed III: Hot Pursuit** from their original Win32 x86 executables into portable C++ that runs natively on Linux (and potentially other platforms). This is a toy project and not meant to be serious. But it works.
 

@@ -1,0 +1,25 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Modern audio diagnostic</title>
+<h1>Modern audio diagnostic</h1><p>This technical probe plays the local SNAP.WAV resource. A passing queue check does not validate audible quality.</p>
+<p id="build">Build: loading…</p>
+<button id="start" disabled>Run audio checks</button><button id="audio">Enable audio</button>
+<button id="download">Download log</button>
+<p id="status">Loading runtime…</p><pre id="log"></pre>
+<script>
+const contexts=[];
+const NativeAudioContext=window.AudioContext || window.webkitAudioContext;
+if(NativeAudioContext){window.AudioContext=class extends NativeAudioContext{constructor(...args){super(...args);contexts.push(this);}};window.webkitAudioContext=window.AudioContext;}
+const output=document.getElementById('log');
+let probeBuild='loading';
+var Module={noInitialRun:true,print:t=>{output.textContent+=t+'\n';},printErr:t=>{output.textContent+=t+'\n';},
+async onRuntimeInitialized(){
+ probeBuild=Module.UTF8ToString(Module._nfs_web_build_id());document.getElementById('build').textContent='Build: '+probeBuild;
+ try{const response=await fetch('build-info.json',{cache:'no-store'});const info=await response.json();
+ if(info.id!==probeBuild || response.headers.get('X-NFS-Build-ID')!==probeBuild)throw Error('Build mismatch; reload after restarting the project server.');
+ document.getElementById('start').disabled=false;document.getElementById('status').textContent='Runtime ready; no audio test has run.';
+ }catch(error){document.getElementById('status').textContent=String(error);}
+},
+onExit(code){document.getElementById('status').textContent='Probe exit '+code+'; audible correctness needs your listening test.';}};
+document.getElementById('audio').onclick=()=>Promise.all(contexts.filter(c=>c.state==='suspended').map(c=>c.resume()));
+document.getElementById('start').onclick=()=>{document.getElementById('start').disabled=true;Module.callMain([]);};
+document.getElementById('download').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['Build: '+probeBuild+'\n'+output.textContent],{type:'text/plain'}));a.download='nfs3-audio-'+probeBuild+'-log.txt';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),0);};
+</script>{{{ SCRIPT }}}</html>

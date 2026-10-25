@@ -1,5 +1,9 @@
 # Historical Safari startup diagnostics — 2026-10-24
 
+Historical base-port record. Modern is now the sole active target; use
+[the active Modern guide](modern-active-development.md) for current build,
+preparation, serving and validation instructions.
+
 This records the initial failure, before the later manually completed race.
 See [manual-validation.md](manual-validation.md) for the current evidence scope.
 

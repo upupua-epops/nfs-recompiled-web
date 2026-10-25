@@ -9,27 +9,17 @@ from pathlib import Path
 
 
 class Handler(SimpleHTTPRequestHandler):
-    def __init__(self, *args, build_id, preview=None, **kwargs):
-        self.original_directory = kwargs['directory']
-        self.original_build_id = build_id
-        self.preview = preview
+    def __init__(self, *args, build_id, **kwargs):
         self.build_id = build_id
         super().__init__(*args, **kwargs)
 
-    def select_build(self):
-        if self.preview and self.path.startswith('/modern-preview/'):
-            self.directory, self.build_id = self.preview
-            self.path = self.path[len('/modern-preview'):]
-        else:
-            self.directory, self.build_id = self.original_directory, self.original_build_id
-
     def do_GET(self):
-        self.select_build()
+        if self.path.startswith('/modern-preview/'):
+            self.send_response(308)
+            self.send_header('Location', self.path[len('/modern-preview'):])
+            self.end_headers()
+            return
         super().do_GET()
-
-    def do_HEAD(self):
-        self.select_build()
-        super().do_HEAD()
 
     def end_headers(self):
         self.send_header("Cross-Origin-Opener-Policy", "same-origin")
@@ -57,9 +47,7 @@ def verify_build(root):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, choices=[8001], default=8001)
-    parser.add_argument("--directory", type=Path, default=Path(__file__).resolve().parents[1] / "build/web-perf")
-    parser.add_argument("--preview-directory", type=Path,
-                        help="Expose an explicit Modern diagnostic preview at /modern-preview/; keep the original at /")
+    parser.add_argument("--directory", type=Path, default=Path(__file__).resolve().parents[1] / "build/web-modern-perf")
     args = parser.parse_args()
     root = args.directory.resolve()
     if not (root / "nfs3hp.html").is_file():
@@ -67,19 +55,10 @@ def main():
     if not (root / "build-info.json").is_file():
         parser.error("Build metadata missing; run scripts/build-web.sh before serving")
     info = verify_build(root)
-    if info.get('diagnosticPreview'):
-        parser.error('Keep incomplete Modern previews separate: use --preview-directory with an original root build')
-    preview = None
-    if args.preview_directory:
-        preview_root = args.preview_directory.resolve()
-        preview_info = verify_build(preview_root)
-        if (info['configuration'].get('variant', 'original') != 'original' or
-            preview_info['configuration']['variant'] != 'modern' or not preview_info.get('diagnosticPreview')):
-            parser.error('Preview routing requires an original root and explicitly marked Modern diagnostic build')
-        preview = (str(preview_root), preview_info['id'])
-        print(f"Modern diagnostic preview {preview_info['id']} at /modern-preview/", flush=True)
+    if info['configuration'].get('variant') != 'modern':
+        parser.error('Only Modern builds may be served; the base version remains in Git history')
     print(f"Serving build {info['id']} from {root}", flush=True)
-    with ThreadingHTTPServer(("127.0.0.1", args.port), partial(Handler, directory=str(root), build_id=info["id"], preview=preview)) as server:
+    with ThreadingHTTPServer(("127.0.0.1", args.port), partial(Handler, directory=str(root), build_id=info["id"])) as server:
         print(f"Open http://127.0.0.1:{server.server_port}/nfs3hp.html", flush=True)
         try:
             server.serve_forever()

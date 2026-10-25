@@ -1,5 +1,9 @@
 # Historical renderer startup — Safari 26.2
 
+Historical base-port record. Modern is now the sole active target; use
+[the active Modern guide](modern-active-development.md) for current build,
+preparation, serving and validation instructions.
+
 This phase was verified with **nfs3-20261024T182723Z**, before timer/path fixes and
 the [later manually completed race](manual-validation.md). Game URL:
 **http://127.0.0.1:8001/nfs3hp.html**.

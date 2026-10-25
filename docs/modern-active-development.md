@@ -1,0 +1,242 @@
+# Active Modern Patch web development
+
+Modern Patch 1.6.1 is the **only active NFS III target**. The main URL is
+**http://127.0.0.1:8001/nfs3hp.html**. The server rejects original builds and
+redirects old `/modern-preview/` bookmarks to the main paths. There is no second
+executable variant to maintain or serve. No original regression build is required.
+
+## Saved manual milestone
+
+Checkpoint **dbee0b919f70cb439e0b2fd49696e84bb417ed33**, titled
+**Add Modern Patch web port validated with a complete race in Safari**, was
+pushed normally to `origin/port-web` before adoption changes. It records the
+user's manually completed Modern race without problems in Safari 26.2 using
+`nfs3-modern-stack-fixed-20261025T132916Z`. The report does not specify car, track,
+mode, lap count or audio settings; do not generalize it. Automation did not finish
+that race, and audio metrics are not audible validation.
+
+The subsequent Modern-only adoption and snapshot-audio runtime were manually
+tested with **nfs3-modern-perf-20261025T142100Z** in Safari 26.2. The user completed
+one race, started a second stationary race and reported over ten minutes without
+crashes, hangs or audible problems. This is session-specific manual evidence;
+see [manual validation](manual-validation.md). It does not imply full compatibility.
+That state is saved by the later checkpoint titled
+**Stabilize Modern Patch web runtime and implement snapshot audio**.
+
+The base executable
+port remains recoverable from history, including `65c8bc2`. The original
+translator hints, binary input references and shared runtime remain because the
+Modern translator and its three original DLL inputs still consume them. No
+Android runtime code was copied; the reference/license boundary documented in
+[the integration record](modern-web-integration.md) is unchanged.
+
+## Preparation, generation, build and serving
+
+All input archives and extracted reference trees stay intact. Preparation creates
+new derivatives and refuses to overwrite an existing output:
+
+```sh
+python3 scripts/prepare-web-data.py \
+  local/resource-audit-egqtxajs/original-cd-files \
+  --patch-directory local/resource-audit-egqtxajs/patch-files \
+  --output local/web-data-modern
+```
+
+That output already exists here: **do not rerun into it**. A separate preparation
+into `local/modern-adoption/prepared-modern` was exercised and all 972 asset
+fingerprints match the existing Modern staging. `prepare-base-data.py` is an
+internal preparation helper, not a separate executable variant. It constructs a
+temporary base before the Modern overlay. Patch files are not mixed into the
+original input trees. Additional texture packs and Glide 3 are not included.
+
+```sh
+NFS_WEB_MODE=perf bash scripts/build-web.sh
+python3 scripts/serve-web.py
+# Open http://127.0.0.1:8001/nfs3hp.html
+```
+
+Defaults are Modern resources `local/web-data-modern`, locally generated code
+`build/modern-active/disassembly_modern`, and performance build
+`build/web-modern-perf`. The script uses the existing Emscripten SDK, local SDK
+caches and approved local Capstone 5.0.7 environment. Missing tools are reported;
+no tools are installed automatically. Missing generated sources are generated
+from the staged, fingerprinted Modern PE and original DLL references.
+
+Generation still exits **2** for the 60 explicit unsupported sites. The build
+script accepts that documented incomplete status only after verifying the
+manifest. It never accepts another generation failure as success. Generator
+source/layout fingerprints now reject stale generated code, including older
+outputs that lack the verified race-loop merge correction. Regenerate into a
+**new** ignored directory and select it with `NFS_MODERN_DISASSEMBLY_DIR` rather
+than modifying or overwriting old generated outputs.
+
+Modern metadata always records unresolved instructions and the PlaySound subset;
+no original build is required to publish it locally. HTML/server/runtime IDs,
+versioned JS/WASM/data URLs and exact artifact hashes remain checked. The prior
+manual milestone is identified as a reference build, not transferred to a new
+artifact automatically. The fixed port remains 8001; identify an occupied process
+and restart only a verified server belonging to this checkout.
+
+Debug is separate:
+
+```sh
+NFS_WEB_MODE=debug bash scripts/build-web.sh
+node scripts/check-web-diagnostics.cjs build/web-modern-debug
+node scripts/run-web-probe.cjs build/web-modern-debug/web_timers_test.js
+```
+
+Performance uses Release `-O3 -g2` for compilation/linking and assertions 1.
+Debug uses `-O1 -g3`, assertions 2, stack/GL diagnostics and reduced inlining.
+Stack-cycle tracing is OFF by default in both; it remains an opt-in diagnostic.
+MMX, FPU precision, game clocks, physics, timers and the graphics route are not
+changed by adoption. The original-only CD startup probe target was retired;
+worker-error and timer checks remain applicable to Modern.
+
+## CRT instruction investigation
+
+The exact address, instruction, owning function and classification for **all 60
+sites** are in [modern-crt-inventory.json](modern-crt-inventory.json). The audit
+checks emitted instruction bytes against the fingerprinted executable and
+relocated original DLLs. The inventory contains metadata, not game payloads.
+
+| Family | Sites | Evidence and remaining semantics |
+| --- | ---: | --- |
+| LES | 18 | Valid code in formatting/scanning helpers. `0x4fe276` is guarded by `test bl,0x80`; `0x50ca68` by a format-state bit 4. Near-pointer alternatives use MOV and DS. The far branch subsequently uses `es:[...]`. The address helpers treat segment registers as offsets and do not implement descriptor lookup, bases/limits or selector exceptions. Replacing LES with MOV would be wrong. |
+| FNSAVE | 5 | Valid save instructions in four module CRT helpers and executable helper `0x4ff624`. Default 32-bit state images are 108 bytes despite Capstone's `dword` display. Saving must include environment and 80-bit registers and reset the FPU. |
+| FRSTOR | 5 | Corresponding valid restore instructions. The runtime stores a simplified Float register array and count; it does not track full tag words, last opcode or instruction/data pointers. Copying the host struct is not a compatible guest image. |
+| INT 6 | 32 | Valid software interrupts inside executable division dispatcher `0x526aeb` and driver dispatcher `0xaa827f`. The executable table at `0x56ccdc` has 64 entries; selected entries reach ADD ESP followed by INT 6. They are not padding and must not fall through to adjacent arithmetic. The runtime has no guest interrupt/IDT/SEH implementation. |
+
+**Resolved: 0; pending: 60; reclassified as data: 0.** All retain the existing
+fatal PC/mnemonic diagnostic. No instruction was replaced by NOP or removed.
+Static registration or a direct call does not prove instruction execution.
+
+Normal game paths deserve priority: `0x4e06c4` and `0x4e06d9` directly select
+helper `0x4ff624` at call sites `0x4e06d3` / `0x4e06e8` only when mask 0x01 of the
+byte at `0x567858` is set; otherwise they execute FPATAN directly. The save/restore
+pair is therefore relevant to a conditional math fallback, not proven dead.
+Startup helper `0x4ff59c` installs save/restore pointers at `0x56acf0/0x56acf4`
+conditionally on `0x5644c1`. These conditions were inspected in the PE; their
+unsupported branches were not shown executing in a race. No flags were forced
+or cleared to bypass them. The next CRT task is to trace this fallback condition
+and specify architectural x87 state handling with focused save/restore fixtures
+before enabling it. Far-pointer descriptor semantics are a separate task.
+
+Architectural requirements are checked against the
+[Intel instruction reference](https://www.intel.com/content/dam/www/public/us/en/documents/manuals/64-ia-32-architectures-software-developer-vol-2a-manual.pdf)
+and the runtime's actual `include/fpu.h` and address helpers. Existing FPU precision
+is not changed to make those paths appear supported.
+
+Reproduce the audit after generation:
+
+```sh
+PYTHONDONTWRITEBYTECODE=1 local/modern-tools-py313/bin/python \
+  scripts/audit-modern-translation.py \
+  --generated build/modern-active/disassembly_modern \
+  --patch-directory local/resource-audit-egqtxajs/patch-files \
+  --output local/new-crt-audit.json
+python3 scripts/classify-modern-crt.py local/new-crt-audit.json \
+  --output local/new-crt-classification.json
+```
+
+## PlaySoundA: verified consumer and implemented subset
+
+There is one imported call site at `0x4f1fc0`, in `0x4f1fb0`. The only static
+caller supplies `SNAP.WAV` at `0x4c44a7`, following the screenshot path's success
+checks. `0x4f1f58` looks up a type-10 PE resource, loads it, and passes resident
+memory with hmod 0 and flags **7 = SND_ASYNC | SND_NODEFAULT | SND_MEMORY**.
+The local resource is at `0xa51400`, 3,240 bytes: RIFF PCM, mono, signed 16-bit,
+16,000 Hz, 1,598 frames (about 100 ms). This is the camera/screenshot sound,
+not the music or general racing-audio path. `ScreenshoterEnabled=0` remains in
+our derived INI; no screenshot feature or additional menu sound was enabled.
+
+The implementation validates bounded RIFF chunks and PCM metadata in resident
+resource memory, then queues PCM on an application-owned SDL3 playback stream.
+SDL copies the data before returning, so asynchronous playback retains no guest
+pointer. A new accepted request replaces the previous PlaySound stream; null
+sound/zero flags stops it. These operations do not stop or modify DirectSound's
+streams. App teardown owns the stream. TRUE is returned only after opening,
+queueing, flushing and starting the SDL stream succeeds; failures remain FALSE
+with diagnostics. Malformed data and unsupported requests leave an existing
+sound intact. No fake default beep or success is supplied.
+
+The subset supports the observed mode and PCM 8/16-bit mono/stereo, 8–48 kHz.
+File names, aliases, resource-ID mode, arbitrary non-resident memory, synchronous
+playback, LOOP, NOSTOP and other flags/modules are explicitly unsupported.
+This is narrower than general Win32 PlaySound. The
+[Win32 contract](https://learn.microsoft.com/en-us/previous-versions/dd743680(v=vs.85)),
+[SDL stream lifecycle](https://wiki.libsdl.org/SDL3/SDL_OpenAudioDeviceStream) and
+[SDL copy semantics](https://wiki.libsdl.org/SDL3/SDL_PutAudioStreamData) informed
+buffer ownership and interruption. SDL3 and the existing backend are reused;
+no audio library or other dependency was installed.
+
+The technical probe is at **http://127.0.0.1:8001/web_playsound_test.html**.
+Click **Run audio checks**, then **Enable audio** if needed. Synthetic silence
+checks precede the actual camera sound. Read the result and listen yourself:
+queue consumption and an AudioContext in running state do not prove audibility,
+quality, volume or mixing. The user evaluates audible output and full races.
+
+The first ownership fixture incorrectly tried to unbind a simplified SDL stream,
+which that SDL API does not support; the fixture hung when opening another
+stream. It was corrected to inspect the paused stream without unbinding it.
+No engine behavior was disabled to make the fixture pass.
+
+## Verification boundary
+
+Use Modern checks only:
+
+```sh
+PYTHONDONTWRITEBYTECODE=1 local/modern-tools-py313/bin/python \
+  -m unittest discover -s tests -p 'test_*.py'
+node scripts/check-web-build.cjs build/web-modern-perf
+node scripts/check-web-launcher.cjs build/web-modern-perf
+node scripts/run-web-probe.cjs build/web-modern-perf/web_modern_api_test.js
+node scripts/run-web-probe.cjs build/web-modern-perf/web_playsound_test.js
+python3 scripts/check-safari-startup.py --directory build/web-modern-perf
+```
+
+The Node sound probe selects SDL's dummy driver explicitly: it tests stdcall,
+validation, queued PCM ownership, replacement, stopping only the owned stream,
+and consumption of the real PE resource. It is **not an audible test**.
+Saves remain temporary MEMFS. CRT/positioning limitations and broader device,
+track, car and mode coverage remain open. New build IDs require their own manual
+race and listening results; the previously completed race is not generalized.
+
+## Results of this continuation
+
+- Checkpoint push: PASS, `dbee0b919f70cb439e0b2fd49696e84bb417ed33` on
+  `origin/port-web`. No subsequent commit or push.
+- Generation: 102 files emitted with verified current generator fingerprints;
+  exit 2 / incomplete, with all 60 unsupported sites retained.
+- Performance build: **nfs3-modern-perf-20261025T142100Z**, compile/link PASS,
+  served at the main URL. Debug: **nfs3-modern-debug-20261025T142428Z**, separate
+  compile/link PASS. These builds do not inherit the earlier manual race result.
+- Resource preparation: PASS, all 972 asset fingerprints match the preserved
+  Modern layer. Node runtime checks additionally verify Modern PE and the three
+  required original DLL fingerprints inside the actual packaged filesystem.
+- Translator fixtures: 8 PASS. Modern WinAPI probe PASS. Worker diagnostic
+  message/proxy/termination check PASS; timer cancellation/shutdown/restart PASS.
+- PlaySound Node probes: PASS on the dummy driver in Debug and performance.
+  Invalid modes and malformed data fail; the real SNAP resource is consumed.
+- Safari 26.2: actual Modern startup, window/context/presentation and native
+  menu navigation reach Single Race configuration at the main URL. No race was
+  completed by automation in this continuation.
+- Safari audio probe: PASS on the **emscripten** driver; actual resource queues
+  3,196 PCM bytes, is consumed and exits 0 with an AudioContext in **running**
+  state. This is a technical playback-path observation, not a listening result.
+  The probe's first browser attempt exposed a worker-side DOM access in its
+  own status update; that update now uses MAIN_THREAD_EM_ASM and was retested.
+  A separate attempt failed to start because Safari lost focus; only the
+  subsequent focused, native-click run is counted as passing.
+
+Local logs/screenshots/build diagnostics are under ignored
+`local/modern-adoption/` and `local/web-build-logs/`; none belong in Git.
+
+Historical follow-up procedure (the user subsequently validated the session
+described above): use the performance build on the main URL, confirm
+its ID, edit the player name with native typing, drive/finish a complete race and
+reach results. Evaluate music, effects and mixing by listening. Separately open
+the audio-probe URL and confirm that the short camera sound is heard after
+Run audio checks (and Enable audio if needed). Do not enable screenshot capture
+or change the derived INI to test this subset. Report build ID, selected car,
+track, mode and audio settings, plus Download log for any game failure. The
+isolated camera probe does not establish every possible PlaySound mode.

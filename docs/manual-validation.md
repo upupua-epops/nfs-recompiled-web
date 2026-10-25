@@ -1,5 +1,24 @@
 # Manual browser race validation
 
+## Modern runtime and repeated-race session
+
+On 2026-10-25 the user manually tested **nfs3-modern-perf-20261025T142100Z**
+in **Safari 26.2**: the first race was completed correctly, a second race was
+started and left running with the car stationary, and more than ten minutes
+of stable execution were observed. The user reported no crash, hang or audible
+problem in that session. Automation did not complete either race.
+
+This applies only to the session and configurations actually tested. Car, course,
+mode, lap count and audio settings were not supplied as separate manual metadata.
+The listening report is a human observation, not an inference from audio counters.
+It does not establish the camera sound, every PlaySoundA mode, all CRT paths,
+other configurations, durable saves or indefinite repeated-session stability.
+
+The supplied browser log is retained locally as evidence, not committed. The
+source and artifact review before the checkpoint found matching build hashes
+and no project source/header dependency newer than the compiled engine objects.
+The tested artifacts were preserved without rebuilding them.
+
 ## Modern Patch milestone
 
 On 2026-10-25 the user reported completing a full Modern Patch race without
@@ -13,7 +32,7 @@ stationary samples for that missing metadata, or generalize to other configurati
 The user's report is the manual observation; audio counters alone do not establish
 audible correctness, and no separate detailed listening report was supplied.
 
-The build still has 60 fatal unsupported CRT instruction sites (LES, FNSAVE,
+At that validated checkpoint, the build has 60 fatal unsupported CRT instruction sites (LES, FNSAVE,
 FRSTOR and INT 6) and PlaySoundA returns FALSE for sound requests. The successful
 race does not establish compatibility of those unexercised paths. Other game
 audio uses its existing backend. See [Modern race-loop diagnostics](modern-race-stack-diagnostics.md)

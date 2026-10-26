@@ -1,5 +1,11 @@
 # VirtualProtect: explicit unsupported protection contract
 
+This state was saved and pushed as
+**2f6ae2da8f9922db5eeb97a22aa418bd7f84176a**, **Correct VirtualProtect failure
+semantics for the web runtime**. The later active build and user-data
+persistence checkpoint are documented in [local storage](local-storage.md); the
+VirtualProtect limitations described here remain unchanged.
+
 Geometry checkpoint **0f4cd84b4774dc599cd49b0c1274920276e8f7cb**, titled
 **Fix web window geometry and preserve display aspect ratio**, was pushed
 normally to `origin/port-web` before this work. The remote hash was checked;

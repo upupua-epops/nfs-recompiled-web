@@ -1,0 +1,23 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Isolated local storage tests</title>
+<h1>Isolated local storage tests</h1><p id="build">Build: @NFS_WEB_BUILD_ID@</p>
+<p>This page uses synthetic files and a separate test database. It does not run the game.</p>
+<p id="status">Loading runtime…</p><pre id="log"></pre>
+<script>
+@NFS_WEB_STORAGE_JS@
+const storageTestRoot=new URL(location.href).searchParams.get('root');
+if(!/^\/nfs3-storage-test-[a-z0-9-]+$/.test(storageTestRoot))throw Error('Explicit isolated test root required');
+const storageLog=t=>document.querySelector('#log').textContent+=t+'\n';
+var Module={noInitialRun:true,print:storageLog,printErr:storageLog,
+async onRuntimeInitialized(){try{
+  Module.FS.mkdirTree('/game/fedata/config');Module.FS.mkdirTree('/game/fedata/save');Module.FS.mkdirTree('/game/fedata/stats');
+  Module.FS.writeFile('/game/immutable.bin','unchanged fixture resource');
+  const recordFixture=new Uint8Array(0x4197c);recordFixture[0]=0x10;
+  Module.FS.writeFile('/game/fedata/stats/records.dat',recordFixture);
+  Module.FS.mkdirTree('/game/fedata/stats/carspecs');
+  const specificationFixture=new Uint8Array(0x960);specificationFixture[0]=1;
+  Module.FS.writeFile('/game/fedata/stats/carspecs/player1.spc',specificationFixture);
+  Module.nfsUserStorage=createNfsUserStorage(Module,{root:storageTestRoot,log:storageLog,changed:i=>document.querySelector('#status').textContent=i.detail});
+  await Module.nfsUserStorage.initialize();window.storageReady=true;
+}catch(e){storageLog(e.stack||e);window.storageFailure=String(e);}},
+onAbort(reason){window.storageFailure=String(reason);storageLog(reason);}};
+</script>{{{ SCRIPT }}}</html>

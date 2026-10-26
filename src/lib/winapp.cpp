@@ -228,6 +228,15 @@ void WinApplication::registerMethod(x86::reg32 pointer, Method method)
     m_methods[pointer-0x400000] = method;
 }
 
+[[noreturn]] void WinApplication::missingMethod(uint32_t address, const x86::CPU& cpu) const
+{
+    std::fprintf(stderr, "[guest-call] Unregistered target=0x%08x ip=0x%08x eax=0x%08x ebx=0x%08x ecx=0x%08x edx=0x%08x esi=0x%08x edi=0x%08x esp=0x%08x ebp=0x%08x thread=%llu\n",
+        address, cpu.ip, cpu.eax, cpu.ebx, cpu.ecx, cpu.edx, cpu.esi, cpu.edi,
+        cpu.esp, cpu.ebp, static_cast<unsigned long long>(SDL_GetCurrentThreadID()));
+    std::fflush(stderr);
+    std::abort();
+}
+
 int WinApplication::runThread(x86::CPU& cpu, x86::reg32 entryPoint, x86::reg32 parameter, bool threadLock)
 {
     if (!m_cpu.terminate)

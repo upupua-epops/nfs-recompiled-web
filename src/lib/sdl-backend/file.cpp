@@ -23,10 +23,30 @@
 #include <algorithm>
 #include <cerrno>
 #include <SDL3/SDL.h>
+#ifdef __EMSCRIPTEN__
+#include <emscripten/threading.h>
+#endif
 
 
 namespace win32
 {
+
+static void notifyUserFile(const std::string& path, bool failed, bool removed = false)
+{
+#ifdef __EMSCRIPTEN__
+    // Filesystem calls already proxy to the browser main thread. Copy the
+    // closed file there before this worker can reopen it; IndexedDB is async.
+    MAIN_THREAD_EM_ASM({
+        const storage = Module['nfsUserStorage'];
+        if (storage) {
+            const path = UTF8ToString($0);
+            if ($1) storage.fileError(path); else storage.fileClosed(path, !!$2);
+        }
+    }, path.c_str(), failed, removed);
+#else
+    NFS2_USE(path); NFS2_USE(failed); NFS2_USE(removed);
+#endif
+}
 
 static std::string s_currentDirectory = "c:\\nfs2se\\";
 static std::string s_dataDirectory = "./";
@@ -346,10 +366,12 @@ File::File(const char* path, x86::reg32 mode, x86::reg32 flags, x86::reg32 creat
     {
         webperf::add(webperf::FileErrors);
         SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "unable to open file %s", m_filename.c_str());
+        if (mode & GENERIC_WRITE) notifyUserFile(m_filename, true);
     }
     else
     {
         SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "opening file %s", m_filename.c_str());
+        m_changed = (mode & GENERIC_WRITE) && (openFlags & O_TRUNC);
     }
 }
 
@@ -357,8 +379,10 @@ File::~File()
 {
     if (m_file != -1)
     {
-        _close(m_file);
+        const bool closed = _close(m_file) == 0;
         SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "closing file %s", m_filename.c_str());
+        if (m_changed || m_writeFailed)
+            notifyUserFile(m_filename, m_writeFailed || !closed);
     }
 }
 
@@ -395,13 +419,17 @@ x86::reg32 File::read(void* buffer, x86::reg32 max, x86::reg32* totalRead)
 x86::reg32 File::write(const void* buffer, x86::reg32 max, x86::reg32* totalWritten)
 {
     *totalWritten = ::_write(m_file, buffer, max);
+    if (*totalWritten != x86::reg32(-1) && *totalWritten) m_changed = true;
+    if (*totalWritten != max) m_writeFailed = true;
     return *totalWritten == max;
 }
 
 x86::reg32 File::truncate()
 {
     SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "Truncating file %s", m_filename.c_str());
-    return _chsize(m_file, _lseek(m_file, 0, 1)) == 0;
+    const bool result = _chsize(m_file, _lseek(m_file, 0, 1)) == 0;
+    if (result) m_changed = true; else m_writeFailed = true;
+    return result;
 }
 
 x86::reg32 File::size() const
@@ -452,6 +480,7 @@ x86::reg32 File::remove(const char *filename)
     else
     {
         SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "Deleting file %s", filename);
+        notifyUserFile(f, false, true);
         return 1;
     }
 }

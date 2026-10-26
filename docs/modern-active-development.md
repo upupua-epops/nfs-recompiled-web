@@ -49,7 +49,7 @@ resize. Manual selection/race-entry and audible checks remain separate. Use the 
 serving directory in that record for this exact artifact. New behavior does not
 inherit the prior build's manual race/audio validation.
 
-The current main URL serves **nfs3-modern-memory-protection-20261025T225125Z**
+The main URL subsequently served **nfs3-modern-memory-protection-20261025T225125Z**
 from `build/web-modern-memory-protection`. Geometry was saved and pushed as
 **0f4cd84b4774dc599cd49b0c1274920276e8f7cb**, **Fix web window geometry and
 preserve display aspect ratio**, before the uncommitted memory-API follow-up.
@@ -59,6 +59,28 @@ permission enforcement or software-renderer compatibility claim. Technical
 runtime/probe checks and actual Safari startup/basic-menu observations remain
 separate from the user's subsequent successful startup/menu/name/race-entry/
 driving/audio sample. A completed race was not reported for this rebuilt artifact.
+
+The current main URL serves **nfs3-modern-storage-fixed-20261026T225248Z** from
+`build/web-modern-storage-final`; Debug is separate. The failed storage build and
+its symbols remain intact in `build/web-modern-storage`.
+VirtualProtect was saved/pushed in checkpoint
+**2f6ae2da8f9922db5eeb97a22aa418bd7f84176a**, **Correct VirtualProtect failure
+semantics for the web runtime**, before the persistence checkpoint titled **Persist player settings and fix
+audio menu callback translation**.
+See [local storage](local-storage.md) for the explicit user-file whitelist,
+IDBFS restore gate, serialized confirmations, conservative failure/temporary modes,
+Safari-only technical checks and the user's confirmed name/Audio-setting
+retention after OK/saving/reload on this build. No complete race or audible
+assessment was confirmed for this artifact.
+The user reported the previous storage build losing the confirmed name and
+crashing in Audio. The [regression investigation](storage-regression-diagnostics.md)
+records the reproduced missing-callback defect, source-level generation fixes,
+explicit game-writer commit points and exact validation limits. No manual race
+or audible result is inherited by this rebuilt artifact.
+**Deferred, low priority:** the user reports a freeze at Options → Credits →
+More. Cause unknown; do not reproduce or investigate it in the persistence or
+subsequent CRT task.
+Chrome, Edge and Firefox are design targets, not tested browsers for this task.
 
 The base executable
 port remains recoverable from history, including `65c8bc2`. The original
@@ -234,7 +256,10 @@ python3 scripts/check-safari-startup.py --directory build/web-modern-perf
 The Node sound probe selects SDL's dummy driver explicitly: it tests stdcall,
 validation, queued PCM ownership, replacement, stopping only the owned stream,
 and consumption of the real PE resource. It is **not an audible test**.
-Saves remain temporary MEMFS. CRT/positioning limitations and broader device,
+The historical state below used temporary MEMFS. The subsequent
+[local-storage implementation](local-storage.md) persists only its verified
+whitelist after confirmed game writes; other files remain temporary.
+CRT/positioning limitations and broader device,
 track, car and mode coverage remain open. New build IDs require their own manual
 race and listening results; the previously completed race is not generalized.
 

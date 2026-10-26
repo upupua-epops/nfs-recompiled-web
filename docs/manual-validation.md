@@ -1,5 +1,29 @@
 # Manual browser race validation
 
+## Player settings and Audio menu persistence
+
+The user manually tested **nfs3-modern-storage-fixed-20261026T225248Z** in Safari
+and confirmed both:
+
+- The player name survives OK, completed saving and a browser reload.
+- Options → Audio works, and changed Audio settings survive reloading.
+
+This is user validation through the real game UI. It is separate from the
+synthetic IndexedDB tests, automated native-input name test, build/package checks
+and runtime probes described in [local storage](local-storage.md) and
+[the regression investigation](storage-regression-diagnostics.md).
+No completed race, audible-quality assessment, other menu/settings paths,
+retention across restarting Safari or other browser was confirmed for this build.
+The report does not separately validate every player-name editor path.
+
+The earlier **nfs3-modern-storage-20261025T235943Z** failed to retain the name and
+crashed in Audio; its exact artifacts remain preserved for diagnosis.
+
+**Deferred, low priority:** the user reports a freeze at
+**Options → Credits → More**. Its cause is unknown. It is explicitly postponed;
+this checkpoint records the report without reproducing, investigating or fixing
+that path. The persistence and subsequent CRT tasks must not expand into it.
+
 ## VirtualProtect: manual startup and driving sample
 
 The user tested **nfs3-modern-memory-protection-20261025T225125Z** in Safari
@@ -135,8 +159,10 @@ sequence, first error, phase changes and a downloaded log before reloading.
 
 ## Remaining limits
 
-- Saves/settings are currently in MEMFS and are lost on reload; persistence has
-  not been implemented.
+- At the historical race checkpoints, saves/settings were MEMFS-only. The later
+  [storage build](local-storage.md) adds a bounded persistent whitelist; the
+  user-confirmed name/Audio reload validation is recorded above. Other paths
+  remain temporary or require separate coverage.
 - Original resources and the prepared asset bundle are local-only and excluded
   from Git. No original executable, archive, patch or generated JS/WASM/data
   artifact is part of this port change.

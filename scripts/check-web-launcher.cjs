@@ -9,7 +9,7 @@ const html = fs.readFileSync(path.join(build, 'nfs3hp.html'), 'utf8');
 const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(match => match[1]);
 assert.equal(scripts.length, 2);
 
-async function load(serverID, wasmID) {
+async function load(serverID, wasmID, deferRestore = false) {
     const elements = {};
     const added = [];
     const element = name => elements[name] ||= {
@@ -34,19 +34,31 @@ async function load(serverID, wasmID) {
     });
     for (const source of scripts) vm.runInContext(source, context);
     await new Promise(setImmediate);
+    let finishRestore, initialize;
     if (added.length) {
+        // Storage itself is exercised with real IndexedDB/IDBFS in Safari's
+        // isolated probe. Here inject a gate to test launcher ordering only.
+        context.createNfsUserStorage = () => ({
+            initialize: () => deferRestore ? new Promise(resolve => {finishRestore=resolve;}) : Promise.resolve(true),
+            canStart: () => !deferRestore, markStarted() {}
+        });
         context.Module.FS = {stat() {}};
         context.Module._nfs_web_build_id = () => 1;
         context.Module.UTF8ToString = () => wasmID;
-        context.Module.onRuntimeInitialized();
+        initialize = context.Module.onRuntimeInitialized();
+        if (!deferRestore) await initialize;
     }
-    return {elements, added, context};
+    return {elements, added, context, restore: async () => {finishRestore(true);await initialize;}};
 }
 
 (async () => {
     const current = await load(id, id);
     assert.equal(new URL(current.added[0]).searchParams.get('build'), id);
     assert.equal(current.elements.start.disabled, false);
+    const restoring = await load(id,id,true);
+    assert.equal(restoring.elements.start.disabled,true,'Start remains disabled while restore is pending');
+    await restoring.restore();
+    assert.equal(restoring.elements.start.disabled,false);
     // The known, successful SDK stub warning may be aggregated; arbitrary
     // errors and a real mprotect failure must remain complete and visible.
     const warning = 'warning: unsupported syscall: __syscall_mprotect';

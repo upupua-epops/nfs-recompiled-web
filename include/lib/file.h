@@ -90,6 +90,8 @@ public:
 private:
     int m_file;
     std::string m_filename;
+    bool m_changed = false;
+    bool m_writeFailed = false;
 };
 
 }

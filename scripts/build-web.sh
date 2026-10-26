@@ -30,7 +30,7 @@ if [[ "$build_mode" != debug && "$build_mode" != profile-debug && "$build_mode" 
 fi
 build_type=Release
 diagnostic_tests=OFF
-build_targets=(nfs3hp web_modern_api_test web_playsound_test web_memory_protection_test)
+build_targets=(nfs3hp web_modern_api_test web_playsound_test web_memory_protection_test web_storage_test web_config_test)
 if [[ "$build_mode" == debug || "$build_mode" == profile-debug ]]; then build_type=Debug; fi
 if [[ "$build_mode" == debug ]]; then
     diagnostic_tests=ON

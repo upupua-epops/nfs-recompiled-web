@@ -8,6 +8,15 @@ the controlled W1 reproduction and correction after the DirectSound checkpoint.
 The subsequent [VirtualProtect contract correction](virtual-protect-contract.md)
 replaces M2's fake success with validated explicit failure. It does not implement
 native/guest permission enforcement or validate the software renderer.
+The later [local-storage implementation](local-storage.md) addresses F1 for an
+explicit verified whitelist. The historical MEMFS-only finding below is retained
+as the audit's earlier state; PRH history and broader save-mode coverage are not
+silently declared persistent or validated.
+The [storage/Audio regression investigation](storage-regression-diagnostics.md)
+records the user's failed first persistence test, the missing translated callback
+and missing write on name OK, their scoped corrections and the new validation
+boundary. The audit's earlier successful race does not validate these new menus
+or persistent settings.
 
 Audit date: 2026-10-25. This is an analysis/documentation phase. No engine,
 translator, launcher, resource, timing or rendering behavior was changed. No
@@ -23,7 +32,8 @@ Branch `port-web`, exact origin `https://github.com/upupua-epops/nfs3-web.git`.
 The normal push succeeded; a subsequent remote-head query returned this same
 hash. Sources, generators, configuration, tests and documentation were reviewed;
 game/patch data, local references, builds and logs were excluded. The audit
-changes following that checkpoint intentionally remain uncommitted.
+changes following that checkpoint were initially left uncommitted; later
+checkpoints are recorded in [active development](modern-active-development.md).
 
 The user manually tested **nfs3-modern-perf-20261025T142100Z** in Safari 26.2:
 one race completed, a second race started and remained stationary, more than ten
@@ -405,3 +415,15 @@ the successful race. CRT math-path reachability, Modern initializer test coverag
 and the conditional HUD references remain subsequent compatibility work. No
 new correction, persistence mechanism, instruction implementation, commit or
 push was made after the checkpoint.
+
+## Later persistence validation and deferred incident
+
+The user manually confirms name retention after OK/saving/reload and working
+Options → Audio with settings retained after reload in Safari on
+**nfs3-modern-storage-fixed-20261026T225248Z**. This does not validate a completed
+race, audible quality or other configurations on that build. See
+[manual validation](manual-validation.md) for the technical/manual boundary.
+
+The same user reports **Options → Credits → More** freezing the game. This is
+**low priority and explicitly deferred**. Its cause is unknown; it is not being
+reproduced or investigated in this checkpoint or the subsequent CRT review.

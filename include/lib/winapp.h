@@ -178,7 +178,9 @@ public:
 public:
     inline void dynamic_call(uint32_t address, x86::CPU& cpu)
     {
-        const win32::Method& m = m_methods.find(address-0x400000)->second;
+        const auto found = m_methods.find(address-0x400000);
+        if (found == m_methods.end()) missingMethod(address, cpu);
+        const win32::Method& m = found->second;
         //SDL_LogDebug("[%lu] Calling method: %s", SDL_ThreadID(), m.name.c_str());
         m(this, cpu);
     }
@@ -190,6 +192,7 @@ protected:
     x86::reg32 allocateResourceFixed(GenericResource *resource, x86::reg32 fixedHandle);
 
 private:
+    [[noreturn]] void missingMethod(uint32_t address, const x86::CPU& cpu) const;
     Section                                 m_resourceSection{nullptr, 0, 0};
     std::map<std::string, Library*>           m_libraryPaths;
     x86::reg32                               m_resourceImageBase = 0x400000;

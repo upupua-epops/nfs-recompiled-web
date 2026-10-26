@@ -88,7 +88,16 @@ def main():
             glide = disassembler.disassemble('voodoo2a', str(paths['voodoo2a.dll']), type=dll.DLL,
                 data_segments=shifted([(0xa83204, 0xa83210), (0xa86833, 0xa868a2)]),
                 known_subroutines=[0xa847d0 + shift, 0xa84810 + shift], rebase_after=software)
-            app.write(yields, skip_instructions=skips, dlls=[sound, software, glide])
+            # Confirmed UI commits in the pinned executable. The first point is
+            # after the Single Race name copy, before setting its accepted result.
+            # Audio's other branch restores CANCEL_AUDIO_OPTIONS and never reaches
+            # the DONE-only predicate. Reuse the game's existing config writer.
+            app.write(yields, skip_instructions=skips, dlls=[sound, software, glide],
+                web_savepoints={
+                    0x44aff8: ('player-name-ok', 'true'),
+                    0x45ce27: ('player-name-editor-ok', 'true'),
+                    0x438208: ('audio-options-done', 'nfs3hp::isModernAudioDone(*app, cpu.esi)'),
+                })
         generated = work / 'src/nfs3hp/disassembly'
         diagnostic = transcript.getvalue()
         problems = [line for line in diagnostic.splitlines() if

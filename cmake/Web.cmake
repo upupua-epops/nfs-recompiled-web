@@ -10,9 +10,13 @@ option(NFS_WEB_STACK_TRACE "Trace the NFS III race-loop call graph without chang
 set(NFS_WEB_FLAVOR "debug" CACHE STRING "Visible build profile")
 string(TIMESTAMP NFS_WEB_BUILD_ID "nfs3-${NFS_WEB_FLAVOR}-%Y%m%dT%H%M%SZ" UTC)
 file(READ "${CMAKE_SOURCE_DIR}/web/performance.js" NFS_WEB_PERFORMANCE_JS)
+file(READ "${CMAKE_SOURCE_DIR}/web/user-storage.js" NFS_WEB_STORAGE_JS)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    "${CMAKE_SOURCE_DIR}/web/user-storage.js")
 file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/generated")
 configure_file(web/build-info.h.in "${CMAKE_BINARY_DIR}/generated/web_build_info.h" @ONLY)
 configure_file(web/shell.html "${CMAKE_BINARY_DIR}/web-shell.html" @ONLY)
+configure_file(web/storage-probe.html "${CMAKE_BINARY_DIR}/storage-probe-shell.html" @ONLY)
 file(WRITE "${CMAKE_BINARY_DIR}/web-build-id.txt" "${NFS_WEB_BUILD_ID}\n")
 add_library(nfs_web_platform INTERFACE)
 target_include_directories(nfs_web_platform INTERFACE "${CMAKE_BINARY_DIR}/generated")
@@ -27,6 +31,7 @@ target_compile_definitions(nfs_web_platform INTERFACE
     "$<$<CONFIG:Debug>:NFS_WEB_DIAGNOSTICS=1>")
 target_link_options(nfs_web_platform INTERFACE
     -pthread -msimd128 -msse2 -sUSE_SDL=3
+    -lidbfs.js
     -sPROXY_TO_PTHREAD=1
     -sPTHREAD_POOL_SIZE=8
     -sALLOW_MEMORY_GROWTH=1
@@ -38,7 +43,7 @@ target_link_options(nfs_web_platform INTERFACE
     -sGL_ENABLE_GET_PROC_ADDRESS=1
     -sOFFSCREEN_FRAMEBUFFER=1
     "$<IF:$<CONFIG:Debug>,-sASSERTIONS=2,-sASSERTIONS=1>"
-    -sEXPORTED_RUNTIME_METHODS=callMain,FS,UTF8ToString
+    -sEXPORTED_RUNTIME_METHODS=callMain,FS,UTF8ToString,IDBFS
     -sINVOKE_RUN=0
     -sEXIT_RUNTIME=1
     "$<$<CONFIG:Debug>:-g3>"

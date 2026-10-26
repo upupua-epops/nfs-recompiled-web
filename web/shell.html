@@ -13,6 +13,16 @@
 <p id="build">Build: @NFS_WEB_BUILD_ID@</p>
 <p id="preview-warning" hidden>Known compatibility limitations remain. This build needs manual race and audio checks.</p>
 <p id="status" role="status">Loading the engine and original game data…</p>
+<p id="storage-status" role="status">Preparing local saves…</p>
+<p>Saved data stays in this browser profile on this device, for this site's exact
+address. Clearing site data or browser policies can remove it; private browsing
+offers less durability. Keep using 127.0.0.1:8001; localhost is a different site.</p>
+<p>Before reloading, let the game write your changes and wait for confirmation
+that settings and player data were saved. A statistics save alone does not save
+a name or setting still held only by the game.</p>
+<button id="storage-persist" disabled>Request durable local storage</button>
+<button id="storage-retry" hidden>Retry saving</button>
+<button id="storage-temporary" hidden>Continue without saving</button>
 <p id="metrics" aria-live="polite">Performance samples appear every five seconds.</p>
 <button id="start" disabled>Start game</button>
 <button id="audio">Enable audio</button>
@@ -72,6 +82,7 @@
   }
   setInterval(() => stackProbe(), 500);
   @NFS_WEB_PERFORMANCE_JS@
+  @NFS_WEB_STORAGE_JS@
   setInterval(refreshLog, 250);
   log('[build] page=' + expectedBuild + '; URL=' + location.href);
   window.addEventListener('error', event => {
@@ -131,7 +142,7 @@
     setStatus: message => { if (message) status.textContent = message; },
     onAbort: reason => { status.textContent = 'Engine stopped. Download the log.'; log(reason); },
     onExit: code => { status.textContent = 'Engine exited (' + code + ').'; log('Exit code: ' + code); },
-    onRuntimeInitialized() {
+    async onRuntimeInitialized() {
       const runtimeBuild = typeof Module._nfs_web_build_id === 'function'
         ? Module.UTF8ToString(Module._nfs_web_build_id()) : 'missing';
       log('[build] WASM=' + runtimeBuild + '; page=' + expectedBuild);
@@ -146,17 +157,37 @@
       }
       try { Module.FS.stat('/game/install.win'); }
       catch (_) { status.textContent = 'Game data missing. Prepare data and rebuild using scripts/build-web.sh.'; return; }
+      Module.nfsUserStorage = createNfsUserStorage(Module, {log, changed: storage => {
+        document.getElementById('storage-status').textContent = storage.detail +
+          (storage.state === 'ready' && storage.persisted !== true ? ' Browser storage is best effort.' : '');
+        document.getElementById('storage-temporary').hidden = storage.state !== 'blocked';
+        document.getElementById('storage-retry').hidden = storage.state !== 'save-error';
+        document.getElementById('storage-persist').disabled = !['ready','saving','save-error'].includes(storage.state);
+      }});
+      const restored = await Module.nfsUserStorage.initialize();
+      if (!restored) {status.textContent = 'Local save restoration failed. Choose whether to continue temporarily.';return;}
       status.textContent = 'Ready. Start the game, then enable audio if needed.';
       start.disabled = false;
     }
   };
   start.addEventListener('click', () => {
+    if (!Module.nfsUserStorage?.canStart()) {log('[storage] Start blocked until restoration or explicit temporary mode');return;}
+    Module.nfsUserStorage.markStarted();
     start.disabled = true;
     canvas.focus();
     status.textContent = 'Starting the game…';
     log('Starting with data/CD root /game');
     perf.mark('intro');
     Module.callMain(['/game']);
+  });
+  document.getElementById('storage-temporary').addEventListener('click', () => {
+    if (Module.nfsUserStorage?.temporary()) {start.disabled=false;status.textContent='Temporary session ready; local saves will not be overwritten.';}
+  });
+  document.getElementById('storage-retry').addEventListener('click', () => Module.nfsUserStorage?.retry());
+  document.getElementById('storage-persist').addEventListener('click', async () => {
+    const granted=await Module.nfsUserStorage?.requestPersistence();
+    log('[storage] durability request completed; granted='+granted+'; ordinary local saving does not require a grant');
+    canvas.focus();
   });
   document.getElementById('mark').addEventListener('click', () => {
     perf.mark(document.getElementById('phase').value); canvas.focus();

@@ -37,8 +37,10 @@
     "0x45d300", "0x45d630", "0x45d840", "0x45d9a0", "0x490430", "0x496300",
     "0x4b67b0", "0x4cce90", "0x4cd4e0", "0x4cdcd0", "0x4d56c0", "0x4edbc0",
     "0x4f27a0", "0x4f8b50", "0x4f9260", "0x4f9470", "0x4fb790", "0x4fd490",
-    "0x52468f", "0x524820"
+    "0x52468f", "0x524820", "0x437740", "0x437758", "0x45cdd0"
   ],
+  "menuCallbacksNote": "The pinned PE writes 0x437740 at 0x437732 (slider +0x78) and 0x437758 at 0x43772b (+0x2c). Safari Audio opening reached the former at 0x46950d. Padding at 0x43773e is not the callback entry.",
+  "nameCallbackNote": "Player 1 Name/Personal Data editor sub_45cef0 pushes callback 0x45cdd0 at 0x45cf2d. The previous data boundary ended at 0x45cdc0, sixteen zero bytes before the actual prologue. Explicitly register the verified entry and preserve preceding bytes.",
   "removedThreadYield": "0x4f2191",
   "removedSkippedInstruction": "0x4a3aec"
 }

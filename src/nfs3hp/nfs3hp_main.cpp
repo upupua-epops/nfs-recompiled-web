@@ -4,6 +4,7 @@
 #include <nfs3hp.h>
 #include <string>
 #ifdef __EMSCRIPTEN__
+#include "web_video_modes.h"
 #include <web_build_info.h>
 #endif
 
@@ -53,6 +54,9 @@ int main(int argc, char* argv[])
         NFS2_ASSERT(app.bindLibraryPath("eacsnd.dll", "eacsnd.dll"));
         NFS2_ASSERT(app.bindLibraryPath("drivers\\webglide2\\voodoo2a.dll", "voodoo2a.dll"));
         NFS2_ASSERT(app.bindLibraryPath("drivers\\softtri\\softtria.dll", "softtria.dll"));
+#ifdef __EMSCRIPTEN__
+        nfs3hp::installWebVideoModes(app);
+#endif
 #endif
         app.addRegistryKey(win32::HKEY_LOCAL_MACHINE, "SOFTWARE\\Electronic Arts\\Need For Speed III", "3D Device Description", new win32::RegistryValue("3Dfx Voodoo 2"));
         app.addRegistryKey(win32::HKEY_LOCAL_MACHINE, "SOFTWARE\\Electronic Arts\\Need For Speed III", "3D Card", new win32::RegistryValue("3Dfx Voodoo 2"));

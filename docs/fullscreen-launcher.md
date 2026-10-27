@@ -11,7 +11,8 @@ automation commands elsewhere in this repository are not current authorization.
 
 User-tested build: **nfs3-modern-fullscreen-20261027T182458Z**.
 Directory: `build/web-modern-fullscreen`.
-URL: **http://127.0.0.1:8001/nfs3hp.html**.
+URL: **http://127.0.0.1:8001/nfs3hp.html** (now serves the separate
+[800x600 candidate](internal-resolution-800.md); this exact artifact is preserved).
 Status: **user-confirmed fullscreen entry/exit and image appearance in Safari**.
 The supplied log summary reports four entry/exit cycles, backing 640×480, CSS
 800×600 windowed / 1080×810 fullscreen, focus-loss key cleanup and no fatal error.
@@ -30,7 +31,9 @@ physics, clocks, audio or persistence. It does not enable HD, 1024×768 or real
 widescreen. Keep the current 640×480 race selection for this test. The known
 800×600 CPU-buffer capacity limitation remains. All 60 unsupported CRT sites
 are deferred with fatal diagnostics retained; Credits → More stays low priority
-and explicitly deferred. No commit/push was made.
+and explicitly deferred. This fullscreen milestone and its prior analysis/tests
+were subsequently saved/pushed as **437b910**, **Add fullscreen support with
+preserved aspect ratio**, before the separate 800x600 work.
 
 ## Source changes and contract
 

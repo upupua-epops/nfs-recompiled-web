@@ -166,6 +166,8 @@ public:
     inline MemoryAccessor<T> getMemory(x86::reg32 address) { return MemoryAccessor<T>{m_memory + address}; }
 
     void registerMethod(x86::reg32 pointer, Method method);
+    // Install a narrowly scoped adapter before execute(), never during guest execution.
+    MethodPtr replaceMethod(x86::reg32 pointer, Method method);
 
     int runThread(x86::CPU& cpu, x86::reg32 entryPoint, x86::reg32 parameter = 0, bool threadLock = true);
 

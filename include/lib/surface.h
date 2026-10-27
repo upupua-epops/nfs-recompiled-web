@@ -3,6 +3,7 @@
 
 #include <lib/winapp.h>
 #include <lib/memmap.h>
+#include <lib/videolayout.h>
 
 struct SDL_Texture;
 
@@ -16,6 +17,9 @@ class Surface : public GenericResource
 public:
     Surface(Renderer* renderer, x86::reg32 bufferIndex);
     ~Surface();
+    static Surface* createOffscreen(Renderer* renderer,const VideoLayout& layout);
+    bool isOffscreen() const { return m_memory != nullptr; }
+    VideoLayout layout() const;
 
     Renderer* getRenderer();
     x86::reg32 lock();
@@ -24,6 +28,8 @@ public:
 private:
     Renderer*   m_renderer;
     x86::reg32  m_surfaceIndex;
+    MemMap*     m_memory = nullptr;
+    VideoLayout m_layout;
 };
 
 }

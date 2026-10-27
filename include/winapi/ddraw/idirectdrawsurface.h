@@ -93,7 +93,7 @@ class IDirectDrawSurface : public com::IUnknown
 {
 public:
     IDirectDrawSurface();
-    IDirectDrawSurface(WinApplication* app, DDSURFACEDESC* desc, Renderer* renderer, x86::reg32 surfaceIndex);
+    IDirectDrawSurface(WinApplication* app, DDSURFACEDESC* desc, Renderer* renderer, x86::reg32 surfaceIndex, GenericResource* backing = nullptr);
 
     static x86::reg32 init(WinApplication* app, x86::reg32 memblockIndex, x86::reg8* memBlock);
 

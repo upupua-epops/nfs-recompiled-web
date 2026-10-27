@@ -5,6 +5,8 @@
 #include <winapi/wrapper.h>
 #include <lib/window.h>
 #include <lib/renderer.h>
+#include <lib/surface.h>
+#include <winapi/ddraw/videodesc.h>
 
 
 namespace win32 { namespace ddraw
@@ -143,13 +145,30 @@ HRESULT IDirectDraw2::CreateSurface(WinApplication* app, x86::CPU& cpu,
                                     DDSURFACEDESC* lpSurfaceDesc, x86::reg32* lpDirectDrawSurface, LPUNKNOWN pUnkOuter)
 {
     NFS2_USE(cpu);
-    NFS2_USE(lpSurfaceDesc);
-    NFS2_ASSERT(pUnkOuter == nullptr);
+    if (!lpSurfaceDesc || !lpDirectDrawSurface || lpSurfaceDesc->dwSize!=sizeof(DDSURFACEDESC) || pUnkOuter) return 0x80070057;
+    auto* renderer=dynamic_cast<Renderer*>(m_resource);
+    if (!renderer) return 0x80070057;
+    const auto current=renderer->layout();
+    const unsigned width=(lpSurfaceDesc->dwFlags&4) ? lpSurfaceDesc->dwWidth : current.width;
+    const unsigned height=(lpSurfaceDesc->dwFlags&2) ? lpSurfaceDesc->dwHeight : current.height;
+    const unsigned bits=(lpSurfaceDesc->dwFlags&0x1000) ? lpSurfaceDesc->ddpfPixelFormat.dwRGBBitCount : current.bits;
+    VideoLayout layout;
+    const bool offscreen=(lpSurfaceDesc->ddsCaps.dwCaps&0x40)!=0;
+    if (!VideoLayout::checked(width,height,bits,layout) ||
+        ((lpSurfaceDesc->dwFlags&0x1000) && !supportedVideoFormat(lpSurfaceDesc->ddpfPixelFormat,bits)) ||
+        (lpSurfaceDesc->dwFlags&0x800) ||
+        ((lpSurfaceDesc->dwFlags&0x20) && lpSurfaceDesc->dwBackBufferCount>1) ||
+        ((lpSurfaceDesc->dwFlags&8) && lpSurfaceDesc->lPitch!=LONG(layout.pitch)) ||
+        (!offscreen && (width!=current.width || height!=current.height || bits!=current.bits))) {
+        SDL_LogError(SDL_LOG_CATEGORY_RENDER,"[video] rejected surface=%ux%ux%u flags=0x%x caps=0x%x",width,height,bits,lpSurfaceDesc->dwFlags,lpSurfaceDesc->ddsCaps.dwCaps);
+        return 0x80070057;
+    }
+    Surface* backing=offscreen ? Surface::createOffscreen(renderer,layout) : nullptr;
+    if (offscreen && !backing) return 0x8007000e;
     *lpDirectDrawSurface = com::ComAlloc(app);
     IDirectDrawSurface* mem = &app->getMemory<IDirectDrawSurface>(*lpDirectDrawSurface);
-    new (mem) IDirectDrawSurface(app, &app->getMemory<DDSURFACEDESC>(g_currentDisplayMode),
-                                 dynamic_cast<Renderer*>(m_resource),
-                                 0);
+    new (mem) IDirectDrawSurface(app,lpSurfaceDesc,renderer,0,backing);
+    SDL_Log("[video] surface kind=%s mode=%ux%ux%u pitch=%u bytes=%u",offscreen?"offscreen":"display",width,height,bits,layout.pitch,layout.frameBytes);
     return 0;
 }
 
@@ -302,9 +321,12 @@ HRESULT IDirectDraw2::SetDisplayMode(WinApplication* app, x86::CPU& cpu,
     NFS2_USE(cpu);
     NFS2_USE(dwRefreshRate);
     NFS2_USE(dwFlags);
-    g_currentDisplayMode = dwBPP == 8 ? (dwWidth == 640 ?  g_dm8bpp640 : g_dm8bpp800)
-                                      : (dwWidth == 640 ?  g_dm16bpp640 : g_dm16bpp800);
-    dynamic_cast<Renderer*>(m_resource)->setVideoMode(dwWidth, dwHeight, dwBPP);
+    SDL_Log("[video] DirectDraw request=%ux%ux%u",dwWidth,dwHeight,dwBPP);
+    if ((dwWidth!=640 || dwHeight!=480) && (dwWidth!=800 || dwHeight!=600)) return 0x88760078; // DDERR_INVALIDMODE
+    auto* renderer=dynamic_cast<Renderer*>(m_resource);
+    if (!renderer || !renderer->setVideoMode(dwWidth,dwHeight,dwBPP)) return 0x88760078;
+    g_currentDisplayMode = dwBPP == 8 ? (dwWidth == 640 ? g_dm8bpp640 : g_dm8bpp800)
+                                      : (dwWidth == 640 ? g_dm16bpp640 : g_dm16bpp800);
     return 0;
 }
 

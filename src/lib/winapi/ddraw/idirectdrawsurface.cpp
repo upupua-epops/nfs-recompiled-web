@@ -4,6 +4,8 @@
 #include <lib/surface.h>
 #include <lib/window.h>
 #include <lib/thread.h>
+#include <lib/renderer.h>
+#include <winapi/ddraw/videodesc.h>
 
 
 namespace win32 { namespace ddraw
@@ -15,12 +17,12 @@ DEFINE_GUID( IID_IDirectDrawSurface,	0x6C14DB81,0xA733,0x11CE,0xA5,0x21,0x00,0x2
 DEFINE_GUID( IID_IDirectDrawSurface2,	0x57805885,0x6eec,0x11cf,0x94,0x41,0xa8,0x23,0x03,0xc1,0x0e,0x27 );
 DEFINE_GUID( IID_IDirectDrawSurface3,	0xDA044E00,0x69B2,0x11D0,0xA1,0xD5,0x00,0xAA,0x00,0xB8,0xDF,0xBB );
 
-IDirectDrawSurface::IDirectDrawSurface(WinApplication* app, DDSURFACEDESC* desc, Renderer* renderer, x86::reg32 surfaceIndex)
+IDirectDrawSurface::IDirectDrawSurface(WinApplication* app, DDSURFACEDESC* desc, Renderer* renderer, x86::reg32 surfaceIndex, GenericResource* backing)
     :   IUnknown(IID_IDirectDrawSurface3)
 {
     NFS2_USE(desc);
     m_vtable = s_iDirectDrawSurfaceVtable;
-    m_resource = new Surface(renderer, surfaceIndex);
+    m_resource = backing ? backing : new Surface(renderer, surfaceIndex);
     app->allocateResource(m_resource);
 }
 
@@ -74,24 +76,29 @@ HRESULT IDirectDrawSurface::Blt(WinApplication* app, x86::CPU& cpu,
 {
     NFS2_USE(app);
     NFS2_USE(cpu);
-    NFS2_USE(dwFlags);
     NFS2_USE(lpDDBltFx);
-    NFS2_ASSERT(lpDestRect->top == 0);
-    NFS2_ASSERT(lpDestRect->bottom == 480);
-    NFS2_ASSERT(lpDestRect->left == 0);
-    NFS2_ASSERT(lpDestRect->right == 640);
-    NFS2_ASSERT(lpSrcRect->top == 0);
-    NFS2_ASSERT(lpSrcRect->bottom == 480);
-    NFS2_ASSERT(lpSrcRect->left == 0);
-    NFS2_ASSERT(lpSrcRect->right == 640);
+    if (!lpDDSrcSurface || (dwFlags & ~0x01000000u)) return 0x80004001; // Only DDBLT_WAIT, full copy.
+    const auto dstLayout=dynamic_cast<Surface*>(m_resource)->layout();
+    const auto srcLayout=dynamic_cast<Surface*>(lpDDSrcSurface->m_resource)->layout();
+    auto full=[](const RECT* r,const VideoLayout& l) {
+        return !r || (r->left==0 && r->top==0 && r->right==LONG(l.width) && r->bottom==LONG(l.height));
+    };
+    if (!full(lpDestRect,dstLayout) || !full(lpSrcRect,srcLayout) || dstLayout.width!=srcLayout.width ||
+        dstLayout.height!=srcLayout.height || dstLayout.bits!=srcLayout.bits) {
+        SDL_LogError(SDL_LOG_CATEGORY_RENDER,"[video] unsupported Blt rectangle/format source=%ux%ux%u target=%ux%ux%u",
+            srcLayout.width,srcLayout.height,srcLayout.bits,dstLayout.width,dstLayout.height,dstLayout.bits);
+        return 0x80070057;
+    }
     DDSURFACEDESC dstDesc;
     dstDesc.dwSize = sizeof(dstDesc);
     const void* srcData = lpDDSrcSurface->getPointer(app);
-    this->Lock(app, cpu, 0, &dstDesc, 0, 0);
-    memcpy(&app->getMemory<void>(dstDesc.lpSurface), srcData, dstDesc.dwWidth*dstDesc.dwHeight*dstDesc.ddpfPixelFormat.dwRGBBitCount / 8);
+    const auto locked=this->Lock(app, cpu, 0, &dstDesc, 0, 0);
+    if (locked!=0) return locked;
+    NFS2_ASSERT(copyVideoSurface(&app->getMemory<void>(dstDesc.lpSurface),dstLayout.frameBytes,dstLayout,
+        srcData,srcLayout.frameBytes,srcLayout));
     lpDDSrcSurface->Unlock(app, cpu, nullptr);
     this->Unlock(app, cpu, nullptr);
-    return 1;
+    return 0;
 }
 
 HRESULT IDirectDrawSurface::BltBatch(WinApplication* app, x86::CPU& cpu,
@@ -161,6 +168,7 @@ HRESULT IDirectDrawSurface::Flip(WinApplication* app, x86::CPU& cpu,
     NFS2_USE(cpu);
     NFS2_USE(dwFlags);
     NFS2_ASSERT(lpDDSurfaceTargetOverride == 0);
+    if (dynamic_cast<Surface*>(m_resource)->isOffscreen()) return 0x80004001;
     app->unlockContext(cpu);
     dynamic_cast<Surface*>(m_resource)->getRenderer()->swap();
     app->lockContext(cpu);
@@ -172,6 +180,7 @@ HRESULT IDirectDrawSurface::GetAttachedSurface(WinApplication* app, x86::CPU& cp
 {
     NFS2_USE(cpu);
     NFS2_USE(lpDDSCaps);
+    if (dynamic_cast<Surface*>(m_resource)->isOffscreen()) return 0x80004001;
     *lplpDDAttachedSurface = Packed<LPDIRECTDRAWSURFACE2>(com::ComAlloc(app));
     IDirectDrawSurface* result = &app->getMemory<IDirectDrawSurface>(*lplpDDAttachedSurface);
     new (result) IDirectDrawSurface(app, &app->getMemory<DDSURFACEDESC>(IDirectDraw2::g_currentDisplayMode),
@@ -265,8 +274,11 @@ HRESULT IDirectDrawSurface::GetPixelFormat(WinApplication* app, x86::CPU& cpu,
                                            LPDDPIXELFORMAT lpDDPixelFormat)
 {
     NFS2_USE(cpu);
-    DDSURFACEDESC* currentDisplayMode = &app->getMemory<DDSURFACEDESC>(IDirectDraw2::g_currentDisplayMode);
-    memcpy(lpDDPixelFormat, &currentDisplayMode->ddpfPixelFormat, sizeof(DDPIXELFORMAT));
+    NFS2_USE(app);
+    if (!lpDDPixelFormat || lpDDPixelFormat->dwSize!=sizeof(DDPIXELFORMAT)) return 0x80070057;
+    DDSURFACEDESC desc; desc.dwSize=sizeof(desc);
+    if (!describeVideoSurface(dynamic_cast<Surface*>(m_resource)->layout(),desc)) return 0x80070057;
+    *lpDDPixelFormat=desc.ddpfPixelFormat;
     return 0;
 }
 
@@ -274,8 +286,8 @@ HRESULT IDirectDrawSurface::GetSurfaceDesc(WinApplication* app, x86::CPU& cpu,
                                            LPDDSURFACEDESC lpDDSurfaceDesc)
 {
     NFS2_USE(cpu);
-    DDSURFACEDESC* currentDisplayMode = &app->getMemory<DDSURFACEDESC>(IDirectDraw2::g_currentDisplayMode);
-    memcpy(lpDDSurfaceDesc, currentDisplayMode, currentDisplayMode->dwSize);
+    NFS2_USE(app);
+    if (!lpDDSurfaceDesc || !describeVideoSurface(dynamic_cast<Surface*>(m_resource)->layout(),*lpDDSurfaceDesc)) return 0x80070057;
     return 0;
 }
 
@@ -302,11 +314,11 @@ HRESULT IDirectDrawSurface::Lock(WinApplication* app, x86::CPU& cpu,
 {
     NFS2_USE(cpu);
     NFS2_USE(dwFlags);
-    NFS2_ASSERT(lpDestRect == 0);
-    NFS2_ASSERT(hEvent == 0);
-    DDSURFACEDESC* screenMode = &app->getMemory<DDSURFACEDESC>(IDirectDraw2::g_currentDisplayMode);
-    memcpy(lpDDSurfaceDesc, screenMode, lpDDSurfaceDesc->dwSize);
+    NFS2_USE(app);
+    if (lpDestRect || hEvent || !lpDDSurfaceDesc ||
+        !describeVideoSurface(dynamic_cast<Surface*>(m_resource)->layout(),*lpDDSurfaceDesc)) return 0x80070057;
     lpDDSurfaceDesc->lpSurface = Packed<void>(dynamic_cast<Surface*>(m_resource)->lock());
+    lpDDSurfaceDesc->dwFlags |= 0x800; // DDSD_LPSURFACE
     return 0;
 }
 

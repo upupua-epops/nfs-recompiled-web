@@ -469,13 +469,19 @@ static x86::reg32 grSstWinOpen(WinApplication* app, x86::CPU& cpu, HWND hWnd,
         break;
     default:
         SDL_LogError(SDL_LOG_CATEGORY_RENDER, "Unsupported resolution: %d", resolution);
-        width = 640;
-        height = 480;
-        break;
+        return false;
     }
+    VideoLayout layout;
+    if (!VideoLayout::checked(width,height,16,layout)) {
+        SDL_LogError(SDL_LOG_CATEGORY_RENDER,"[video] Glide rejected resolution enum=%u requested=%dx%d; max=800x600",resolution,width,height);
+        return false;
+    }
+    SDL_Log("[video] Glide request enum=%u mode=%dx%dx16",resolution,width,height);
     s_renderer = new Renderer(app, dynamic_cast<Window*>(app->getResource(hWnd)));
-    s_renderer->setVideoMode(width, height, 16);
     app->allocateResource(s_renderer);
+    if (!s_renderer->setVideoMode(width,height,16)) {
+        app->freeResource(s_renderer->getResourceIndex()); s_renderer=nullptr; return false;
+    }
     s_glideRenderer = new GlideRenderer(s_renderer);
     app->allocateResource(s_glideRenderer);
     x86::reg16 data = 0xff;
@@ -766,6 +772,7 @@ static x86::reg32 grLfbLock(WinApplication* app, x86::CPU& cpu, GrLock_t type, G
     NFS2_USE(pixelPipeline);
     if (type == GR_LFB_WRITE_ONLY)
     {
+        if (buffer>1 || !s_renderer) return 0;
         info->strideInBytes = s_renderer->getWidth() * 2;
         //info->size = s_renderer->getWidth() * s_renderer->getHeight() * 2;
         info->lfbPtr = Packed<void>(s_renderer->lock(buffer));
@@ -785,6 +792,7 @@ static x86::reg32 grLfbUnlock(WinApplication* app, x86::CPU& cpu, GrLock_t type,
     NFS2_USE(cpu);
     if (type == GR_LFB_WRITE_ONLY)
     {
+        if (buffer>1 || !s_renderer) return 0;
         s_renderer->unlock(buffer);
         return 1;
     }

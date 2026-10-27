@@ -1,5 +1,24 @@
 # Manual browser race validation
 
+## Internal 800x600 rendering and transitions
+
+The user manually tested **nfs3-modern-800-20261027T185848Z** in Safari and
+confirmed that 800x600, race entry, return to the menu, fullscreen and return
+to 640x480 look correct. The user reports that the captures show the complete
+HUD without obvious cropping.
+
+The supplied log summary reports real target, drawing buffer, canvas backing
+and viewport dimensions of 800x600; fullscreen retained the internal resolution,
+the later 640x480 transition was correct, and no abort, assertion or fatal
+exception was recorded. No separate raw log or images were attached to this
+request. These details are attributed to the user's evidence summary; no new
+browser execution or visual inspection was performed by the agent.
+
+**No completed race is attributed to this build.** This evidence does not
+separately establish resolution retention after reload, audible quality, other
+cameras/configurations or widescreen. See [800x600 implementation and technical
+checks](internal-resolution-800.md).
+
 ## Launcher fullscreen
 
 The user manually tested **nfs3-modern-fullscreen-20261027T182458Z** in Safari

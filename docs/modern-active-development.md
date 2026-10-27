@@ -6,8 +6,14 @@ redirects old `/modern-preview/` bookmarks to the main paths. There is no second
 executable variant to maintain or serve. No original regression build is required.
 
 The [graphics audit](modern-graphics-audit.md) is retained as the baseline. The
-current user-tested display milestone is [launcher fullscreen](fullscreen-launcher.md), build
-**nfs3-modern-fullscreen-20261027T182458Z**, served from `build/web-modern-fullscreen`.
+current user-tested milestone is [bounded 800x600 internal rendering](internal-resolution-800.md),
+**nfs3-modern-800-20261027T185848Z**, served from `build/web-modern-800`.
+It passed compile/link and non-browser technical checks. The user confirmed
+800x600, race entry/menu return, fullscreen and return to 640x480 in Safari;
+their summary records real 800x600 targets/backing/viewport and a complete HUD.
+No completed race, separate audible assessment or reload retention is claimed.
+The user-tested display milestone is [launcher fullscreen](fullscreen-launcher.md), build
+**nfs3-modern-fullscreen-20261027T182458Z**, preserved in `build/web-modern-fullscreen`.
 It changes CSS presentation only; the user confirmed entry/exit and image
 appearance in Safari on a portrait display. The log summary records backing
 640×480 and CSS 800×600 / 1080×810. No completed race or exact Escape/menu
@@ -16,10 +22,15 @@ cancellation behavior was established for this artifact.
 captures, visual inspection or automatic navigation.** Builds, technical tests
 outside a browser and HTTP artifact checks are allowed. Provide manual steps and
 wait for the user's result; earlier Safari automation permissions are superseded.
-HD/widescreen and the CRT investigation remain deferred; CRT reopens only for a
+Higher-than-800 resolution/widescreen and the CRT investigation remain deferred; CRT reopens only for a
 reproducible failure requiring a specific path. Port 8001 remains fixed.
 
 ## Saved manual milestone
+
+Fullscreen was saved/pushed before the 800x600 changes as
+**437b9106c56b5ba4a6ee732feff97d6b95e8398a**, **Add fullscreen support with
+preserved aspect ratio**. The subsequent 800x600 changes remain uncommitted;
+no game/browser is run for their technical checks.
 
 Checkpoint **dbee0b919f70cb439e0b2fd49696e84bb417ed33**, titled
 **Add Modern Patch web port validated with a complete race in Safari**, was

@@ -4,6 +4,7 @@
 #include <lib/winapp.h>
 #include <winapi/types.h>
 #include <lib/memmap.h>
+#include <lib/videolayout.h>
 
 struct SDL_Renderer;
 struct SDL_Texture;
@@ -29,12 +30,14 @@ public:
     void unlock(x86::reg32 index);
 
     void swap();
-    void setVideoMode(x86::reg32 w, x86::reg32 h, x86::reg32 bpp);
+    bool setVideoMode(x86::reg32 w, x86::reg32 h, x86::reg32 bpp);
     void updatePalette(x86::reg32 colorCount, const x86::reg32* colors);
     x86::reg32 getVideoMemorySize() const { return m_videoMemory->getBlockSize(); }
 
     x86::reg32 getWidth() const     { return m_width; }
     x86::reg32 getHeight() const    { return m_height; }
+    x86::reg32 getDepth() const     { return m_depth; }
+    VideoLayout layout() const { VideoLayout out; NFS2_ASSERT(VideoLayout::checked(m_width,m_height,m_depth,out)); return out; }
 
 private: // friend class GlideRenderer
     void present();
@@ -63,6 +66,7 @@ private:
     x86::reg32      m_height;
     x86::reg32      m_depth;
     x86::reg32      m_colorPalette[256];
+    bool            m_reportPresentation = true;
 };
 
 }

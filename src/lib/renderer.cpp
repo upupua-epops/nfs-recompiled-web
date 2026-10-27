@@ -52,6 +52,8 @@ Renderer::Renderer(WinApplication* application, Window *window)
     ,   m_renderer(nullptr) // SDL_GLContext, not an SDL_Renderer
     ,   m_videoMemory(nullptr)
     ,   m_currentBuffer(0)
+    ,   m_width(0)
+    ,   m_height(0)
     ,   m_depth(16)
     ,   m_colorPalette()
 {
@@ -87,7 +89,7 @@ Renderer::Renderer(WinApplication* application, Window *window)
     if (!m_renderer) SDL_LogError(SDL_LOG_CATEGORY_RENDER, "SDL_GL_CreateContext: %s", SDL_GetError());
 #endif
     NFS2_ASSERT(m_renderer);
-    m_videoMemory = new MemMap(800*600*2*2); // double buffer, 16 bits, 800x600
+    m_videoMemory = new MemMap(VideoLayout::Capacity);
     setCurrent();
 #ifndef __EMSCRIPTEN__
     SDL_GL_SetSwapInterval(1);
@@ -145,6 +147,7 @@ Renderer::~Renderer()
 #else
     SDL_GL_DestroyContext(static_cast<SDL_GLContext>(m_renderer));
 #endif
+    delete m_videoMemory;
 }
 
 void Renderer::setCurrent()
@@ -167,16 +170,41 @@ void Renderer::clearCurrent()
     NFS2_ASSERT(success);
 }
 
-void Renderer::setVideoMode(x86::reg32 w, x86::reg32 h, x86::reg32 bpp)
+bool Renderer::setVideoMode(x86::reg32 w, x86::reg32 h, x86::reg32 bpp)
 {
-    m_width = w;
-    m_height = h;
-    m_depth = bpp;
+    VideoLayout requested;
+    if (!VideoLayout::checked(w,h,bpp,requested)) {
+        SDL_LogError(SDL_LOG_CATEGORY_RENDER, "[video] rejected mode=%ux%ux%u capacity=%u max=800x600 formats=8/16", w,h,bpp,VideoLayout::Capacity);
+        return false;
+    }
     setCurrent();
-    glBindTexture(GL_TEXTURE_2D, m_texture);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, m_width, m_height, 0, GL_RGB, GL_UNSIGNED_SHORT_5_6_5, nullptr);
+    GLuint candidate = 0;
+    glGenTextures(1, &candidate);
+    glBindTexture(GL_TEXTURE_2D, candidate);
+#ifdef __EMSCRIPTEN__
+    glTexImage2D(GL_TEXTURE_2D, 0, bpp==16 ? GL_RGB565 : GL_RGBA8, w, h, 0,
+                 bpp==16 ? GL_RGB : GL_RGBA, bpp==16 ? GL_UNSIGNED_SHORT_5_6_5 : GL_UNSIGNED_BYTE, nullptr);
+#else
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, w, h, 0, GL_RGB, GL_UNSIGNED_SHORT_5_6_5, nullptr);
+#endif
+    GLenum error = glGetError();
+    if (!candidate || error != GL_NO_ERROR) {
+        SDL_LogError(SDL_LOG_CATEGORY_RENDER, "[video] color target allocation failed mode=%ux%ux%u GL=0x%x",w,h,bpp,error);
+        glDeleteTextures(1,&candidate); clearCurrent(); return false;
+    }
     clearCurrent();
-    //glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, m_width, m_height, 0, GL_RGBA, GL_UNSIGNED_INT_8_8_8_8, nullptr);
+#ifdef __EMSCRIPTEN__
+    // Follow the requested mode, never CSS/DPR. Menu and race requests remain
+    // independent; the wrapper fullscreen handler does not call this function.
+    if (!m_window->setClientSize(w,h)) {
+        setCurrent(); glDeleteTextures(1,&candidate); clearCurrent(); return false;
+    }
+#endif
+    setCurrent(); glDeleteTextures(1,&m_texture); m_texture=candidate; clearCurrent();
+    m_width=w; m_height=h; m_depth=bpp; m_currentBuffer=0; m_reportPresentation=true;
+    SDL_Log("[video] applied renderer=%u mode=%ux%ux%u pitch=%u frameBytes=%u bankBytes=%u banks=2 capacity=%u",
+            getResourceIndex(),w,h,bpp,requested.pitch,requested.frameBytes,requested.bankBytes,m_videoMemory->getBlockSize());
+    return true;
 }
 
 void Renderer::updatePalette(x86::reg32 colorCount, const x86::reg32* colors)
@@ -187,12 +215,14 @@ void Renderer::updatePalette(x86::reg32 colorCount, const x86::reg32* colors)
 
 x86::reg32 Renderer::getFrontBuffer() const
 {
-    return m_videoMemory->getBlockStart() + m_currentBuffer * m_width * m_height * 2;
+    x86::reg32 offset=0; NFS2_ASSERT(layout().buffer(m_currentBuffer,m_videoMemory->getBlockSize(),offset));
+    return m_videoMemory->getBlockStart() + offset;
 }
 
 x86::reg32 Renderer::getBackBuffer() const
 {
-    return m_videoMemory->getBlockStart() + (1 - m_currentBuffer) * m_width * m_height * 2;
+    x86::reg32 offset=0; NFS2_ASSERT(m_currentBuffer<=1 && layout().buffer(1-m_currentBuffer,m_videoMemory->getBlockSize(),offset));
+    return m_videoMemory->getBlockStart() + offset;
 }
 
 void Renderer::present()
@@ -208,6 +238,16 @@ void Renderer::present()
     glBindTexture(GL_TEXTURE_2D, m_texture);
     int w, h;
     SDL_GetWindowSizeInPixels(m_sdlWindow, &w, &h);
+#ifdef __EMSCRIPTEN__
+    if (w!=int(m_width) || h!=int(m_height)) {
+        // The two Renderer instances share a window. Present the active source
+        // at its requested size, including return to a 640x480 menu. No CSS/DPR
+        // inference and no additional SDL query on steady-state frames.
+        NFS2_ASSERT(m_window->setClientSize(m_width,m_height));
+        SDL_GetWindowSizeInPixels(m_sdlWindow,&w,&h);
+        m_reportPresentation=true;
+    }
+#endif
 
     float gameAspect = float(m_width) / float(m_height);
     float windowAspect = float(w) / float(h);
@@ -233,6 +273,23 @@ void Renderer::present()
 
     // Render the game texture into the aspect-ratio-correct viewport
     glViewport(vpX, vpY, vpW, vpH);
+    if (m_reportPresentation) {
+        GLint viewport[4]={}, framebuffer=0;
+        glGetIntegerv(GL_VIEWPORT,viewport); glGetIntegerv(GL_FRAMEBUFFER_BINDING,&framebuffer);
+        SDL_Log("[video] present renderer=%u source=%ux%u drawable=%dx%d guestFramebuffer=%d viewport=%d,%d,%d,%d",
+            getResourceIndex(),m_width,m_height,w,h,framebuffer,viewport[0],viewport[1],viewport[2],viewport[3]);
+#ifdef __EMSCRIPTEN__
+        int drawingWidth=0,drawingHeight=0;
+        const auto result=emscripten_webgl_get_drawing_buffer_size(emscripten_webgl_get_current_context(),&drawingWidth,&drawingHeight);
+        SDL_Log("[video] drawingBuffer=%dx%d queryResult=%d",drawingWidth,drawingHeight,result);
+        MAIN_THREAD_EM_ASM({
+            const c=Module['canvas'];
+            const r=c.getBoundingClientRect();
+            err('[video canvas] backing='+c.width+'x'+c.height+' CSS='+r.width+'x'+r.height+' DPR='+devicePixelRatio);
+        });
+#endif
+        m_reportPresentation=false;
+    }
 #ifdef __EMSCRIPTEN__
     glDisable(GL_DEPTH_TEST);
     glDisable(GL_BLEND);
@@ -305,6 +362,7 @@ void Renderer::update()
     {
         x86::reg8* srcData = &m_application->getMemory<x86::reg8>(getFrontBuffer());
         x86::reg32* screenData = reinterpret_cast<x86::reg32*>(malloc(m_width * m_height * 4));
+        NFS2_ASSERT(screenData);
         for (x86::reg32 i = 0; i < m_width*m_height; ++i)
         {
             screenData[i] = m_colorPalette[srcData[i]];
@@ -326,6 +384,7 @@ void Renderer::update()
 
 x86::reg32 Renderer::lock(x86::reg32 index)
 {
+    if (index > 1) { SDL_LogError(SDL_LOG_CATEGORY_RENDER,"[video] invalid buffer index=%u",index); return 0; }
     return index == 0 ? getFrontBuffer() : getBackBuffer();
 }
 

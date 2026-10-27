@@ -77,11 +77,15 @@ public:
 private:
     void compileShaders();
     void flush();
+    void ensureTarget();
 
 private:
     Renderer*               m_renderer;
     unsigned int            m_depthBuffer;
     unsigned int            m_framebuffer;
+    x86::reg32              m_targetWidth = 0, m_targetHeight = 0;
+    unsigned int            m_targetTexture = 0;
+    bool                    m_reportDraw = true;
     GlVertex*               m_vertices;
     x86::reg32              m_vertexCount;
     std::vector<DrawCall>   m_drawCalls;

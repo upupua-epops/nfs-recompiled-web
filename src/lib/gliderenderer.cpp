@@ -51,6 +51,11 @@ static PFNGLDELETERENDERBUFFERSPROC glDeleteRenderbuffers;
 static PFNGLBINDRENDERBUFFERPROC glBindRenderbuffer;
 static PFNGLRENDERBUFFERSTORAGEPROC glRenderbufferStorage;
 static PFNGLDRAWBUFFERSPROC glDrawBuffers;
+static PFNGLDELETEBUFFERSPROC glDeleteBuffers;
+static PFNGLDELETEVERTEXARRAYSPROC glDeleteVertexArrays;
+static PFNGLDELETEPROGRAMPROC glDeleteProgram;
+static PFNGLCHECKFRAMEBUFFERSTATUSPROC glCheckFramebufferStatus;
+static PFNGLGETRENDERBUFFERPARAMETERIVPROC glGetRenderbufferParameteriv;
 #endif
 
 static const char g_glVertexShader[] = ""
@@ -206,6 +211,12 @@ GlideRenderer::GlideRenderer(Renderer* renderer)
     NFS2_ASSERT(glRenderbufferStorage);
     glDrawBuffers = (PFNGLDRAWBUFFERSPROC)SDL_GL_GetProcAddress("glDrawBuffers");
     NFS2_ASSERT(glDrawBuffers);
+    glDeleteBuffers = (PFNGLDELETEBUFFERSPROC)SDL_GL_GetProcAddress("glDeleteBuffers");
+    glDeleteVertexArrays = (PFNGLDELETEVERTEXARRAYSPROC)SDL_GL_GetProcAddress("glDeleteVertexArrays");
+    glDeleteProgram = (PFNGLDELETEPROGRAMPROC)SDL_GL_GetProcAddress("glDeleteProgram");
+    glCheckFramebufferStatus = (PFNGLCHECKFRAMEBUFFERSTATUSPROC)SDL_GL_GetProcAddress("glCheckFramebufferStatus");
+    glGetRenderbufferParameteriv = (PFNGLGETRENDERBUFFERPARAMETERIVPROC)SDL_GL_GetProcAddress("glGetRenderbufferParameteriv");
+    NFS2_ASSERT(glDeleteBuffers && glDeleteVertexArrays && glDeleteProgram && glCheckFramebufferStatus && glGetRenderbufferParameteriv);
 #endif
 
     compileShaders();
@@ -226,13 +237,8 @@ GlideRenderer::GlideRenderer(Renderer* renderer)
     glBindBuffer(GL_ARRAY_BUFFER, m_vertexBuffer);
 
     glGenRenderbuffers(1, &m_depthBuffer);
-    glBindRenderbuffer(GL_RENDERBUFFER, m_depthBuffer);
-    glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT16, m_renderer->m_width, m_renderer->m_height);
-
     glGenFramebuffers(1, &m_framebuffer);
-    glBindFramebuffer(GL_FRAMEBUFFER, m_framebuffer);
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m_renderer->m_texture, 0);
-    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, m_depthBuffer);
+    ensureTarget();
     GLenum drawBuffers[1] = { GL_COLOR_ATTACHMENT0 };
     glDrawBuffers(1, drawBuffers);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
@@ -246,7 +252,32 @@ GlideRenderer::~GlideRenderer()
     delete[] m_vertices;
     delete m_tmus[0];
     glDeleteFramebuffers(1, &m_framebuffer);
+    glDeleteRenderbuffers(1, &m_depthBuffer);
+    glDeleteBuffers(1, &m_vertexBuffer);
+    glDeleteVertexArrays(1, &m_vertexArray);
+    glDeleteTextures(1, &m_atlas);
+    glDeleteProgram(m_shaderProgram);
     m_renderer->clearCurrent();
+}
+
+void GlideRenderer::ensureTarget()
+{
+    if (m_targetWidth == m_renderer->m_width && m_targetHeight == m_renderer->m_height &&
+        m_targetTexture == m_renderer->m_texture) return;
+    glBindFramebuffer(GL_FRAMEBUFFER,m_framebuffer);
+    glBindRenderbuffer(GL_RENDERBUFFER,m_depthBuffer);
+    glRenderbufferStorage(GL_RENDERBUFFER,GL_DEPTH_COMPONENT16,m_renderer->m_width,m_renderer->m_height);
+    glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,m_renderer->m_texture,0);
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER,GL_DEPTH_ATTACHMENT,GL_RENDERBUFFER,m_depthBuffer);
+    const GLenum status=glCheckFramebufferStatus(GL_FRAMEBUFFER);
+    GLint width=0,height=0;
+    glGetRenderbufferParameteriv(GL_RENDERBUFFER,GL_RENDERBUFFER_WIDTH,&width);
+    glGetRenderbufferParameteriv(GL_RENDERBUFFER,GL_RENDERBUFFER_HEIGHT,&height);
+    SDL_Log("[video] Glide target=%ux%u color=RGB565 depth=%dx%d/DEPTH16 framebuffer=%u completeness=0x%x",
+        m_renderer->m_width,m_renderer->m_height,width,height,m_framebuffer,status);
+    NFS2_ASSERT(status==GL_FRAMEBUFFER_COMPLETE && width==int(m_renderer->m_width) && height==int(m_renderer->m_height));
+    m_targetWidth=m_renderer->m_width; m_targetHeight=m_renderer->m_height; m_targetTexture=m_renderer->m_texture;
+    m_reportDraw=true;
 }
 
 void GlideRenderer::compileShaders()
@@ -329,6 +360,7 @@ void GlideRenderer::compileShaders()
 void GlideRenderer::clear(x86::reg32 color)
 {
     m_renderer->setCurrent();
+    ensureTarget();
     glDepthMask(true);
     glBindFramebuffer(GL_FRAMEBUFFER, m_framebuffer);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m_renderer->m_texture, 0);
@@ -364,6 +396,7 @@ void GlideRenderer::swap()
     const double began = webperf::now();
     webperf::add(webperf::GlideVertices, m_vertexCount);
     m_renderer->setCurrent();
+    ensureTarget();
     glBindFramebuffer(GL_FRAMEBUFFER, m_framebuffer);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m_renderer->m_texture, 0);
 #ifndef __EMSCRIPTEN__
@@ -374,6 +407,13 @@ void GlideRenderer::swap()
     {
         flush();
         glViewport(0, 0, m_renderer->m_width, m_renderer->m_height);
+        if (m_reportDraw) {
+            GLint viewport[4]={},framebuffer=0;
+            glGetIntegerv(GL_VIEWPORT,viewport); glGetIntegerv(GL_FRAMEBUFFER_BINDING,&framebuffer);
+            SDL_Log("[video] Glide draw framebuffer=%d viewport=%d,%d,%d,%d target=%ux%u",
+                framebuffer,viewport[0],viewport[1],viewport[2],viewport[3],m_targetWidth,m_targetHeight);
+            m_reportDraw=false;
+        }
 #ifdef __EMSCRIPTEN__
         float matrix[16] = {
             2.0f / m_renderer->m_width, 0, 0, 0,

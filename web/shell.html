@@ -8,12 +8,30 @@
   canvas { display: block; max-width: 100%; width: 800px; height: auto; background: black; }
   button { padding: 10px 16px; margin: 8px 8px 16px 0; cursor: pointer; }
   textarea { display: block; width: 100%; height: 180px; background: #080a0d; color: #cbd5e1; }
+  #game-stage { display: flex; align-items: center; min-width: 0; min-height: 0; }
+  #game-shell:fullscreen { width: 100%; height: 100%; margin: 0; padding: 0; background: #000; color: #eee;
+    display: flex; flex-direction: column; }
+  #game-shell:fullscreen #game-toolbar { flex: 0 0 auto; max-height: 40%; overflow: auto; padding: 4px 12px; box-sizing: border-box; }
+  #game-shell:fullscreen #game-stage { flex: 1 1 0; justify-content: center; overflow: hidden; }
+  #game-shell:fullscreen canvas { flex: none; max-width: none; }
+  #game-shell:fullscreen button { margin: 3px 6px 3px 0; }
+  #game-shell:fullscreen p { margin: 6px 0; }
+  #game-shell:fullscreen #game-message { max-height: 8em; overflow: auto; }
 </style>
 <h1>Need for Speed III: Hot Pursuit — Modern Patch 1.6.1</h1>
 <p id="build">Build: @NFS_WEB_BUILD_ID@</p>
 <p id="preview-warning" hidden>Known compatibility limitations remain. This build needs manual race and audio checks.</p>
+<section id="game-shell" aria-label="Game and launcher controls">
+<div id="game-toolbar">
+<button id="fullscreen" disabled aria-pressed="false">Enter fullscreen</button>
+<button id="start" disabled>Start game</button>
+<button id="focus-game">Focus game</button>
+<button id="audio">Enable audio</button>
+<button id="download">Download log</button>
+<p id="fullscreen-status" role="status">Checking standard fullscreen support…</p>
 <p id="status" role="status">Loading the engine and original game data…</p>
 <p id="storage-status" role="status">Preparing local saves…</p>
+<details><summary>Diagnostics and local saves</summary>
 <p>Saved data stays in this browser profile on this device, for this site's exact
 address. Clearing site data or browser policies can remove it; private browsing
 offers less durability. Keep using 127.0.0.1:8001; localhost is a different site.</p>
@@ -24,13 +42,15 @@ a name or setting still held only by the game.</p>
 <button id="storage-retry" hidden>Retry saving</button>
 <button id="storage-temporary" hidden>Continue without saving</button>
 <p id="metrics" aria-live="polite">Performance samples appear every five seconds.</p>
-<button id="start" disabled>Start game</button>
-<button id="audio">Enable audio</button>
-<button id="download">Download log</button>
 <select id="phase" aria-label="Measured game phase"><option>intro</option><option>menu</option><option>race</option></select>
 <button id="mark">Mark phase</button>
+</details>
 <pre id="game-message" role="alert" hidden style="white-space:pre-wrap"></pre>
+</div>
+<div id="game-stage">
 <canvas id="canvas" width="800" height="600" tabindex="0" aria-label="Game"></canvas>
+</div>
+</section>
 <p>Click the game to focus it. Use the game's control settings to confirm the driving keys. Reload to restart.</p>
 <textarea id="log" aria-label="Diagnostic log preview; Download log includes full samples" wrap="off" readonly></textarea>
 <script>
@@ -83,6 +103,7 @@ a name or setting still held only by the game.</p>
   setInterval(() => stackProbe(), 500);
   @NFS_WEB_PERFORMANCE_JS@
   @NFS_WEB_STORAGE_JS@
+  @NFS_WEB_FULLSCREEN_JS@
   setInterval(refreshLog, 250);
   log('[build] page=' + expectedBuild + '; URL=' + location.href);
   window.addEventListener('error', event => {
@@ -170,6 +191,12 @@ a name or setting still held only by the game.</p>
       start.disabled = false;
     }
   };
+  const fullscreen = createNfsFullscreen({window, document, canvas, log,
+    root: document.getElementById('game-shell'), stage: document.getElementById('game-stage'),
+    button: document.getElementById('fullscreen'), message: document.getElementById('fullscreen-status')});
+  document.getElementById('focus-game').addEventListener('click', () => {
+    canvas.focus({preventScroll: true}); fullscreen.report('focus-game');
+  });
   start.addEventListener('click', () => {
     if (!Module.nfsUserStorage?.canStart()) {log('[storage] Start blocked until restoration or explicit temporary mode');return;}
     Module.nfsUserStorage.markStarted();
@@ -201,6 +228,7 @@ a name or setting still held only by the game.</p>
     canvas.focus();
   });
   document.getElementById('download').addEventListener('click', () => {
+    fullscreen.report('download');
     perf.collect(); refreshLog();
     const url = URL.createObjectURL(new Blob([logLines.join('\n')], { type: 'text/plain' }));
     const link = document.createElement('a');

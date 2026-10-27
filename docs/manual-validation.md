@@ -1,5 +1,23 @@
 # Manual browser race validation
 
+## Launcher fullscreen
+
+The user manually tested **nfs3-modern-fullscreen-20261027T182458Z** in Safari
+and confirmed entering/exiting fullscreen as expected and a good-looking image.
+The display used was in portrait orientation, explaining the unused black bands.
+
+The accompanying user-provided log summary reports four fullscreen entries and
+exits, a 640×480 backing canvas during the game, 800×600 CSS presentation in the
+window and 1080×810 in fullscreen, key releases on focus loss, and no recorded
+abort/assertion/fatal exception. No separate raw log was attached to this request;
+these log details are attributed to the supplied summary, not a fresh file audit.
+
+This validates the reported display behavior only. **No completed race is
+attributed to this build**, and the precise interaction of browser Escape with
+game menu cancellation was not separately demonstrated. It does not validate
+800×600 internal rendering, other browsers or audible quality. See
+[the fullscreen implementation](fullscreen-launcher.md) for technical checks.
+
 ## Player settings and Audio menu persistence
 
 The user manually tested **nfs3-modern-storage-fixed-20261026T225248Z** in Safari

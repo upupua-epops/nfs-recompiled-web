@@ -5,6 +5,20 @@ Modern Patch 1.6.1 is the **only active NFS III target**. The main URL is
 redirects old `/modern-preview/` bookmarks to the main paths. There is no second
 executable variant to maintain or serve. No original regression build is required.
 
+The [graphics audit](modern-graphics-audit.md) is retained as the baseline. The
+current user-tested display milestone is [launcher fullscreen](fullscreen-launcher.md), build
+**nfs3-modern-fullscreen-20261027T182458Z**, served from `build/web-modern-fullscreen`.
+It changes CSS presentation only; the user confirmed entry/exit and image
+appearance in Safari on a portrait display. The log summary records backing
+640×480 and CSS 800×600 / 1080×810. No completed race or exact Escape/menu
+cancellation behavior was established for this artifact.
+**Current rule: do not launch the game or open/automate a browser, use WebDriver,
+captures, visual inspection or automatic navigation.** Builds, technical tests
+outside a browser and HTTP artifact checks are allowed. Provide manual steps and
+wait for the user's result; earlier Safari automation permissions are superseded.
+HD/widescreen and the CRT investigation remain deferred; CRT reopens only for a
+reproducible failure requiring a specific path. Port 8001 remains fixed.
+
 ## Saved manual milestone
 
 Checkpoint **dbee0b919f70cb439e0b2fd49696e84bb417ed33**, titled
@@ -60,13 +74,14 @@ runtime/probe checks and actual Safari startup/basic-menu observations remain
 separate from the user's subsequent successful startup/menu/name/race-entry/
 driving/audio sample. A completed race was not reported for this rebuilt artifact.
 
-The current main URL serves **nfs3-modern-storage-fixed-20261026T225248Z** from
+The persistence milestone used **nfs3-modern-storage-fixed-20261026T225248Z** from
 `build/web-modern-storage-final`; Debug is separate. The failed storage build and
 its symbols remain intact in `build/web-modern-storage`.
 VirtualProtect was saved/pushed in checkpoint
 **2f6ae2da8f9922db5eeb97a22aa418bd7f84176a**, **Correct VirtualProtect failure
-semantics for the web runtime**, before the persistence checkpoint titled **Persist player settings and fix
-audio menu callback translation**.
+semantics for the web runtime**, before persistence checkpoint
+**021d9e9252939eb37ef122c8071a1d51ee68ff96**, **Persist player settings and fix
+audio menu callback translation**, pushed normally to `origin/port-web`.
 See [local storage](local-storage.md) for the explicit user-file whitelist,
 IDBFS restore gate, serialized confirmations, conservative failure/temporary modes,
 Safari-only technical checks and the user's confirmed name/Audio-setting
@@ -153,6 +168,19 @@ worker-error and timer checks remain applicable to Modern.
 
 ## CRT instruction investigation
 
+**Deferred by project decision:** keep all 60 fatal unsupported sites, inventory,
+evidence and tests. No further segment/x87/interrupt implementation is planned.
+Other ports leaving these instructions unsupported is not evidence of
+unreachability. Reopen only a specific path required by a reproducible failure.
+The investigation below is retained as historical evidence.
+
+The subsequent [scoped CRT review](modern-crt-review.md) accounts for all 60
+sites and verifies both 64-slot FDIV tables against relocated PE inputs. All
+four examined direct calls select index 15, outside the INT entries; this is
+a local proof, not global unreachability. The `4ff624` save/restore pair is the
+first normal-use candidate, but its edited architectural image cannot yet be
+represented faithfully by the runtime. No instruction semantics were enabled.
+
 The exact address, instruction, owning function and classification for **all 60
 sites** are in [modern-crt-inventory.json](modern-crt-inventory.json). The audit
 checks emitted instruction bytes against the fingerprinted executable and
@@ -176,9 +204,9 @@ pair is therefore relevant to a conditional math fallback, not proven dead.
 Startup helper `0x4ff59c` installs save/restore pointers at `0x56acf0/0x56acf4`
 conditionally on `0x5644c1`. These conditions were inspected in the PE; their
 unsupported branches were not shown executing in a race. No flags were forced
-or cleared to bypass them. The next CRT task is to trace this fallback condition
-and specify architectural x87 state handling with focused save/restore fixtures
-before enabling it. Far-pointer descriptor semantics are a separate task.
+or cleared to bypass them. Any future implementation would first require evidence
+of execution and an architectural state contract; that work is now deferred.
+Far-pointer descriptor semantics are also deferred.
 
 Architectural requirements are checked against the
 [Intel instruction reference](https://www.intel.com/content/dam/www/public/us/en/documents/manuals/64-ia-32-architectures-software-developer-vol-2a-manual.pdf)

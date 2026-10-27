@@ -273,6 +273,28 @@ confuse that API with the SDK mprotect stub or claim native enforcement.
 
 ## The 60 remaining CRT sites
 
+**Current disposition: deferred.** Keep all inventory/evidence, tests and fatal
+diagnostics. No segment, x87 or interrupt implementation is active. Unsupported
+instructions in another port do not prove unreachability. Reopen a specific
+route only after a reproducible failure demonstrates it is required. The CRT
+priorities below describe historical analysis, superseded by this deferral.
+
+The graphics baseline is [the graphics audit](modern-graphics-audit.md).
+It separates observed menu dimensions and offered modes from unmeasured race
+geometry, and executable improvements from unsupported driver features such as
+fog. The subsequent [launcher fullscreen build](fullscreen-launcher.md) received
+user confirmation of entry/exit and image appearance in Safari; a completed race
+and exact Escape/menu interaction were not established for this artifact.
+No game/browser automation is currently permitted.
+The audit itself did not implement fullscreen, HD or widescreen.
+
+Follow-up after persistence checkpoint `021d9e9`:
+[the scoped CRT review](modern-crt-review.md) verifies all 128 dispatch slots,
+32 software-vector-6 sites and four immediate-selector calls. Those calls select
+15, not an INT entry. It prioritizes the normal-math `4ff624` save/restore pair
+and documents its architectural-state dependency. No new instruction support,
+data reclassification or global unreachability claim was made; 60 remain pending.
+
 Re-ran `audit-modern-translation.py` against the pinned PE/DLL bytes and the
 fingerprinted generated source set, then `classify-modern-crt.py`. The result is
 **identical** to [modern-crt-inventory.json](modern-crt-inventory.json): all

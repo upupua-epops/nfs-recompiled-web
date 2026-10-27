@@ -14,7 +14,7 @@ async function load(serverID, wasmID, deferRestore = false) {
     const added = [];
     const element = name => elements[name] ||= {
         value: '', textContent: '', disabled: true,
-        addEventListener() {}, focus() {},
+        addEventListener() {}, focus() {}, setAttribute() {},
         content: {querySelector: () => ({getAttribute: () => 'nfs3hp.js'})}
     };
     const context = vm.createContext({

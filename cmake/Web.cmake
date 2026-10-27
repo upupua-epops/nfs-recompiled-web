@@ -11,8 +11,10 @@ set(NFS_WEB_FLAVOR "debug" CACHE STRING "Visible build profile")
 string(TIMESTAMP NFS_WEB_BUILD_ID "nfs3-${NFS_WEB_FLAVOR}-%Y%m%dT%H%M%SZ" UTC)
 file(READ "${CMAKE_SOURCE_DIR}/web/performance.js" NFS_WEB_PERFORMANCE_JS)
 file(READ "${CMAKE_SOURCE_DIR}/web/user-storage.js" NFS_WEB_STORAGE_JS)
+file(READ "${CMAKE_SOURCE_DIR}/web/fullscreen.js" NFS_WEB_FULLSCREEN_JS)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-    "${CMAKE_SOURCE_DIR}/web/user-storage.js")
+    "${CMAKE_SOURCE_DIR}/web/user-storage.js"
+    "${CMAKE_SOURCE_DIR}/web/fullscreen.js")
 file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/generated")
 configure_file(web/build-info.h.in "${CMAKE_BINARY_DIR}/generated/web_build_info.h" @ONLY)
 configure_file(web/shell.html "${CMAKE_BINARY_DIR}/web-shell.html" @ONLY)

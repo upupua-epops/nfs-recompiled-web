@@ -32,10 +32,12 @@ function createNfsFullscreen({window: win, document: doc, root, stage, canvas, b
   function fit() {
     if (!active) return;
     const box = stage.getBoundingClientRect();
-    const width = Math.max(0, Math.min(box.width, box.height * 4 / 3));
-    // Fractional CSS pixels retain 4:3. No DPR, canvas attributes or GL calls.
+    const aspect = canvas.width > 0 && canvas.height > 0 ? canvas.width / canvas.height : 4 / 3;
+    const width = Math.max(0, Math.min(box.width, box.height * aspect));
+    // Follow the active source, including menu/race transitions in fullscreen.
+    // Fractional CSS pixels preserve aspect. No DPR, backing or GL writes.
     canvas.style.width = width + 'px';
-    canvas.style.height = width * 3 / 4 + 'px';
+    canvas.style.height = width / aspect + 'px';
   }
   function releaseHeld(reason) {
     const keys = [...held.values()];
@@ -126,6 +128,12 @@ function createNfsFullscreen({window: win, document: doc, root, stage, canvas, b
   }
   win.addEventListener('resize', () => { ++resizeEvents; fit(); });
   if (typeof win.ResizeObserver === 'function') new win.ResizeObserver(fit).observe(stage);
+  if (typeof win.MutationObserver === 'function') {
+    new win.MutationObserver(() => {
+      fit();
+      if (active) report('source-size-change');
+    }).observe(canvas, {attributes: true, attributeFilter: ['width', 'height']});
+  }
   // Initial state also handles a restored/fullscreen document without toggling it.
   changed();
   if (!active) message.textContent = 'Fullscreen changes display size only; internal resolution is unchanged.';

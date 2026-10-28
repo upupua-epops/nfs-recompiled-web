@@ -4,13 +4,15 @@
 #include <cstring>
 
 namespace win32 {
-// Existing CPU allocation, not a host/GL maximum. Keep this task bounded at 800x600.
+// Existing CPU allocation, not a host/GL maximum. Add only the native 856x480
+// mode beyond the previously supported 800-wide layouts.
 struct VideoLayout {
-    static constexpr uint32_t MaxWidth = 800, MaxHeight = 600;
-    static constexpr uint32_t Capacity = MaxWidth * MaxHeight * 2 * 2;
+    static constexpr uint32_t MaxWidth = 856, MaxHeight = 600;
+    static constexpr uint32_t Capacity = 800 * 600 * 2 * 2;
     uint32_t width=0, height=0, bits=0, pitch=0, frameBytes=0, bankBytes=0;
     static bool checked(uint32_t w, uint32_t h, uint32_t bpp, VideoLayout& out) {
         if (!w || !h || w > MaxWidth || h > MaxHeight || (bpp != 8 && bpp != 16) || w % 4) return false;
+        if (w>800 && (w!=856 || h!=480)) return false;
         // Bounds above precede multiplication, including UINT32_MAX inputs.
         VideoLayout result{w,h,bpp,w*(bpp/8),w*h*(bpp/8),w*h*2};
         if (uint64_t(result.bankBytes)*2 > Capacity) return false;

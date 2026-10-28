@@ -97,7 +97,7 @@ def main():
                     0x44aff8: ('player-name-ok', 'true'),
                     0x45ce27: ('player-name-editor-ok', 'true'),
                     0x438208: ('audio-options-done', 'nfs3hp::isModernAudioDone(*app, cpu.esi)'),
-                })
+                }, web_modepoints=(0x448342,0x4483ee,0x448508,0x448524,0x44854f))
         generated = work / 'src/nfs3hp/disassembly'
         diagnostic = transcript.getvalue()
         problems = [line for line in diagnostic.splitlines() if

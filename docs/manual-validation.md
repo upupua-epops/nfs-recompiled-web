@@ -1,5 +1,22 @@
 # Manual browser race validation
 
+## Widescreen and explicit mode selection
+
+The user confirms **nfs3-modern-mode-selection-20261028T004747Z** works in
+Safari: 856x480 remains selected after Done and reopening Graphics. Their
+evidence summary reports Glide enum 10, actual 856x480 target, viewport, drawing
+buffer and backing in a race, fullscreen retaining the active aspect, a complete
+HUD and apparently greater lateral coverage, with no abort or fatal exception.
+No separate raw log/capture files were attached for an independent audit here;
+these observations are attributed to the user's report. The agent ran no game
+startup or browser and did not inspect images.
+
+This validates the reported selection/application and display sample only.
+**No completed race, all-camera coverage, culling across all tracks, separate
+audible-quality assessment or reload-retention result is claimed for this build.**
+See [mode selection](video-mode-selection.md) and [native 856 analysis](widescreen-856.md)
+for the preceding reproducible failure, technical tests and remaining limits.
+
 ## Internal 800x600 rendering and transitions
 
 The user manually tested **nfs3-modern-800-20261027T185848Z** in Safari and

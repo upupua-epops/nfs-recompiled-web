@@ -6,8 +6,17 @@ redirects old `/modern-preview/` bookmarks to the main paths. There is no second
 executable variant to maintain or serve. No original regression build is required.
 
 The [graphics audit](modern-graphics-audit.md) is retained as the baseline. The
-current user-tested milestone is [bounded 800x600 internal rendering](internal-resolution-800.md),
-**nfs3-modern-800-20261027T185848Z**, served from `build/web-modern-800`.
+current user-tested milestone is [explicit mode-selection correction](video-mode-selection.md),
+**nfs3-modern-mode-selection-20261028T004747Z**, served from `build/web-modern-mode-selection`.
+The previous 856 candidate returned to 800x600 after Done/reopening Graphics.
+An isolated native-flow probe reproduces that maximum-preference defect and
+passes all five mode roundtrips with the correction. The user now confirms 856
+Done/reopen and actual 856 target/viewport/drawing buffer/backing at race entry,
+aspect-preserving fullscreen, complete HUD and apparently greater lateral
+coverage. No completed race, all-camera/all-track culling, separate audible
+assessment or reload retention is claimed; see [manual scope](manual-validation.md).
+The user-tested milestone is [bounded 800x600 internal rendering](internal-resolution-800.md),
+**nfs3-modern-800-20261027T185848Z**, preserved in `build/web-modern-800`.
 It passed compile/link and non-browser technical checks. The user confirmed
 800x600, race entry/menu return, fullscreen and return to 640x480 in Safari;
 their summary records real 800x600 targets/backing/viewport and a complete HUD.
@@ -22,14 +31,16 @@ cancellation behavior was established for this artifact.
 captures, visual inspection or automatic navigation.** Builds, technical tests
 outside a browser and HTTP artifact checks are allowed. Provide manual steps and
 wait for the user's result; earlier Safari automation permissions are superseded.
-Higher-than-800 resolution/widescreen and the CRT investigation remain deferred; CRT reopens only for a
+Modes beyond this 856x480 candidate and the CRT investigation remain deferred; CRT reopens only for a
 reproducible failure requiring a specific path. Port 8001 remains fixed.
 
 ## Saved manual milestone
 
 Fullscreen was saved/pushed before the 800x600 changes as
 **437b9106c56b5ba4a6ee732feff97d6b95e8398a**, **Add fullscreen support with
-preserved aspect ratio**. The subsequent 800x600 changes remain uncommitted;
+preserved aspect ratio**. The subsequent 800x600 work was saved/pushed as
+**a4b98046ae0c468296eff383b4105c4df61f2307**, **Support validated 800x600 internal
+rendering**, before widescreen edits. The 856x480 changes remain uncommitted;
 no game/browser is run for their technical checks.
 
 Checkpoint **dbee0b919f70cb439e0b2fd49696e84bb417ed33**, titled
@@ -103,8 +114,7 @@ crashing in Audio. The [regression investigation](storage-regression-diagnostics
 records the reproduced missing-callback defect, source-level generation fixes,
 explicit game-writer commit points and exact validation limits. No manual race
 or audible result is inherited by this rebuilt artifact.
-**Deferred, low priority:** the user reports a freeze at Options → Credits →
-More. Cause unknown; do not reproduce or investigate it in the persistence or
+**Deferred, low priority:** the user reports a freeze at Options → Credits → More. Cause unknown; do not reproduce or investigate it in the persistence or
 subsequent CRT task.
 Chrome, Edge and Firefox are design targets, not tested browsers for this task.
 

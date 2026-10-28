@@ -174,7 +174,7 @@ bool Renderer::setVideoMode(x86::reg32 w, x86::reg32 h, x86::reg32 bpp)
 {
     VideoLayout requested;
     if (!VideoLayout::checked(w,h,bpp,requested)) {
-        SDL_LogError(SDL_LOG_CATEGORY_RENDER, "[video] rejected mode=%ux%ux%u capacity=%u max=800x600 formats=8/16", w,h,bpp,VideoLayout::Capacity);
+        SDL_LogError(SDL_LOG_CATEGORY_RENDER, "[video] rejected mode=%ux%ux%u capacity=%u modes<=800x600 or 856x480 formats=8/16", w,h,bpp,VideoLayout::Capacity);
         return false;
     }
     setCurrent();
@@ -201,7 +201,7 @@ bool Renderer::setVideoMode(x86::reg32 w, x86::reg32 h, x86::reg32 bpp)
     }
 #endif
     setCurrent(); glDeleteTextures(1,&m_texture); m_texture=candidate; clearCurrent();
-    m_width=w; m_height=h; m_depth=bpp; m_currentBuffer=0; m_reportPresentation=true;
+    m_width=w; m_height=h; m_depth=bpp; m_currentBuffer=0; m_reportPresentation=true; m_reportProjection=true;
     SDL_Log("[video] applied renderer=%u mode=%ux%ux%u pitch=%u frameBytes=%u bankBytes=%u banks=2 capacity=%u",
             getResourceIndex(),w,h,bpp,requested.pitch,requested.frameBytes,requested.bankBytes,m_videoMemory->getBlockSize());
     return true;

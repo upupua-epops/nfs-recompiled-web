@@ -1,5 +1,10 @@
 # Aspect-preserving launcher fullscreen
 
+The later [856x480 candidate](widescreen-856.md) extends CSS fitting to the active
+canvas aspect and observes source-size changes while fullscreen. The 4:3-only
+details and user validation below describe this earlier fullscreen artifact;
+they do not establish acceptance of wide gameplay or fullscreen transitions.
+
 ## Current validation rule and status
 
 Until the user changes the rule, **do not launch the game or open/automate a
@@ -12,7 +17,7 @@ automation commands elsewhere in this repository are not current authorization.
 User-tested build: **nfs3-modern-fullscreen-20261027T182458Z**.
 Directory: `build/web-modern-fullscreen`.
 URL: **http://127.0.0.1:8001/nfs3hp.html** (now serves the separate
-[800x600 candidate](internal-resolution-800.md); this exact artifact is preserved).
+[856x480 candidate](widescreen-856.md); this exact artifact is preserved).
 Status: **user-confirmed fullscreen entry/exit and image appearance in Safari**.
 The supplied log summary reports four entry/exit cycles, backing 640×480, CSS
 800×600 windowed / 1080×810 fullscreen, focus-loss key cleanup and no fatal error.

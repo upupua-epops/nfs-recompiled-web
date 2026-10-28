@@ -24,11 +24,12 @@ function fixture(available = true, missingAPI = '') {
     const doc = {fullscreenEnabled: available, fullscreenElement: null, hidden: false,
         focused: true, addEventListener: listen, hasFocus() {return this.focused;}};
     const style = {width: '', height: '', aspectRatio: '640 / 480'};
+    const backing = {width:640,height:480};
     const canvas = {id:'canvas', style, addEventListener:listen,
         focus() {doc.activeElement=this;}, getContext() {throw Error('Must not query or create GL');},
         getBoundingClientRect: () => ({width:parseFloat(style.width)||800, height:parseFloat(style.height)||600})};
     for (const [name,value] of [['width',640],['height',480]]) {
-        Object.defineProperty(canvas,name,{get:()=>value,set:()=>{throw Error('Backing size mutation');}});
+        Object.defineProperty(canvas,name,{get:()=>backing[name],set:()=>{throw Error('Backing size mutation');}});
     }
     const toolbar = {addEventListener:listen};
     const stage = {box:{width:1200,height:700}, getBoundingClientRect() {return this.box;}};
@@ -41,6 +42,10 @@ function fixture(available = true, missingAPI = '') {
     const win = {addEventListener:listen, devicePixelRatio:2,
         KeyboardEvent: class {constructor(type,values) {Object.assign(this,values);this.type=type;this.isTrusted=false;}},
         ResizeObserver: class {constructor(fn) {f.resizeObserved=fn;} observe(node) {assert.equal(node,stage);}}};
+    win.MutationObserver=class {
+        constructor(fn) {f.modeChanged=fn;}
+        observe(node,options) {assert.equal(node,canvas);assert.equal(options.attributeFilter.join(','),'width,height');}
+    };
     doc.getElementById = id => {assert.equal(id,'game-toolbar');return toolbar;};
     canvas.dispatchEvent = event => {
         assert.equal(event.type,'keyup','Cleanup must never inject a keydown/cancel');
@@ -65,6 +70,8 @@ function fixture(available = true, missingAPI = '') {
     f.click = (trusted=true) => {f.inClick=true;try {emit(button,'click',{isTrusted:trusted});}finally {f.inClick=false;}};
     f.change = element => {doc.fullscreenElement=element;emit(doc,'fullscreenchange');};
     f.emit = emit;
+    // Simulate a native SDL source change, not a write by the controller.
+    f.sourceSize=(width,height)=>{backing.width=width;backing.height=height;style.aspectRatio=width+' / '+height;f.modeChanged();};
     return f;
 }
 
@@ -83,6 +90,15 @@ function fixture(available = true, missingAPI = '') {
     f.click(); f.click(); assert.equal(f.requests,1,'Pending requests cannot overlap');
     f.change(f.shell);
     assert.equal(f.canvas.width,640);assert.equal(f.canvas.height,480);
+
+    // Changing mode while fullscreen must not need a window/stage resize.
+    for (const [width,height] of [[856,480],[800,600],[640,480],[856,480]]) {
+        f.sourceSize(width,height);
+        assert.equal(f.canvas.width,width);assert.equal(f.canvas.height,height);
+        assert.ok(Math.abs(parseFloat(f.canvas.style.width)/parseFloat(f.canvas.style.height)-width/height)<1e-12);
+        assert.ok(Math.abs(parseFloat(f.canvas.style.width)-(width==856 ? 1200 : 700*4/3))<1e-9);
+    }
+    f.sourceSize(640,480);
     assert.equal(f.canvas.style.aspectRatio,'640 / 480');
     assert.ok(Math.abs(parseFloat(f.canvas.style.width)/parseFloat(f.canvas.style.height)-4/3)<1e-12);
     assert.equal(parseFloat(f.canvas.style.height),700);
@@ -91,6 +107,10 @@ function fixture(available = true, missingAPI = '') {
     f.stage.box={width:500,height:900};f.win.devicePixelRatio=3;
     f.emit(f.win,'resize');f.resizeObserved();
     assert.equal(f.canvas.style.width,'500px');assert.equal(f.canvas.style.height,'375px');
+    f.sourceSize(856,480);
+    assert.equal(f.canvas.style.width,'500px');
+    assert.ok(Math.abs(parseFloat(f.canvas.style.height)-500*480/856)<1e-12);
+    f.sourceSize(640,480);
     assert.equal(f.canvas.width,640);assert.equal(f.canvas.height,480);
 
     f.key('keydown','ArrowUp');
@@ -139,6 +159,6 @@ function fixture(available = true, missingAPI = '') {
     for (const id of ['canvas','fullscreen','focus-game','start','audio','download','storage-status','storage-retry','storage-temporary'])
         assert.ok(shell.includes(`id="${id}"`),'Required control stays in fullscreen subtree: '+id);
     assert.equal((html.match(/id="canvas"/g)||[]).length,1,'Keep one existing canvas');
-    console.log('FULLSCREEN-CONTROLLER-PASS: activation, failures, 4:3 CSS-only sizing, DPR independence, focus, held-key cleanup, unchanged Escape and launcher controls.');
+    console.log('FULLSCREEN-CONTROLLER-PASS: activation, failures, 640/800/856 active-aspect CSS transitions, DPR independence, focus, held-key cleanup, unchanged Escape and launcher controls.');
     console.log('Simulated DOM only. Browser rendering, native Escape/SDL delivery and manual gameplay remain unvalidated.');
 })().catch(e=>{console.error(e);process.exitCode=1;});

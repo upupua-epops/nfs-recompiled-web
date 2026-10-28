@@ -401,18 +401,9 @@ static void grSstSelect(WinApplication* app, x86::CPU& cpu, x86::sreg32 sst)
     NFS2_ASSERT(sst == 0);
 }
 
-static x86::reg32 grSstWinOpen(WinApplication* app, x86::CPU& cpu, HWND hWnd,
-                               GrScreenResolution_t resolution, GrScreenRefresh_t refreshRate, GrColorFormat_t format,
-                               GrOriginLocation_t origin, x86::sreg32 nColBuffers, x86::sreg32 nAuxBuffers)
+bool resolveVideoMode(x86::reg32 resolution,VideoLayout& layout)
 {
-    NFS2_USE(cpu);
-    NFS2_USE(refreshRate);
-    NFS2_USE(format);
-    NFS2_USE(origin);
-    NFS2_USE(nColBuffers);
-    NFS2_USE(nAuxBuffers);
-
-    x86::sreg32 width, height;
+    x86::reg32 width, height;
     switch(resolution)
     {
     case GR_RESOLUTION_320x200:
@@ -468,14 +459,28 @@ static x86::reg32 grSstWinOpen(WinApplication* app, x86::CPU& cpu, HWND hWnd,
         height = 768;
         break;
     default:
-        SDL_LogError(SDL_LOG_CATEGORY_RENDER, "Unsupported resolution: %d", resolution);
         return false;
     }
+    return VideoLayout::checked(width,height,16,layout);
+}
+
+static x86::reg32 grSstWinOpen(WinApplication* app, x86::CPU& cpu, HWND hWnd,
+                               GrScreenResolution_t resolution, GrScreenRefresh_t refreshRate, GrColorFormat_t format,
+                               GrOriginLocation_t origin, x86::sreg32 nColBuffers, x86::sreg32 nAuxBuffers)
+{
+    NFS2_USE(cpu);
+    NFS2_USE(refreshRate);
+    NFS2_USE(format);
+    NFS2_USE(origin);
+    NFS2_USE(nColBuffers);
+    NFS2_USE(nAuxBuffers);
+
     VideoLayout layout;
-    if (!VideoLayout::checked(width,height,16,layout)) {
-        SDL_LogError(SDL_LOG_CATEGORY_RENDER,"[video] Glide rejected resolution enum=%u requested=%dx%d; max=800x600",resolution,width,height);
+    if (!resolveVideoMode(resolution,layout)) {
+        SDL_LogError(SDL_LOG_CATEGORY_RENDER,"[video] Glide rejected enum=%u; modes<=800x600 or 856x480",resolution);
         return false;
     }
+    const auto width=layout.width,height=layout.height;
     SDL_Log("[video] Glide request enum=%u mode=%dx%dx16",resolution,width,height);
     s_renderer = new Renderer(app, dynamic_cast<Window*>(app->getResource(hWnd)));
     app->allocateResource(s_renderer);
@@ -580,6 +585,7 @@ static void grBufferClear(WinApplication* app, x86::CPU& cpu, GrColor_t color, G
 static void grBufferSwap(WinApplication* app, x86::CPU& cpu, x86::reg32 swapInterval)
 {
     NFS2_ASSERT(swapInterval == 1);
+    s_renderer->traceNativeVideoMode();
     app->unlockContext(cpu);
     s_glideRenderer->swap();
     app->lockContext(cpu);

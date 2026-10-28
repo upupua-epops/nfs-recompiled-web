@@ -1,5 +1,10 @@
 # Bounded 800x600 internal rendering
 
+This milestone is saved/pushed as **a4b98046ae0c468296eff383b4105c4df61f2307**,
+**Support validated 800x600 internal rendering**. Its artifact is preserved;
+the main URL now serves the separate [856x480 candidate](widescreen-856.md).
+Capacity/mode details below describe this 800 milestone before that follow-up.
+
 ## Status and checkpoint
 
 Fullscreen was saved and pushed normally to `origin/port-web` as
@@ -11,8 +16,8 @@ interaction. The four-cycle/backing/CSS/key-release details come from the user's
 supplied log summary, not an independently opened raw log.
 
 User-tested build: **nfs3-modern-800-20261027T185848Z**, `build/web-modern-800`,
-**http://127.0.0.1:8001/nfs3hp.html**. All changes after the checkpoint remain
-uncommitted. The old fullscreen and storage artifacts and local reference assets
+**http://127.0.0.1:8001/nfs3hp.html** (historical serving URL). Changes were later
+saved in the 800 milestone above. The old fullscreen and storage artifacts and local reference assets
 are intact. Existing Debug artifacts remain separate from this Release build.
 
 **No game, browser, WebDriver, screenshot or visual inspection was executed.**

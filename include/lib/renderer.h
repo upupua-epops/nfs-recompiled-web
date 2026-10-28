@@ -31,6 +31,10 @@ public:
 
     void swap();
     bool setVideoMode(x86::reg32 w, x86::reg32 h, x86::reg32 bpp);
+    // Call at the guest API boundary while its VM lock is still held.
+    void traceNativeVideoMode() {
+        if (m_reportProjection) { m_application->traceVideoMode(m_width,m_height); m_reportProjection=false; }
+    }
     void updatePalette(x86::reg32 colorCount, const x86::reg32* colors);
     x86::reg32 getVideoMemorySize() const { return m_videoMemory->getBlockSize(); }
 
@@ -67,6 +71,7 @@ private:
     x86::reg32      m_depth;
     x86::reg32      m_colorPalette[256];
     bool            m_reportPresentation = true;
+    bool            m_reportProjection = true;
 };
 
 }

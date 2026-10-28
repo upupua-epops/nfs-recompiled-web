@@ -168,6 +168,13 @@ public:
     void registerMethod(x86::reg32 pointer, Method method);
     // Install a narrowly scoped adapter before execute(), never during guest execution.
     MethodPtr replaceMethod(x86::reg32 pointer, Method method);
+    // Optional read-only diagnostics installed before execute(). Called at the
+    // first Glide swap after a mode request, before releasing the guest VM lock.
+    using VideoDiagnostic = void (*)(WinApplication&, x86::reg32, x86::reg32);
+    void setVideoDiagnostic(VideoDiagnostic diagnostic) { m_videoDiagnostic=diagnostic; }
+    void traceVideoMode(x86::reg32 width,x86::reg32 height) {
+        if (m_videoDiagnostic) m_videoDiagnostic(*this,width,height);
+    }
 
     int runThread(x86::CPU& cpu, x86::reg32 entryPoint, x86::reg32 parameter = 0, bool threadLock = true);
 
@@ -195,6 +202,7 @@ protected:
 
 private:
     [[noreturn]] void missingMethod(uint32_t address, const x86::CPU& cpu) const;
+    VideoDiagnostic                         m_videoDiagnostic = nullptr;
     Section                                 m_resourceSection{nullptr, 0, 0};
     std::map<std::string, Library*>           m_libraryPaths;
     x86::reg32                               m_resourceImageBase = 0x400000;

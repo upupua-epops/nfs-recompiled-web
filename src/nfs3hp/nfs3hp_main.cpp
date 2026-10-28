@@ -56,6 +56,7 @@ int main(int argc, char* argv[])
         NFS2_ASSERT(app.bindLibraryPath("drivers\\softtri\\softtria.dll", "softtria.dll"));
 #ifdef __EMSCRIPTEN__
         nfs3hp::installWebVideoModes(app);
+        app.setVideoDiagnostic(&nfs3hp::reportModernVideoMode);
 #endif
 #endif
         app.addRegistryKey(win32::HKEY_LOCAL_MACHINE, "SOFTWARE\\Electronic Arts\\Need For Speed III", "3D Device Description", new win32::RegistryValue("3Dfx Voodoo 2"));

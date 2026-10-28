@@ -5,7 +5,7 @@ class Application(Module):
     def __init__(self, application_name, exe_path, rebase_after):
         Module.__init__(self, application_name, exe_path, rebase_after)
 
-    def write(self, thread_segments=[], skip_instructions=[], dlls=[], function_names={}, web_savepoints=None):
+    def write(self, thread_segments=[], skip_instructions=[], dlls=[], function_names={}, web_savepoints=None, web_modepoints=()):
         web_savepoints = web_savepoints or {}
         try:
             os.makedirs('src/%s/disassembly' % (self.application_name))
@@ -91,7 +91,7 @@ class Application(Module):
                     methods.write('#include "%s.h"\n'
                                   '#include <lib/webstacktrace.h>\n'
                                   '#include <lib/thread.h>\n'
-                                  '#ifdef NFS3_MODERN_PATCH\n#include <web_config.h>\n#endif\n\n'
+                                  '#ifdef NFS3_MODERN_PATCH\n#include <web_config.h>\n#include <web_video_modes.h>\n#endif\n\n'
                                   'namespace %s\n'
                                   '{\n\n' % (app_name, app_name))
                     for subroutine in self.subroutines[100*index:100*(index+1)]:
@@ -149,6 +149,10 @@ class Application(Module):
                                               '    if (%s) nfs3hp::saveModernConfiguration(*app, cpu, &Application::sub_472820, 0x%x, "%s");\n'
                                               '    if (cpu.terminate) return;\n'
                                               '#endif\n' % (condition, instruction.address, reason))
+                            if instruction.address in web_modepoints:
+                                methods.write('#if defined(__EMSCRIPTEN__) && defined(NFS3_MODERN_PATCH)\n'
+                                              '    nfs3hp::videoMenuEvent(*app, cpu, 0x%x);\n'
+                                              '#endif\n' % instruction.address)
                             methods.write('    // %s\n'
                                           '    %s%s\n'  % (self._raw(subroutine.section, instruction),
                                                            (instruction.address in skip_instructions) and '//' or '',

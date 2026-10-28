@@ -1,9 +1,12 @@
 # Modern Patch graphics audit and staged display plan
 
 This is the historical analysis baseline. The later
+[856x480 candidate](widescreen-856.md) traces native Hor+ projection, clipping and
+HUD adaptation and extends bounded width/fullscreen fitting. It has no browser
+validation yet. The earlier
 [800x600 candidate](internal-resolution-800.md) adds checked layouts, bounded
-driver modes, target/presentation diagnostics and transition cleanup. It is
-technically built/tested but has no new Safari observation yet. Historical mode
+driver modes, target/presentation diagnostics and transition cleanup; its scope
+has since been manually validated by the user in Safari. Historical mode
 lists and missing checks described below refer to the audited baseline.
 
 Historical baseline before the [launcher fullscreen candidate](fullscreen-launcher.md).

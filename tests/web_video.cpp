@@ -27,7 +27,7 @@ int main()
         driver.registerSymbol("_THRASH_about@0",&voodoo2a::sub_aa4c60);
         driver.registerSymbols(&app);
         for (unsigned bits : {8u,16u}) {
-            for (auto dims : {std::pair<unsigned,unsigned>{640,480},{800,600}}) {
+            for (auto dims : {std::pair<unsigned,unsigned>{640,480},{800,600},{856,480}}) {
                 VideoLayout l;
                 NFS2_ASSERT(VideoLayout::checked(dims.first,dims.second,bits,l));
                 NFS2_ASSERT(l.pitch==dims.first*(bits/8) && l.frameBytes==l.pitch*dims.second);
@@ -61,7 +61,7 @@ int main()
         }
         VideoLayout invalid{},valid;
         NFS2_ASSERT(VideoLayout::checked(800,600,16,valid));
-        for (auto dims : {std::pair<unsigned,unsigned>{1024,768},{856,480},{UINT32_MAX,600},{800,UINT32_MAX},{0,480}})
+        for (auto dims : {std::pair<unsigned,unsigned>{1024,768},{960,720},{856,481},{856,600},{852,480},{UINT32_MAX,600},{800,UINT32_MAX},{0,480}})
             NFS2_ASSERT(!VideoLayout::checked(dims.first,dims.second,16,invalid) && !invalid.frameBytes);
         for (unsigned bpp : {0u,15u,24u,32u,UINT32_MAX}) NFS2_ASSERT(!VideoLayout::checked(800,600,bpp,invalid));
         auto* s=Surface::createOffscreen(nullptr,valid);NFS2_ASSERT(s && s->isOffscreen());
@@ -70,6 +70,19 @@ int main()
         s->unlock();delete s;NFS2_ASSERT(!MemMap::containsRange(address,1));
         // Repeated max-size allocation/free checks ownership without sleeps.
         for (unsigned i=0;i<80;++i) {auto* surface=Surface::createOffscreen(nullptr,valid);NFS2_ASSERT(surface);delete surface;}
+        // Representable CPU transitions only; actual SDL/GL mode cycles are manual.
+        for (auto dims : {std::pair<unsigned,unsigned>{640,480},{856,480},{640,480},{800,600},{856,480},{800,600},{640,480}}) {
+            VideoLayout next;NFS2_ASSERT(VideoLayout::checked(dims.first,dims.second,16,next));
+            auto* surface=Surface::createOffscreen(nullptr,next);NFS2_ASSERT(surface);
+            const auto p=surface->lock();app.getMemory<x86::reg8>(p+next.frameBytes-1)=0x7c;
+            NFS2_ASSERT(surface->layout().pitch==dims.first*2);delete surface;
+            NFS2_ASSERT(!MemMap::containsRange(p,1));
+        }
+        VideoLayout wide;NFS2_ASSERT(VideoLayout::checked(856,480,16,wide));
+        NFS2_ASSERT(wide.pitch==1712 && wide.frameBytes==821760 && wide.bankBytes*2==1643520);
+        std::vector<unsigned char> beforeCopy(VideoLayout::Capacity,0x6a),other(VideoLayout::Capacity,0x3a);
+        NFS2_ASSERT(!copyVideoSurface(beforeCopy.data(),beforeCopy.size(),wide,other.data(),other.size(),valid));
+        NFS2_ASSERT(beforeCopy.front()==0x6a && beforeCopy.back()==0x6a);
 
         const unsigned info=0x400000,table=0x401000;
         app.getMemory<x86::reg32>(info+0x3c)=4;app.getMemory<x86::reg32>(info+0x40)=table;
@@ -88,7 +101,7 @@ int main()
         NFS2_ASSERT(app.getMemory<x86::reg32>(table+40+0x10)==1);
         NFS2_ASSERT(app.getMemory<x86::reg32>(table+80+0x10)==1);
         NFS2_ASSERT(app.getMemory<x86::reg32>(table+120+0x10)==3);
-        NFS2_ASSERT(app.getMemory<x86::reg32>(table+160+0x10)==3);
+        NFS2_ASSERT(app.getMemory<x86::reg32>(table+160+0x10)==1);
         app.getMemory<x86::reg32>(table+120+0x10)=1;
         cpu=expected;auto exportExpected=cpu;voodoo2a::sub_aa4c60(&app,exportExpected);
         app.dynamic_call(driver["_THRASH_about@0"].first,cpu);
@@ -98,7 +111,11 @@ int main()
         app.getMemory<x86::reg32>(info+0x3c)=UINT32_MAX;
         NFS2_ASSERT(!nfs3hp::constrainWebVideoModes(app,info));
         NFS2_ASSERT(!nfs3hp::constrainWebVideoModes(app,UINT32_MAX-8));
-        std::puts("VIDEO-CONTRACT-PASS: 640/800 pitch, both formats/banks, canaries, rejection, descriptors, offscreen ownership, mode filter and exact callee CPU/ABI preservation");
+        app.setVideoDiagnostic(&nfs3hp::reportModernVideoMode);
+        app.getMemory<x86::reg32>(0x6fd1e4)=856;app.getMemory<x86::reg32>(0x6fd1e8)=480;
+        app.traceVideoMode(856,480); // Synthetic read-only snapshot, not game state.
+        NFS2_ASSERT(app.getMemory<x86::reg32>(0x6fd1e4)==856 && app.getMemory<x86::reg32>(0x6fd1e8)==480);
+        std::puts("VIDEO-CONTRACT-PASS: 640/800/856 pitch, formats/banks, canaries, rejection, descriptors, ownership/transitions, mode aliases/ABI and diagnostic callback");
     }
     SDL_Quit();return 0;
 }

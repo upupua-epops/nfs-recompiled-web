@@ -98,7 +98,7 @@ def inspect(patch_directory, generated, dll_directory):
         if len(rows)!=1 or rows[0]['glideCode']!=0x0a:
             raise ValueError('Native 856x480 driver mapping differs')
         return dict(inputs=info['inputs'],constants=constants,blocks=blocks,native856=rows,
-                    models=[full_centered_projection(w,h) for w,h in [(640,480),(800,600),(856,480)]],
+                    models=[full_centered_projection(w,h) for w,h in [(640,480),(800,600),(856,480),(1280,720)]],
                     caveat='Static PE plus mathematical Full/Centered Auto model; not runtime, all-camera, culling-scene or visual validation.')
     finally:
         image.close();driver.close()

@@ -406,6 +406,10 @@ bool resolveVideoMode(x86::reg32 resolution,VideoLayout& layout)
     x86::reg32 width, height;
     switch(resolution)
     {
+    case WebResolution1280x720:
+        width = 1280;
+        height = 720;
+        break;
     case GR_RESOLUTION_320x200:
         width = 320;
         height = 200;
@@ -477,7 +481,7 @@ static x86::reg32 grSstWinOpen(WinApplication* app, x86::CPU& cpu, HWND hWnd,
 
     VideoLayout layout;
     if (!resolveVideoMode(resolution,layout)) {
-        SDL_LogError(SDL_LOG_CATEGORY_RENDER,"[video] Glide rejected enum=%u; modes<=800x600 or 856x480",resolution);
+        SDL_LogError(SDL_LOG_CATEGORY_RENDER,"[video] Glide rejected enum=%u; supported legacy/856x480/1280x720",resolution);
         return false;
     }
     const auto width=layout.width,height=layout.height;

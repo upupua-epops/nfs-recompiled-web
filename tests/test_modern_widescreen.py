@@ -35,6 +35,22 @@ class WidescreenProjection(unittest.TestCase):
         self.assertLess(wide['visibleVerticalDegrees'],base['visibleVerticalDegrees'])
         self.assertEqual(wide['selectedHorizontalDegrees'],90)
 
+    def test_exact_16_9_720_preserves_geometry_and_vertical(self):
+        base=full_centered_projection(640,480)
+        near=full_centered_projection(856,480)
+        hd=full_centered_projection(1280,720)
+        self.assertAlmostEqual(hd['aspect'],16/9)
+        self.assertEqual(hd['virtual'],[0,-120,1280,960])
+        self.assertEqual(hd['clip'],[0,0,1280,720])
+        self.assertEqual(hd['uiRect'],[160,0,960,720])
+        self.assertAlmostEqual(hd['focal'][0],480)
+        self.assertAlmostEqual(hd['focal'][1],480)
+        self.assertAlmostEqual(hd['visibleVerticalDegrees'],base['visibleVerticalDegrees'])
+        self.assertGreater(hd['autoHorizontalDegrees'],base['autoHorizontalDegrees'])
+        self.assertLess(hd['autoHorizontalDegrees'],near['autoHorizontalDegrees'])
+        self.assertAlmostEqual(hd['autoHorizontalDegrees'],106.26020470831196)
+        self.assertAlmostEqual(hd['normalizedHudXScale'],.75)
+
     def test_invalid_parameters(self):
         for width,height in [(0,480),(856,0),(-1,480)]:
             with self.assertRaises(ValueError):full_centered_projection(width,height)

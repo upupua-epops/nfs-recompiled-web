@@ -1,5 +1,11 @@
 # Explicit video-mode selection after filtering
 
+**Historical milestone:** saved/pushed as
+`1b475e6719fd12b88f9da9a4bbb596c9bdbe0fc4`. The main URL now serves the separate
+[1280x720 build](internal-resolution-720.md), whose separate manual acceptance
+is recorded there. The evidence and manual steps below identify the preserved
+five-mode artifact.
+
 ## Failure, build and validation boundary
 
 **Subsequent manual result:** the user confirms this candidate works in Safari:

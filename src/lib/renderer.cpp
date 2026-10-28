@@ -1,6 +1,7 @@
 #include <lib/webperformance.h>
 #include <lib/webstacktrace.h>
 #include <lib/renderer.h>
+#include <lib/videomemory.h>
 #include <lib/window.h>
 #include <lib/gamepad.h>
 #include <SDL3/SDL.h>
@@ -89,7 +90,7 @@ Renderer::Renderer(WinApplication* application, Window *window)
     if (!m_renderer) SDL_LogError(SDL_LOG_CATEGORY_RENDER, "SDL_GL_CreateContext: %s", SDL_GetError());
 #endif
     NFS2_ASSERT(m_renderer);
-    m_videoMemory = new MemMap(VideoLayout::Capacity);
+    m_videoMemory = new MemMap(VideoLayout::LegacyCapacity);
     setCurrent();
 #ifndef __EMSCRIPTEN__
     SDL_GL_SetSwapInterval(1);
@@ -174,10 +175,26 @@ bool Renderer::setVideoMode(x86::reg32 w, x86::reg32 h, x86::reg32 bpp)
 {
     VideoLayout requested;
     if (!VideoLayout::checked(w,h,bpp,requested)) {
-        SDL_LogError(SDL_LOG_CATEGORY_RENDER, "[video] rejected mode=%ux%ux%u capacity=%u modes<=800x600 or 856x480 formats=8/16", w,h,bpp,VideoLayout::Capacity);
+        SDL_LogError(SDL_LOG_CATEGORY_RENDER, "[video] rejected mode=%ux%ux%u capacity=%u supported legacy/856x480/1280x720 formats=8/16", w,h,bpp,VideoLayout::Capacity);
+        return false;
+    }
+    VideoReservation reservation;
+    if (!reservation.prepare(requested,m_videoMemory->getBlockSize())) {
+        SDL_LogError(SDL_LOG_CATEGORY_RENDER,"[video] CPU allocation failed requested=%u bytes; previous mode retained",requested.bankBytes*2);
         return false;
     }
     setCurrent();
+#ifdef __EMSCRIPTEN__
+    GLint maxTexture=0,maxDepth=0,maxViewport[2]={};
+    glGetIntegerv(GL_MAX_TEXTURE_SIZE,&maxTexture);glGetIntegerv(GL_MAX_RENDERBUFFER_SIZE,&maxDepth);
+    glGetIntegerv(GL_MAX_VIEWPORT_DIMS,maxViewport);
+    if (maxTexture<=0 || maxDepth<=0 || maxViewport[0]<=0 || maxViewport[1]<=0 ||
+        w>unsigned(maxTexture) || h>unsigned(maxTexture) || w>unsigned(maxDepth) || h>unsigned(maxDepth) ||
+        w>unsigned(maxViewport[0]) || h>unsigned(maxViewport[1])) {
+        SDL_LogError(SDL_LOG_CATEGORY_RENDER,"[video] host limits reject %ux%u texture=%d depth=%d viewport=%dx%d",w,h,maxTexture,maxDepth,maxViewport[0],maxViewport[1]);
+        clearCurrent();return false;
+    }
+#endif
     GLuint candidate = 0;
     glGenTextures(1, &candidate);
     glBindTexture(GL_TEXTURE_2D, candidate);
@@ -201,6 +218,7 @@ bool Renderer::setVideoMode(x86::reg32 w, x86::reg32 h, x86::reg32 bpp)
     }
 #endif
     setCurrent(); glDeleteTextures(1,&m_texture); m_texture=candidate; clearCurrent();
+    reservation.commit(m_videoMemory);
     m_width=w; m_height=h; m_depth=bpp; m_currentBuffer=0; m_reportPresentation=true; m_reportProjection=true;
     SDL_Log("[video] applied renderer=%u mode=%ux%ux%u pitch=%u frameBytes=%u bankBytes=%u banks=2 capacity=%u",
             getResourceIndex(),w,h,bpp,requested.pitch,requested.frameBytes,requested.bankBytes,m_videoMemory->getBlockSize());

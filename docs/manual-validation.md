@@ -1,5 +1,20 @@
 # Manual browser race validation
 
+## Internal 1280x720 rendering and video-setting retention
+
+The user manually validated **nfs3-modern-720-20261028T011421Z** in Safari.
+Their log summary confirms real 1280x720 target, viewport, drawing buffer and
+backing, with no abort, assertion or fatal exception. Their capture assessment
+reports good-looking image, HUD and rear-view mirror. The user also confirms
+fullscreen, Graphics retaining 1280x720 after reopening and after a browser
+reload, and working controls and audio in the tested session.
+
+No separate raw log or image was attached to this request. This records the
+user's evidence and listening assessment, not a fresh agent file/image audit or
+an inference from audio metrics. The agent ran no game or browser. Technical
+probes are recorded separately in [the 720 implementation](internal-resolution-720.md).
+**No completed race, all-camera, all-track or all-mode validation is claimed.**
+
 ## Widescreen and explicit mode selection
 
 The user confirms **nfs3-modern-mode-selection-20261028T004747Z** works in

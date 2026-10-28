@@ -6,8 +6,15 @@ redirects old `/modern-preview/` bookmarks to the main paths. There is no second
 executable variant to maintain or serve. No original regression build is required.
 
 The [graphics audit](modern-graphics-audit.md) is retained as the baseline. The
-current user-tested milestone is [explicit mode-selection correction](video-mode-selection.md),
-**nfs3-modern-mode-selection-20261028T004747Z**, served from `build/web-modern-mode-selection`.
+current user-tested milestone is [explicit 1280x720 internal rendering](internal-resolution-720.md),
+**nfs3-modern-720-20261028T011421Z**, served from `build/web-modern-720`.
+The user confirms actual 1280x720 targets/backing/viewport, good image/HUD/mirror,
+fullscreen, Done/reopen and reload retention, and working controls/audio in Safari.
+No completed race or all-camera/all-track/all-mode result is claimed; see
+[manual scope](manual-validation.md). The agent ran only non-browser technical
+checks. The preceding user-tested milestone
+is [explicit mode-selection correction](video-mode-selection.md),
+**nfs3-modern-mode-selection-20261028T004747Z**, preserved in `build/web-modern-mode-selection`.
 The previous 856 candidate returned to 800x600 after Done/reopening Graphics.
 An isolated native-flow probe reproduces that maximum-preference defect and
 passes all five mode roundtrips with the correction. The user now confirms 856
@@ -31,7 +38,7 @@ cancellation behavior was established for this artifact.
 captures, visual inspection or automatic navigation.** Builds, technical tests
 outside a browser and HTTP artifact checks are allowed. Provide manual steps and
 wait for the user's result; earlier Safari automation permissions are superseded.
-Modes beyond this 856x480 candidate and the CRT investigation remain deferred; CRT reopens only for a
+Modes beyond the explicit 1280x720 candidate and the CRT investigation remain deferred; CRT reopens only for a
 reproducible failure requiring a specific path. Port 8001 remains fixed.
 
 ## Saved manual milestone
@@ -40,8 +47,11 @@ Fullscreen was saved/pushed before the 800x600 changes as
 **437b9106c56b5ba4a6ee732feff97d6b95e8398a**, **Add fullscreen support with
 preserved aspect ratio**. The subsequent 800x600 work was saved/pushed as
 **a4b98046ae0c468296eff383b4105c4df61f2307**, **Support validated 800x600 internal
-rendering**, before widescreen edits. The 856x480 changes remain uncommitted;
-no game/browser is run for their technical checks.
+rendering**, before widescreen edits. Widescreen and explicit mode selection were
+saved/pushed as **1b475e6719fd12b88f9da9a4bbb596c9bdbe0fc4**, **Add validated
+widescreen rendering and preserve explicit video modes**, before the 1280x720
+changes. The 720 checkpoint records the user's limited manual scope separately
+from technical probes; no game/browser is run by the agent for its checks.
 
 Checkpoint **dbee0b919f70cb439e0b2fd49696e84bb417ed33**, titled
 **Add Modern Patch web port validated with a complete race in Safari**, was

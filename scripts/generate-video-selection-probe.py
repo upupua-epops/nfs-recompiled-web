@@ -15,6 +15,7 @@ sys.path[:0]=[str(ROOT),str(ROOT/'disasm'),str(ROOT/'scripts')]
 from modern_inputs import require_ignored_destination,verify_inputs
 from disasm import pefile
 from disasm.module import Module
+from disasm.dll import web_video_read
 from capstone import Cs,CS_ARCH_X86,CS_MODE_32
 
 POINTS=(0x448342,0x4483ee,0x448508,0x448524,0x44854f)
@@ -64,7 +65,15 @@ def main():
                 lines.append(f'    // {instruction.address:x}: {instruction.mnemonic} {instruction.op_str}')
                 lines+=['    '+line for line in emitter.generate(instruction,(start,end),{})]
             lines+=['}']
-        lines+=['inline void Methods::sub_485680(WinApplication*,x86::CPU& cpu) {++hudRebuilds;cpu.esp+=4;}',
+        driver.relocate_image(0xaa3200)
+        reads={0xaa51c9:0xab3030,0xaa5200:0xab32e8,0xaa5239:0xab3018,0xaa5240:0xab301c,0xaa5338:0xab32e8}
+        lines+=['struct DriverReads {']
+        for pc,base in reads.items():
+            instruction=next(decoder.disasm(driver.get_data(pc-0xaa3200,16),pc))
+            instruction.precious_flags=True
+            code=web_video_read(instruction,emitter.generate(instruction,(pc,pc+instruction.size),{}),base)
+            lines += [f'static void read_{pc:x}(WinApplication* app,x86::CPU& cpu) {{']+code+['}']
+        lines+=['};','inline void Methods::sub_485680(WinApplication*,x86::CPU& cpu) {++hudRebuilds;cpu.esp+=4;}',
                 'inline void Methods::sub_43778c(WinApplication*,x86::CPU& cpu) {cpu.eax=cancel;cpu.esp+=4;}',
                 'inline void Methods::sub_4df690(WinApplication*,x86::CPU& cpu) {cpu.eax=0;cpu.esp+=4;}',
                 '}']

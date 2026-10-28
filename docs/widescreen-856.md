@@ -1,5 +1,10 @@
 # Native 856x480 widescreen candidate
 
+**Historical milestone:** saved/pushed as
+`1b475e6719fd12b88f9da9a4bbb596c9bdbe0fc4`. This document describes that bounded
+856 implementation. The main URL now serves the separately user-validated
+[1280x720 build](internal-resolution-720.md); historical artifacts stay intact.
+
 **User-confirmed sample:** the corrected
 `nfs3-modern-mode-selection-20261028T004747Z` retains 856x480 through Done/reopen
 and uses real 856x480 targets/viewport/drawing buffer/backing with Glide enum 10
@@ -14,7 +19,7 @@ claim is made. See [manual scope](manual-validation.md).
 Graphics without a reload. Earlier logs do not establish an effective 856 mode.
 The [mode-selection investigation](video-mode-selection.md) reproduces the native
 last-row/maximum-area inconsistency and prepares a separate corrected candidate:
-**nfs3-modern-mode-selection-20261028T004747Z** at the main URL. The analysis below
+**nfs3-modern-mode-selection-20261028T004747Z** at the then-current main URL. The analysis below
 remains static evidence; it does not establish widescreen acceptance.
 
 ## Status and evidence boundary
@@ -29,11 +34,13 @@ complete HUD and no fatal errors. No completed race, separate audible result or
 reload retention is attributed to it. See [manual validation](manual-validation.md).
 
 Previous candidate **nfs3-modern-856-20261028T001511Z** is preserved in `build/web-modern-856`;
-the main URL now serves the mode-selection correction. The 800x600 and fullscreen artifacts are
-preserved. All changes after the checkpoint remain **uncommitted**.
+the corrected milestone remains in `build/web-modern-mode-selection`.
+The 800x600 and fullscreen artifacts are preserved. The widescreen/mode-selection
+changes were subsequently committed in the checkpoint identified above.
 This implementation ran no game, browser, WebDriver, screenshots or automatic
 visual inspection. Only non-browser technical checks and HTTP are permitted.
-**Widescreen appearance, scene culling, cameras, HUD and input await the user.**
+The user-confirmed sample above supersedes the initial pending-acceptance status;
+all-camera/all-track culling and unreported input paths remain unvalidated.
 
 856/480 = 107/60 = **1.783333333...**: approximately 16:9, not exactly 16:9.
 No other HD/wide mode is enabled. CRT's 60 unsupported sites and Credits → More

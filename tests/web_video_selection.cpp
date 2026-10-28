@@ -10,14 +10,14 @@ public: SelectionApp():WinApplication("selection-fixture",0x400000,{{nullptr,0x4
 };
 namespace voodoo2a {void sub_aa4c60(win32::WinApplication*,x86::CPU&) {NFS2_ASSERT(false);}}
 
-int main()
+int main(int argc,char** argv)
 {
     using namespace video_fixture;
     NFS2_ASSERT(SDL_Init(SDL_INIT_EVENTS));
     {
         SelectionApp app;win32::MemMap stack(16384);x86::CPU cpu{};
         cpu.init(0,0);cpu.esp=stack.getBlockStart()+12000;
-        const unsigned info=0x440000,table=0x441000,menu=0x442000;
+        const unsigned info=0x440000,table=0xab3018,menu=0x442000;
         auto set=[&](unsigned a,unsigned n){app.getMemory<x86::reg32>(a)=n;};
         auto get=[&](unsigned a)->unsigned{return app.getMemory<x86::reg32>(a);};
         set(0x7a3a5c,info);set(info+0x3c,16);set(info+0x40,table);
@@ -25,12 +25,13 @@ int main()
             unsigned row=table+(i+1)*40;const auto& r=rows[i];
             set(row,r.width);set(row+4,r.height);set(row+8,r.bits);set(row+16,r.flags);
             set(row+20,r.color);set(row+24,r.aux);
+            set(0xab32e8+(i+1)*4,r.glide);
         }
         NFS2_ASSERT(nfs3hp::constrainWebVideoModes(app,info));
         app.registerMethod(0x448210,{"isolated mode insertion",&Methods::sub_448210});
         auto call=[&](win32::MethodPtr fn){auto before=cpu.esp;cpu.esp-=4;fn(&app,cpu);NFS2_ASSERT(!cpu.terminate && cpu.esp==before);};
         call(&Methods::sub_448320); // Actual enumeration/predicate/insertion fragments.
-        const unsigned count=get(0xa18260);NFS2_ASSERT(count==5);
+        unsigned count=get(0xa18260);NFS2_ASSERT(count==5);
         unsigned wide=~0u;
         for (unsigned i=0;i<count;++i) {
             unsigned entry=0xa18330+i*0x114,id=get(entry);
@@ -48,6 +49,28 @@ int main()
         NFS2_ASSERT(get(0x6fd1e4)==800 && get(0x6fd1e8)==600);
         std::puts("BASELINE-REPRODUCED: native Done on last 856 row writes maximum sentinel; reopening selects 800x600");
         adapted=true;
+        // Extend into owned memory, leaving original DLL-adjacent bytes untouched.
+        std::memset(&app.getMemory<void>(table+17*40),0xcd,40);
+        NFS2_ASSERT(nfs3hp::extendWebVideoModes(app,info));
+        NFS2_ASSERT(nfs3hp::constrainWebVideoModes(app,info));
+        const auto extended=get(info+0x40);
+        if (argc>1 && !std::strcmp(argv[1],"invalid-driver-id")) {
+            cpu.eax=18;DriverReads::read_aa5200(&app,cpu);return 99;
+        }
+        set(0xa18260,0);call(&Methods::sub_448320);count=get(0xa18260);NFS2_ASSERT(count==6);
+        const auto handle=app.videoModesHandle;
+        NFS2_ASSERT(nfs3hp::extendWebVideoModes(app,info) && app.videoModesHandle==handle);
+        NFS2_ASSERT(get(table+17*40)==0xcdcdcdcd);
+        // Native availability can change; refresh the owned copy without
+        // reallocating it or re-enabling an unavailable original mode.
+        set(table+40+16,3);NFS2_ASSERT(nfs3hp::extendWebVideoModes(app,info));
+        NFS2_ASSERT(get(extended+40+16)==3 && app.videoModesHandle==handle);
+        set(table+40+16,1);NFS2_ASSERT(nfs3hp::extendWebVideoModes(app,info));
+        NFS2_ASSERT(get(extended+40+16)==1 && get(extended+17*40)==1280);
+        auto expectedMode=[](unsigned id) {
+            NFS2_ASSERT(id>=1 && id<=17);
+            return id==17 ? Row{1280,720,16,1,2,1,win32::glide2x::WebResolution1280x720} : rows[id-1];
+        };
         for (unsigned repeat=0;repeat<2;++repeat) for (unsigned i=0;i<count;++i) {
             unsigned row=0xa18330+i*0x114,id=get(row),width=get(row+4),height=get(row+8);
             set(0xa1825c,i);cpu.eax=menu;call(&Methods::sub_4484bc);
@@ -55,8 +78,16 @@ int main()
             call(&Methods::sub_448394);
             NFS2_ASSERT(get(0xa1825c)==i && get(0x6fd1e4)==width && get(0x6fd1e8)==height);
             call(&Methods::sub_448374);NFS2_ASSERT(cpu.eax==id); // Actual race-entry ID getter.
+            const auto mode=expectedMode(id);
+            // Actual five driver instructions, with generated base adaptation.
+            cpu.eax=id;DriverReads::read_aa5200(&app,cpu);NFS2_ASSERT(cpu.eax==mode.glide);
+            cpu.edi=id;DriverReads::read_aa5338(&app,cpu);NFS2_ASSERT(cpu.edi==mode.glide);
+            cpu.eax=id*5;DriverReads::read_aa5239(&app,cpu);NFS2_ASSERT(cpu.edx==width);
+            DriverReads::read_aa5240(&app,cpu);NFS2_ASSERT(cpu.eax==height);
+            cpu.eax=id*5;cpu.ebp=2;DriverReads::read_aa51c9(&app,cpu);
+            NFS2_ASSERT(cpu.flags.cf==(2<mode.aux) && cpu.flags.zf==(2==mode.aux));
             win32::VideoLayout applied;
-            NFS2_ASSERT(win32::glide2x::resolveVideoMode(rows[id-1].glide,applied));
+            NFS2_ASSERT(win32::glide2x::resolveVideoMode(mode.glide,applied));
             NFS2_ASSERT(applied.width==width && applied.height==height);
             // Native configuration byte snapshot/restore only, not IndexedDB.
             std::vector<unsigned char> saved(0x20f0);
@@ -66,7 +97,7 @@ int main()
             set(0x6fbc18,0);std::memcpy(&app.getMemory<void>(0x6fbb40),saved.data(),saved.size());
             call(&Methods::sub_448394);
             NFS2_ASSERT(get(0xa1825c)==i && get(0x6fd1e4)==width && get(0x6fd1e8)==height);
-            std::printf("ROUNDTRIP-PASS menu=%u native=%u %ux%u enum=0x%x applied=%ux%u\n",i,id,width,height,rows[id-1].glide,applied.width,applied.height);
+            std::printf("ROUNDTRIP-PASS menu=%u native=%u %ux%u enum=0x%x applied=%ux%u\n",i,id,width,height,mode.glide,applied.width,applied.height);
         }
         // Cancellation keeps the earlier confirmed preferences/config.
         const auto pref=get(0x6fbc18),w=get(0x6fd1e4),h=get(0x6fd1e8);
@@ -74,12 +105,16 @@ int main()
         set(0xa1825c,0);cancel=true;cpu.eax=menu;call(&Methods::sub_4484bc);
         NFS2_ASSERT(get(0x6fbc18)==pref && get(0x6fd1e4)==w && get(0x6fd1e8)==h);
         // With 856 unavailable, preserve the earlier four-mode selection flow.
-        cancel=false;set(table+11*40+16,3);set(0xa18260,0);call(&Methods::sub_448320);
+        cancel=false;set(extended+11*40+16,3);set(extended+17*40+16,3);set(0xa18260,0);call(&Methods::sub_448320);
         NFS2_ASSERT(get(0xa18260)==4);set(0xa1825c,3);cpu.eax=menu;
         call(&Methods::sub_4484bc);call(&Methods::sub_448394);
         NFS2_ASSERT(get(0x6fd1e4)==800 && get(0x6fd1e8)==600);
-        for (unsigned code : {9u,12u,255u}) {win32::VideoLayout l;NFS2_ASSERT(!win32::glide2x::resolveVideoMode(code,l));}
-        std::puts("SELECTION-CONTRACT-PASS: baseline reproduction, five modes twice, actual native indices, exact Glide mapping, cancel and unsupported rejection; no game execution");
+        NFS2_ASSERT(get(extended+14*40)==1280 && get(extended+14*40+4)==1200);
+        for (unsigned code : {9u,12u,13u,14u,15u,255u,0x10001u}) {win32::VideoLayout l;NFS2_ASSERT(!win32::glide2x::resolveVideoMode(code,l));}
+        app.freeResource(app.videoModesHandle);
+        NFS2_ASSERT(!app.videoModesHandle && !win32::MemMap::containsRange(extended,1));
+        NFS2_ASSERT(get(info+0x3c)==16 && get(info+0x40)==table);
+        std::puts("SELECTION-CONTRACT-PASS: baseline, six modes twice, saved config bytes, five driver instructions, private enum, cancel, legacy regressions and owned table release; no game startup");
     }
     SDL_Quit();return 0;
 }

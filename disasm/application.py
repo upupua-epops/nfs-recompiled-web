@@ -5,7 +5,7 @@ class Application(Module):
     def __init__(self, application_name, exe_path, rebase_after):
         Module.__init__(self, application_name, exe_path, rebase_after)
 
-    def write(self, thread_segments=[], skip_instructions=[], dlls=[], function_names={}, web_savepoints=None, web_modepoints=()):
+    def write(self, thread_segments=[], skip_instructions=[], dlls=[], function_names={}, web_savepoints=None, web_modepoints=(), dll_web_mode_reads=None):
         web_savepoints = web_savepoints or {}
         try:
             os.makedirs('src/%s/disassembly' % (self.application_name))
@@ -169,4 +169,4 @@ class Application(Module):
                         '}\n\n'
                         '#endif /* !%s_H_ */\n' % (APP_NAME))
         for dll in dlls:
-            dll.write(self.application_name, thread_segments, function_names)
+            dll.write(self.application_name, thread_segments, function_names, (dll_web_mode_reads or {}).get(dll.application_name))

@@ -1,12 +1,23 @@
 import os
 from .module import Module
 
+def web_video_read(instruction, code, legacy):
+    # Only the pinned Modern driver's indexed reads are adapted. Preserve the
+    # generated operation/flags; redirect its base for the new mode only.
+    assert any(op.type == 3 and op.mem.disp == legacy and op.size == 4 for op in instruction.operands)
+    token = 'x86::reg32(%d) /* %#x */' % (legacy, legacy)
+    assert sum(line.count(token) for line in code) == 1
+    return ['{', '#if defined(__EMSCRIPTEN__) && defined(NFS3_MODERN_PATCH)',
+            'const x86::reg32 webReadBase = nfs3hp::webDriverReadBase(*app, cpu, 0x%x, 0x%x);' % (instruction.address,legacy),
+            '#else', 'const x86::reg32 webReadBase = 0x%x;' % legacy, '#endif'] + [line.replace(token,'webReadBase') for line in code] + ['}']
+
 
 class DLL(Module):
     def __init__(self, application_name, exe_path, rebase_after):
         Module.__init__(self, application_name, exe_path, rebase_after)
 
-    def write(self, owner_name, thread_segments = [], function_names={}):
+    def write(self, owner_name, thread_segments = [], function_names={}, web_mode_reads=None):
+        web_mode_reads = web_mode_reads or {}
         try:
             os.makedirs('src/%s/disassembly/' % (owner_name))
         except OSError:
@@ -34,10 +45,10 @@ class DLL(Module):
                         h.write('extern const x86::reg8 s_%sSegment[];\n' % name.decode())
                 for index in range(0, 1+int(len(self.subroutines)/100)):
                     methods = open('src/%s/disassembly/%s.%d.cpp' % (owner_name, app_name, index), 'w')
-                    methods.write('#include "%s.h"\n'
-                                  '#include <lib/thread.h>\n\n'
-                                  'namespace %s\n'
-                                  '{\n\n' % (app_name, app_name))
+                    extra = ('#if defined(__EMSCRIPTEN__) && defined(NFS3_MODERN_PATCH)\n'
+                             '#include <web_video_modes.h>\n#endif\n') if web_mode_reads else ''
+                    methods.write('#include "%s.h"\n#include <lib/thread.h>\n%s'
+                                  'namespace %s\n{\n\n' % (app_name, extra, app_name))
 
                     for subroutine in self.subroutines[100*index:100*(index+1)]:
                         function_start = subroutine.get_start_address()
@@ -77,9 +88,12 @@ class DLL(Module):
                                 methods.write('    app->unlockContext(cpu);\n'
                                               '    win32::Thread::sleep(0);\n'
                                               '    app->lockContext(cpu);\n')
+                            code = self.generate(instruction, (function_start, function_end), function_names)
+                            if instruction.address in web_mode_reads:
+                                code = web_video_read(instruction, code, web_mode_reads[instruction.address])
                             methods.write('    // %s\n'
                                             '    %s\n'  % (self._raw(subroutine.section, instruction),
-                                                            '\n    '.join(self.generate(instruction, (function_start, function_end), function_names))))
+                                                            '\n    '.join(code)))
                             fallthrough = instruction.mnemonic not in ['jmp', 'ret']
                         if subroutine.dynamic_labels:
                             methods.write('\n'.join(self.dynamic_jump_cases(subroutine)) + '\n')

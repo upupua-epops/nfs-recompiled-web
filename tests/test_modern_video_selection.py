@@ -14,6 +14,29 @@ from disasm.subroutine import Subroutine
 
 
 class VideoSelectionGeneration(unittest.TestCase):
+    @unittest.skipUnless((ROOT/'nfs3hp/voodoo2a.dll').exists(),'Pinned original driver unavailable')
+    def test_pinned_driver_reads_keep_operation_and_indices(self):
+        from disasm import pefile
+        from disasm.dll import web_video_read
+        from disasm.module import Module
+        from modern_inputs import LAYOUT,fingerprint
+        path=ROOT/'nfs3hp/voodoo2a.dll'
+        self.assertEqual(fingerprint(path),LAYOUT['binaries']['voodoo2a.dll'])
+        image=pefile.PE(str(path));image.relocate_image(0xaa3200)
+        decoder=Cs(CS_ARCH_X86,CS_MODE_32);decoder.detail=True
+        emitter=Module.__new__(Module)
+        try:
+            for pc,base in {0xaa51c9:0xab3030,0xaa5200:0xab32e8,0xaa5239:0xab3018,0xaa5240:0xab301c,0xaa5338:0xab32e8}.items():
+                i=next(decoder.disasm(image.get_data(pc-0xaa3200,16),pc));i.precious_flags=True
+                self.assertEqual(i.mnemonic,'cmp' if pc==0xaa51c9 else 'mov')
+                code=emitter.generate(i,(pc,pc+i.size),{})
+                wrapped=web_video_read(i,code,base)
+                original='\n'.join(code).replace('x86::reg32(%d) /* %#x */'%(base,base),'webReadBase')
+                self.assertIn(original,'\n'.join(wrapped))
+                self.assertIn('nfs3hp::webDriverReadBase','\n'.join(wrapped))
+                with self.assertRaises(AssertionError):web_video_read(i,code,base+4)
+        finally:image.close()
+
     def test_mode_hook_follows_native_store(self):
         decoder=Cs(CS_ARCH_X86,CS_MODE_32);decoder.detail=True
         blob=bytes.fromhex('c70518bc6f00ff7fff7fc3') # MOV sentinel, RET.

@@ -155,6 +155,7 @@ public:
     x86::reg32 desktopWindowHandle = 0;
     x86::reg32 primarySoundBuffer = 0; // Non-owning COM index; cleared on final buffer Release.
     x86::reg32 playSoundHandle = 0; // Owns only PlaySound audio, separate from DirectSound.
+    x86::reg32 videoModesHandle = 0; // Owned extended THRASH table; cleared on release.
     void configureResources(x86::reg32 base, x86::reg32 size, x86::reg32 imageBase)
     { m_resourceSection = {nullptr, base, size}; m_resourceImageBase = imageBase; }
     Section resourceSection() const { return m_resourceSection; }

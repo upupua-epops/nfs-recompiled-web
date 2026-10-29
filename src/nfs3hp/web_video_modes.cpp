@@ -3,6 +3,9 @@
 #include <lib/library.h>
 #include <winapi/glide2x.h>
 #include <voodoo2a.h>
+#ifdef __EMSCRIPTEN__
+#include <emscripten/threading.h>
+#endif
 
 namespace nfs3hp {
 namespace {
@@ -113,6 +116,10 @@ void videoMenuEvent(win32::WinApplication& app,const x86::CPU& cpu,unsigned pc)
         SDL_Log("[video selection] Done last row: native maximum-area sentinel replaced by explicit %ux%ux%u; menuIndex=%u nativeId=%u",width,height,bits,index,id);
     }
     const char* event=pc==0x448342 ? "enumeration" : pc==0x4483ee ? "reopen-resolved" : pc==0x448508 ? "Done-selected" : pc==0x448524 ? "Done-explicit-last" : "Graphics-return";
+#ifdef NFS_WEB_VISIBILITY_TRACE
+    SDL_Log("[visibility menu] event=%s pc=0x%x ViewDistanceIndex=%u backupIndex=%u (menu field only; effective ranges logged separately)",
+        event,pc,unsigned(app.getMemory<x86::reg32>(0x6fbc28)),unsigned(app.getMemory<x86::reg32>(0x6627c8)));
+#endif
     SDL_Log("[video selection] event=%s pc=0x%x menuIndex=%u count=%u nativeId=%u selected=%ux%ux%u preference=%ux%u preferenceFlags=0x%x config=%ux%ux%u",
         event,pc,index,count,id,width,height,bits,unsigned(app.getMemory<x86::reg16>(0x6fbc18)),unsigned(app.getMemory<x86::reg16>(0x6fbc1a)),
         unsigned(app.getMemory<x86::reg32>(0x6fbc14)),unsigned(app.getMemory<x86::reg32>(0x6fd1e4)),unsigned(app.getMemory<x86::reg32>(0x6fd1e8)),unsigned(app.getMemory<x86::reg32>(0x6fd1ec)));
@@ -170,6 +177,13 @@ void reportModernVideoMode(win32::WinApplication& app,x86::reg32 width,x86::reg3
         i(0x7a2740),i(0x7a2744),i(0x7a2748),i(0x7a274c));
     SDL_Log("[video projection] lastGlobal focalX/Y=%.6f,%.6f centerX/Y=%.6f,%.6f lastClip x/y/w/h=%d,%d,%d,%d (may be mirror/menu; not camera identity)",
         f(0x56009c),f(0x5600a0),f(0x5600a4),f(0x5600a8),i(0x7cda70),i(0x7cda74),i(0x7cda78),i(0x7cda7c));
+    if (win32::MemMap::containsRange(0x6fd4ac,0x24) && win32::MemMap::containsRange(0x6fd1d4,8) &&
+        win32::MemMap::containsRange(0x6fbc1c,0x14) && win32::MemMap::containsRange(0x55d26c,12) &&
+        win32::MemMap::containsRange(0x678b40,8) && win32::MemMap::containsRange(0x554e68,8)) {
+        SDL_Log("[fog context] snapshot trackIndex=%u night=%u weather=%u fogOption=%u carDetail=%u mirrorDetail=%u viewLevel=%u horizonLevel=%u baseDensityPercent=%u regions=%u cachedPercent=%d cachedColor=0x%08x thrashDensityArgument=%d (may be horizon/mirror/menu state)",
+            u(0x6fd4ac),u(0x6fd4c8),u(0x6fd4cc),u(0x6fd1d4),u(0x6fbc1c),u(0x6fd1d8),u(0x6fbc28),u(0x6fbc2c),
+            u(0x55d270),u(0x55d274),i(0x678b40),u(0x678b44),i(0x554e68));
+    }
 }
 
 static void boundedAbout(win32::WinApplication* app,x86::CPU& cpu)

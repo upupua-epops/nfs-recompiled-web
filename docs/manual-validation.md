@@ -1,5 +1,111 @@
 # Manual browser race validation
 
+## User validation of the Advanced-only Fog menu
+
+The user manually tested **nfs3-modern-fog-advanced-20261029T015505Z** in Safari
+and confirms Fog appears only in Advanced Graphics, with Off, Original, Medium,
+High and Extreme. Selection, confirmation, cancellation and persistence passed
+the requested manual test. This does not establish original-renderer visual
+fidelity or a completed race in that build.
+
+With the current graphics settings the user no longer reproduces the brown
+patch or the reported geometry problems. Their cause is not demonstrated;
+neither the bilinear correction nor View Distance Full is claimed to fix all
+symptoms or all culling/tracks. Those investigations are stopped unless a new
+reproduction justifies reopening them. One sign's residual onset remains deferred.
+CRT60 and Options → Credits → More also remain deferred.
+
+Before the graphics checkpoint, temporary queued-atlas scans and armed material
+captures are compiled out by default with `NFS_WEB_TEXTURE_TRACE=OFF`. Optional
+visibility hooks remain off; complete table/sample fog traces remain opt-in.
+Bounded state/upload summaries, fatal errors and isolated diagnostic tests remain.
+This changes diagnostic execution only, not rendering/sampling/fog, but a rebuilt
+artifact is distinct from the manually tested build above. It has technical
+checks only until the user tests it; no automatic Safari validation is inferred.
+
+## Full visibility observation and five-level Fog candidate
+
+The user confirms that **View Distance = Full** resolves the reported bridge/
+hillside geometry problems in their tested Safari configuration, with residual
+onset seen only on one sign. This does not validate every track, camera, culling
+path or mode. Visibility and the sign are explicitly deferred; no further bridge
+reproduction, marker or aspect comparison is requested.
+
+The active task is [five-level Fog in Advanced Graphics](in-game-fog-menu.md), candidate
+**nfs3-modern-fog-advanced-20261029T015505Z**. The external selector is removed and
+technical menu/math/storage tests pass. The later user confirmation above
+validates menu selection/confirmation/cancellation/persistence for this build;
+original-renderer visual fidelity remains unproven.
+The user reported duplicate Fog controls in the preceding menu candidate.
+The new staging has none in main/pause Graphics and exactly one five-level
+selector in Advanced; original main row/link order is restored. Nested Done
+remains provisional until parent Done; cancellation discards the appropriate
+scope. The user confirms the requested layout/workflow check passed.
+No game/browser was run by the agent and no completed race is attributed to it.
+
+## Bridge images and 4:3 reproduction
+
+The two images subsequently supplied by the user were opened as local files.
+The second shows the left hillside/bridge sky wedge clearly. They are different
+positions and are not used as a same-position A/B. The user separately confirms
+the side-geometry problem in 4:3, so widescreen is not required to reproduce it.
+The previous aspect comparison is withdrawn as a requirement. No cause or fix
+is established, and no new game/browser session was run by the agent.
+The [resource follow-up](bridge-resource-followup.md) identifies candidate FRD
+joins, verifies original/staged identity and awaits only the recent native log
+at the gap from the current continuing-diagnostics build. Existing images suffice.
+
+## Native visibility diagnosis pending
+
+The user reports improved perceived visibility, remaining bridge onset, a blue
+gap between the left hillside and double bridge, and side geometry changing
+shape. These are manual observations, not an identified port correction.
+The supplied log from **nfs3-modern-visibility-diagnostics-20261028T233500Z**
+ends native reports at 23:48:43.012Z, while the session continues to 23:51:05.356Z.
+Earlier reports show Medium (2), Horizon/Car Detail High (0); the late setting
+and Full confirmation are not established. No screenshots were available at
+accessible paths with this log. No specific tree/triangle is tied to a rejection.
+
+The [bridge follow-up](bridge-geometry-diagnostics.md), candidate
+**nfs3-modern-bridge-diagnostics-20261029T001227Z**, retains native behavior and
+awaits one same-position 640x480/1280x720 comparison. Its diagnostics continue
+for long sessions and include the recent native window on ordinary Download log.
+That aspect comparison was superseded by the later 4:3 reproduction above.
+No game/browser was run by the agent. The rock investigation remains deferred;
+manual diagnostic markers and a complete race are not requested.
+
+## Rock transition and distant objects remain unresolved
+
+The user reports persistent brown-patch onset on the right rock wall and distant
+object appearance with **nfs3-modern-texture-diagnostics-20261028T223703Z**.
+The bilinear correction did not establish resolution of either symptom. Their
+new log has disjoint fresh loading tiles and 73.252 seconds with zero measured
+texture uploads; pending vertex counts alone are not atlas-overwrite evidence.
+See [focused follow-up](rock-transition-diagnostics.md). That rock test is now
+deferred; the active visibility task does not request diagnostic markers.
+
+## Table-fog appearance sample
+
+For **nfs3-modern-fog-20261028T014837Z**, the user reports a subtle fog effect in
+Safari, more visible in fullscreen, with graphics settings High. Their excerpts
+show table mode 2 / color 0xff86868c and reciprocal-W samples, alongside other
+Off/no-table intervals. No complete table was provided in this request.
+This is a limited appearance observation, not proof of original-renderer intensity
+fidelity, every pass/camera or a complete race.
+
+The user subsequently supplied the full log from
+**nfs3-modern-fog-verification-20261028T022245Z**. Independent numerical analysis
+verifies two complete tables and 18 samples (six active, twelve disabled), with
+maximum absolute error below 1e-7 against both logged CPU predictions. These
+are not GPU readbacks. No original-fog numerical defect is demonstrated.
+[Four web fog levels](fog-levels.md), candidate
+**nfs3-modern-fog-levels-20261028T113513Z**: the user now confirms a visible
+Original → Medium → High increase. Their full log records application and
+completed IndexedDB writes for Medium and High. Restoration after reload remains
+unconfirmed. No completed race or new audible assessment is claimed. Their
+object-pop/texture-motion report also covers earlier builds; the separate
+[object/texture diagnosis](object-texture-diagnostics.md) does not assume one cause.
+
 ## Internal 1280x720 rendering and video-setting retention
 
 The user manually validated **nfs3-modern-720-20261028T011421Z** in Safari.

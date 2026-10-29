@@ -5,7 +5,7 @@ class Application(Module):
     def __init__(self, application_name, exe_path, rebase_after):
         Module.__init__(self, application_name, exe_path, rebase_after)
 
-    def write(self, thread_segments=[], skip_instructions=[], dlls=[], function_names={}, web_savepoints=None, web_modepoints=(), dll_web_mode_reads=None):
+    def write(self, thread_segments=[], skip_instructions=[], dlls=[], function_names={}, web_savepoints=None, web_modepoints=(), dll_web_mode_reads=None, web_visibilitypoints=(), web_fogpoints=()):
         web_savepoints = web_savepoints or {}
         try:
             os.makedirs('src/%s/disassembly' % (self.application_name))
@@ -91,7 +91,7 @@ class Application(Module):
                     methods.write('#include "%s.h"\n'
                                   '#include <lib/webstacktrace.h>\n'
                                   '#include <lib/thread.h>\n'
-                                  '#ifdef NFS3_MODERN_PATCH\n#include <web_config.h>\n#include <web_video_modes.h>\n#endif\n\n'
+                                  '#ifdef NFS3_MODERN_PATCH\n#include <web_config.h>\n#include <web_video_modes.h>\n#include <web_visibility.h>\n#include <web_fog_menu.h>\n#endif\n\n'
                                   'namespace %s\n'
                                   '{\n\n' % (app_name, app_name))
                     for subroutine in self.subroutines[100*index:100*(index+1)]:
@@ -153,6 +153,12 @@ class Application(Module):
                                 methods.write('#if defined(__EMSCRIPTEN__) && defined(NFS3_MODERN_PATCH)\n'
                                               '    nfs3hp::videoMenuEvent(*app, cpu, 0x%x);\n'
                                               '#endif\n' % instruction.address)
+                            if instruction.address in web_visibilitypoints:
+                                from .visibility import emit_checkpoint
+                                methods.write(emit_checkpoint(instruction.address))
+                            if instruction.address in web_fogpoints:
+                                from .fogmenu import emit_checkpoint
+                                methods.write(emit_checkpoint(instruction.address))
                             methods.write('    // %s\n'
                                           '    %s%s\n'  % (self._raw(subroutine.section, instruction),
                                                            (instruction.address in skip_instructions) and '//' or '',

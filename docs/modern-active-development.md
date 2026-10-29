@@ -1,13 +1,91 @@
 # Active Modern Patch web development
 
+## User validation of the Advanced-only Fog menu
+
+The user manually tested **nfs3-modern-fog-advanced-20261029T015505Z** in Safari
+and confirms Fog appears only in Advanced Graphics, with Off, Original, Medium,
+High and Extreme. Selection, confirmation, cancellation and persistence passed
+the requested manual test. This does not establish original-renderer visual
+fidelity or a completed race in that build.
+
+With the current graphics settings the user no longer reproduces the brown
+patch or the reported geometry problems. Their cause is not demonstrated;
+neither the bilinear correction nor View Distance Full is claimed to fix all
+symptoms or all culling/tracks. Those investigations are stopped unless a new
+reproduction justifies reopening them. One sign's residual onset remains deferred.
+CRT60 and Options → Credits → More also remain deferred.
+
+The diagnostic-only checkpoint rebuild is
+**nfs3-modern-graphics-checkpoint-20261029T020829Z**, in
+`build/web-modern-graphics-checkpoint`, using the same derived resource layer.
+Release compile/link, 40 Python tests, isolated WASM fog/menu/video/config/sampler
+probes, controlled storage/state, launcher/resource checks and both tracing
+compile configurations passed. No game/browser was run. The user validation above
+belongs to the earlier Advanced-only artifact, not this rebuild.
+
+Before the graphics checkpoint, temporary queued-atlas scans and armed material
+captures are compiled out by default with `NFS_WEB_TEXTURE_TRACE=OFF`. Optional
+visibility hooks remain off; complete table/sample fog traces remain opt-in.
+Bounded state/upload summaries, fatal errors and isolated diagnostic tests remain.
+This changes diagnostic execution only, not rendering/sampling/fog, but a rebuilt
+artifact is distinct from the manually tested build above. It has technical
+checks only until the user tests it; no automatic Safari validation is inferred.
+
 Modern Patch 1.6.1 is the **only active NFS III target**. The main URL is
 **http://127.0.0.1:8001/nfs3hp.html**. The server rejects original builds and
 redirects old `/modern-preview/` bookmarks to the main paths. There is no second
 executable variant to maintain or serve. No original regression build is required.
 
+The active candidate is [five-level Fog in Advanced Graphics](in-game-fog-menu.md),
+**nfs3-modern-fog-advanced-20261029T015505Z**, in `build/web-modern-fog-advanced`, with
+derived staging `local/web-data-fog-advanced`. The launcher density selector is
+removed. Native menu drafts, Done/Cancel, original boolean eligibility and the
+same stored preference are connected. Fog appears only in Advanced Graphics;
+main Graphics returns to its original nine rows, and pause Graphics has no Fog
+selector. The preceding duplicate-main-row candidate is preserved. No renderer,
+density or storage semantics change in this correction. Safari layout/navigation
+checks were subsequently confirmed by the user for the identified build only.
+The user reports View Distance Full resolves the tested geometry symptoms,
+except one sign's residual onset. Do not generalize this to all tracks/culling.
+Visibility, the sign, rock patch, CRT60 and Credits → More are deferred.
+
 The [graphics audit](modern-graphics-audit.md) is retained as the baseline. The
-current user-tested milestone is [explicit 1280x720 internal rendering](internal-resolution-720.md),
-**nfs3-modern-720-20261028T011421Z**, served from `build/web-modern-720`.
+previous candidate was [bridge geometry diagnosis](bridge-geometry-diagnostics.md),
+**nfs3-modern-bridge-diagnostics-20261029T001227Z**, served from
+`build/web-modern-bridge-diagnostics`. The previous visibility log's early View
+Distance index 2 means Medium; its reports stop before the reported gap and do
+not establish the late setting. Full survives isolated native Done/reopen tests;
+no real selection defect is proven. Continuing aggregates, fixed recent history
+and download snapshots replace the twelve-report cutoff. No custom distance
+extension, saved-setting change or geometry correction is applied. The previous
+candidate remains in `build/web-modern-visibility-diagnostics`. The rock
+investigation is deferred and its Mark phase arming is removed; this candidate
+needs no manual diagnostic markers.
+The [new resource follow-up](bridge-resource-followup.md) reviews both supplied
+bridge images and the user's independent 4:3 reproduction. Do not repeat the
+aspect-ratio comparison. Offline FRD checks find intact original resources,
+valid indices and specific LOD-dependent candidate contacts; exact scene identity
+and loss stage remain unconfirmed. Engine/artifacts are unchanged. One bridge
+pass was the proposed evidence then; that investigation is now deferred.
+The preceding artifact remains in `build/web-modern-rock-diagnostics`. The user's prior texture-diagnostic test
+still shows both symptoms; bilinear is not a demonstrated fix for them. The
+rock candidate changed diagnostic capture only; its proposed test is now deferred.
+The previous [object and texture diagnosis](object-texture-diagnostics.md)
+artifact remains in `build/web-modern-texture-diagnostics`. The preceding
+[four web fog levels](fog-levels.md) artifact remains in `build/web-modern-fog-levels`.
+The user's full reference log closes the original sample's numerical verification:
+two tables and 18 samples agree with independent calculations within 1e-7.
+These are CPU predictions, not GPU readback or complete visual-fidelity proof.
+The user confirms Original → Medium → High visibly increases fog, and their log
+confirms IndexedDB completion for Medium/High. Reload restoration is unconfirmed;
+no game or browser is run by the agent. The reference artifact remains in
+`build/web-modern-fog-verification`.
+The user reports subtle fog in the preceding **nfs3-modern-fog-20261028T014837Z**
+with graphics High, more visible in fullscreen. Original-renderer intensity
+fidelity is not established; its artifact remains in `build/web-modern-fog`.
+The preceding user-tested resolution milestone is
+[explicit 1280x720 internal rendering](internal-resolution-720.md),
+**nfs3-modern-720-20261028T011421Z**, preserved in `build/web-modern-720`.
 The user confirms actual 1280x720 targets/backing/viewport, good image/HUD/mirror,
 fullscreen, Done/reopen and reload retention, and working controls/audio in Safari.
 No completed race or all-camera/all-track/all-mode result is claimed; see
@@ -50,8 +128,10 @@ preserved aspect ratio**. The subsequent 800x600 work was saved/pushed as
 rendering**, before widescreen edits. Widescreen and explicit mode selection were
 saved/pushed as **1b475e6719fd12b88f9da9a4bbb596c9bdbe0fc4**, **Add validated
 widescreen rendering and preserve explicit video modes**, before the 1280x720
-changes. The 720 checkpoint records the user's limited manual scope separately
-from technical probes; no game/browser is run by the agent for its checks.
+changes. 720p was saved/pushed as
+**e346c6a7418b68a2efa3b971d83487f0a61ce6a5**, **Add validated 1280x720 rendering
+with persistent video settings**. It records the user's limited manual scope
+separately from technical probes. The subsequent fog changes remain uncommitted.
 
 Checkpoint **dbee0b919f70cb439e0b2fd49696e84bb417ed33**, titled
 **Add Modern Patch web port validated with a complete race in Safari**, was

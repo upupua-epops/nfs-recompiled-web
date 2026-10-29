@@ -99,11 +99,24 @@ int main(int argc,char** argv)
             NFS2_ASSERT(get(0xa1825c)==i && get(0x6fd1e4)==width && get(0x6fd1e8)==height);
             std::printf("ROUNDTRIP-PASS menu=%u native=%u %ux%u enum=0x%x applied=%ux%u\n",i,id,width,height,mode.glide,applied.width,applied.height);
         }
-        // Cancellation keeps the earlier confirmed preferences/config.
+        // The native scalar control is independent of the resolution index.
+        for(unsigned level=0;level<4;++level) {
+            cancel=false;set(0xa1825c,2);set(0x6fbc28,level);cpu.eax=menu;call(&Methods::sub_4484bc);
+            call(&Methods::sub_448394);NFS2_ASSERT(get(0x6fbc28)==level);
+            std::vector<unsigned char> snapshot(0x20f0);
+            std::memcpy(snapshot.data(),&app.getMemory<void>(0x6fbb40),snapshot.size());
+            unsigned serialized=99;std::memcpy(&serialized,snapshot.data()+0xe8,4);NFS2_ASSERT(serialized==level);
+            set(0x6fbc28,99);std::memcpy(&app.getMemory<void>(0x6fbb40),snapshot.data(),snapshot.size());
+            NFS2_ASSERT(get(0x6fbc28)==level);
+        }
+        std::puts("VIEW-DISTANCE-MENU-PASS: Full/Far/Medium/Close survive actual Done/reopen and native config bytes; no real UI input or Safari persistence claimed");
+        // Cancellation restores the complete native Graphics backup, including distance.
+        set(0x6fbc28,2);
         const auto pref=get(0x6fbc18),w=get(0x6fd1e4),h=get(0x6fd1e8);
         for(unsigned i=0;i<16;++i)set(0x6627b0+i*4,get(0x6fbc10+i*4));
-        set(0xa1825c,0);cancel=true;cpu.eax=menu;call(&Methods::sub_4484bc);
+        set(0x6fbc28,0);set(0xa1825c,0);cancel=true;cpu.eax=menu;call(&Methods::sub_4484bc);
         NFS2_ASSERT(get(0x6fbc18)==pref && get(0x6fd1e4)==w && get(0x6fd1e8)==h);
+        NFS2_ASSERT(get(0x6fbc28)==2);
         // With 856 unavailable, preserve the earlier four-mode selection flow.
         cancel=false;set(extended+11*40+16,3);set(extended+17*40+16,3);set(0xa18260,0);call(&Methods::sub_448320);
         NFS2_ASSERT(get(0xa18260)==4);set(0xa1825c,3);cpu.eax=menu;

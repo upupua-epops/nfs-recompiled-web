@@ -2,6 +2,10 @@
 #include <lib/gliderenderer.h>
 #include <lib/renderer.h>
 #include <lib/glidetmu.h>
+#include <lib/glidetexture.h>
+#include <lib/webfog.h>
+#include <cstddef>
+#include <cstdio>
 #include <SDL3/SDL.h>
 #ifdef __EMSCRIPTEN__
 #include <GLES3/gl3.h>
@@ -39,6 +43,8 @@ static PFNGLENABLEVERTEXATTRIBARRAYPROC glEnableVertexAttribArray;
 static PFNGLGETUNIFORMLOCATIONPROC glGetUniformLocation;
 static PFNGLUNIFORMMATRIX4FVPROC glUniformMatrix4fv;
 static PFNGLUNIFORM1IPROC glUniform1i;
+static PFNGLUNIFORM1FVPROC glUniform1fv;
+static PFNGLUNIFORM3FVPROC glUniform3fv;
 static PFNGLACTIVETEXTUREPROC glActiveTexture;
 static PFNGLTEXSTORAGE2DPROC glTexStorage2D;
 static PFNGLGENFRAMEBUFFERSPROC glGenFramebuffers;
@@ -87,33 +93,39 @@ NFS_SHADER_VERSION
 "flat in vec4 v_atlasInfo;"
 "layout (location=0) out vec4 o_color;"
 "uniform sampler2D u_texture;"
+"uniform int u_fogMode;"
+"uniform int u_fogLevel;"
+"uniform vec3 u_fogColor;"
+"uniform float u_fogTable[64];"
+NFS_FOG_POSITION_GLSL
+NFS_FOG_LEVEL_GLSL
+NFS_TEXTURE_SAMPLING_GLSL
 ""
-"vec4 getColor(vec2 coords)"
+"vec4 getColor(vec2 index)"
 "{"
-"    vec2 texCoords = (v_atlasInfo.pq + clamp(coords, vec2(0.0), vec2(v_atlasInfo.t-1.0)))/v_atlasInfo.s;"
-"    return texture(u_texture, texCoords);"
+"    vec2 wrapped = mod(index, vec2(v_atlasInfo.t));"
+"    vec2 clamped = clamp(index, vec2(0.0), vec2(v_atlasInfo.t-1.0));"
+"    ivec2 atlasIndex = ivec2(v_atlasInfo.pq + mix(clamped, wrapped, v_combine.p));"
+"    return texelFetch(u_texture, atlasIndex, 0);"
 "}"
 "void main()"
 "{"
 "    vec2 texelPos = (v_texCoord.st/v_texCoord.p)*v_atlasInfo.t/(256.0);"
-"    vec2 tex1mod = mod(vec2(texelPos.x-0.25, texelPos.y-0.25), v_atlasInfo.t);"
-"    vec2 tex2mod = mod(vec2(texelPos.x+0.25, texelPos.y-0.25), v_atlasInfo.t);"
-"    vec2 tex3mod = mod(vec2(texelPos.x-0.25, texelPos.y+0.25), v_atlasInfo.t);"
-"    vec2 tex4mod = mod(vec2(texelPos.x+0.25, texelPos.y+0.25), v_atlasInfo.t);"
-"    vec2 tex1clamp = clamp(vec2(texelPos.x-0.25, texelPos.y-0.25), vec2(0.0), vec2(v_atlasInfo.t));"
-"    vec2 tex2clamp = clamp(vec2(texelPos.x+0.25, texelPos.y-0.25), vec2(0.0), vec2(v_atlasInfo.t));"
-"    vec2 tex3clamp = clamp(vec2(texelPos.x-0.25, texelPos.y+0.25), vec2(0.0), vec2(v_atlasInfo.t));"
-"    vec2 tex4clamp = clamp(vec2(texelPos.x+0.25, texelPos.y+0.25), vec2(0.0), vec2(v_atlasInfo.t));"
-"    vec2 tex1 = mix(tex1clamp, tex1mod, v_combine.p);"
-"    vec2 tex2 = mix(tex2clamp, tex2mod, v_combine.p);"
-"    vec2 tex3 = mix(tex3clamp, tex3mod, v_combine.p);"
-"    vec2 tex4 = mix(tex4clamp, tex4mod, v_combine.p);"
-"    vec4 c1 = mix(getColor(tex1), getColor(tex2), 0.5);"
-"    vec4 c2 = mix(getColor(tex3), getColor(tex4), 0.5);"
-"    vec4 textureColor = mix(c1, c2, 0.5);"
+"    vec2 first = vec2(textureFirst(texelPos.x), textureFirst(texelPos.y));"
+"    vec2 weight = vec2(textureWeight(texelPos.x), textureWeight(texelPos.y));"
+"    vec4 c1 = mix(getColor(first), getColor(first+vec2(1.0,0.0)), weight.x);"
+"    vec4 c2 = mix(getColor(first+vec2(0.0,1.0)), getColor(first+vec2(1.0,1.0)), weight.x);"
+"    vec4 textureColor = mix(c1, c2, weight.y);"
 "    vec4 color = vec4(mix(v_color.rgb, v_color.rgb * textureColor.rgb, v_combine.s),"
 "                      mix(v_color.a, v_color.a * textureColor.a, v_combine.t));"
 "    if (color.a < 0.0625) discard;"
+"    if (u_fogMode == 2 && u_fogLevel != 0) {"
+"        float position = fogTablePosition(v_texCoord.p);"
+"        int lo = int(floor(position));"
+"        float opacity = mix(u_fogTable[lo], u_fogTable[min(lo+1,63)], fract(position));"
+"        if (u_fogLevel != 1) opacity = fogLevelOpacity(opacity,u_fogLevel);"
+"        color.rgb = mix(color.rgb, u_fogColor, opacity);"
+"    }"
 "    o_color = color;"
 "}";
 
@@ -125,14 +137,17 @@ struct GlVertex
     float       colorCombine, alphaCombine, texWrap, u2;
     float       atlasSize, width, offX, offY;
 };
+static_assert(sizeof(GrVertex)==60 && offsetof(GrVertex,oow)==32);
+static_assert(sizeof(GlVertex)==56 && offsetof(GlVertex,colorCombine)==24 && offsetof(GlVertex,u2)==36);
 
 static const x86::reg32 s_maxVertexCount = 32000;
 static const x86::reg32 s_atlasSize = 2048;
 
-GlideRenderer::GlideRenderer(Renderer* renderer)
+GlideRenderer::GlideRenderer(Renderer* renderer, x86::reg32 colorFormat)
     :   m_renderer(renderer)
     ,   m_vertices(new GlVertex[s_maxVertexCount])
     ,   m_vertexCount(0)
+    ,   m_colorFormat(colorFormat)
     ,   m_zBuffer(true)
     ,   m_zTest(true)
     ,   m_alphaBlend(true)
@@ -187,6 +202,9 @@ GlideRenderer::GlideRenderer(Renderer* renderer)
     NFS2_ASSERT(glUniformMatrix4fv);
     glUniform1i = (PFNGLUNIFORM1IPROC)SDL_GL_GetProcAddress("glUniform1i");
     NFS2_ASSERT(glUniform1i);
+    glUniform1fv = (PFNGLUNIFORM1FVPROC)SDL_GL_GetProcAddress("glUniform1fv");
+    glUniform3fv = (PFNGLUNIFORM3FVPROC)SDL_GL_GetProcAddress("glUniform3fv");
+    NFS2_ASSERT(glUniform1fv && glUniform3fv);
     glActiveTexture = (PFNGLACTIVETEXTUREPROC)SDL_GL_GetProcAddress("glActiveTexture");
     NFS2_ASSERT(glActiveTexture);
     glTexStorage2D = (PFNGLTEXSTORAGE2DPROC)SDL_GL_GetProcAddress("glTexStorage2D");
@@ -354,6 +372,11 @@ void GlideRenderer::compileShaders()
     m_attributes[3] = glGetAttribLocation(m_shaderProgram, "g_combine");
     m_attributes[4] = glGetAttribLocation(m_shaderProgram, "g_atlasInfo");
     m_transform = glGetUniformLocation(m_shaderProgram, "u_transform");
+    m_fogMode = glGetUniformLocation(m_shaderProgram, "u_fogMode");
+    m_fogLevel = glGetUniformLocation(m_shaderProgram, "u_fogLevel");
+    m_fogColor = glGetUniformLocation(m_shaderProgram, "u_fogColor");
+    m_fogTable = glGetUniformLocation(m_shaderProgram, "u_fogTable[0]");
+    NFS2_ASSERT(m_fogMode>=0 && m_fogColor>=0 && m_fogTable>=0 && m_fogLevel>=0);
     //glUniform1i(glGetUniformLocation(m_shaderProgram, "u_texture"), 0);
 }
 
@@ -386,8 +409,9 @@ void GlideRenderer::flush()
     dcall.zTest = m_zTest;
     dcall.zBuffer = m_zBuffer;
     dcall.alphaBlend = m_alphaBlend;
+    dcall.fog = m_fog;
     dcall.lastTriangle = m_vertexCount;
-    m_drawCalls.push_back(dcall);
+    appendGlideDrawCall(m_drawCalls,dcall);
 }
 
 void GlideRenderer::swap()
@@ -448,8 +472,24 @@ void GlideRenderer::swap()
         glVertexAttribPointer(m_attributes[4], 4, GL_FLOAT, GL_FALSE, sizeof(GlVertex), (const void*)(4*10));
         glEnableVertexAttribArray(m_attributes[4]);
         x86::reg32 first = 0;
+        GlideFog uploaded;
+        bool haveFogUniforms=false;
         for (std::vector<DrawCall>::const_iterator it = m_drawCalls.begin(); it != m_drawCalls.end(); ++it)
         {
+            if (!haveFogUniforms || it->fog!=uploaded) {
+                glUniform1i(m_fogMode,it->fog.mode);
+                glUniform1i(m_fogLevel,int(it->fog.level));
+                if (it->fog.mode==2) {
+                    NFS2_ASSERT(it->fog.tableLoaded);
+                    const auto color=it->fog.rgb();
+                    GLfloat table[64];
+                    for (unsigned i=0;i<64;++i) table[i]=it->fog.table[i]/255.f;
+                    glUniform3fv(m_fogColor,1,color.data());
+                    glUniform1fv(m_fogTable,64,table);
+                }
+                uploaded=it->fog;haveFogUniforms=true;
+            }
+            reportFogBatch(*it,first);
             if (it->zTest)
             {
                 glEnable(GL_DEPTH_TEST);
@@ -483,6 +523,26 @@ void GlideRenderer::swap()
     m_renderer->present();
     m_renderer->clearCurrent();
     m_vertexCount = 0;
+#ifdef NFS_WEB_TEXTURE_TRACE
+    if(m_wallCapture.active()) {
+        auto& samples=m_wallCapture.samples;
+        std::sort(samples.begin(),samples.end(),[](const auto& a,const auto& b){return a.coverage>b.coverage;});
+        SDL_Log("[wall capture] renderer=%u request=%u frame=%u uploadEpoch=%u materials=%u omitted=%u invalid=%u ROI=right60..100,y25..85 (submitted bounds, not pixel visibility)",
+            m_renderer->getResourceIndex(),m_wallRequest,++m_wallFrame,m_textureUploads,unsigned(samples.size()),m_wallCapture.omitted,m_wallCapture.invalid);
+        for(unsigned i=0;i<std::min(6u,unsigned(samples.size()));++i) {
+            const auto& s=samples[i];const auto& k=s.key.values;
+            SDL_Log("[wall material] request=%u frame=%u rank=%u address=0x%x tile=%u,%u size=%u requestedClamp=%u,%u effective=wrap,wrap requestedMip=%u blend=%u triangles=%u edgeVertices=%u S=%.6g..%.6g T=%.6g..%.6g coverage=%.6g (CPU conservative bounds; not GPU readback)",
+                m_wallRequest,m_wallFrame,i,k[0],k[1],k[2],k[3],k[4],k[5],k[6],k[7],s.triangles,s.outside,
+                double(s.minS),double(s.maxS),double(s.minT),double(s.maxT),s.coverage);
+        }
+        m_wallCapture.finishFrame();
+    }
+    const auto request=wallCaptureRequest();
+    if(request!=m_wallRequest) {
+        m_wallRequest=request;m_wallFrame=0;m_wallCapture.arm();
+        SDL_Log("[wall capture] armed request=%u renderer=%u; next two submitted frames; no render state changed",request,m_renderer->getResourceIndex());
+    }
+#endif
 }
 
 x86::reg32 GlideRenderer::textureMemStart(x86::reg32 tmu)
@@ -537,17 +597,115 @@ void GlideRenderer::setAlphaFactor(float alphaFactor)
     m_alphaFactor = alphaFactor;
 }
 
+void GlideRenderer::changeFog(const GlideFog& next,const char* event)
+{
+    if (m_fog==next) return;
+    flush(); // Close the OLD state; queued triangles must retain their snapshot.
+    m_fog=next;
+    if (webFogFullTrace() && m_fogReports++<16)
+        SDL_Log("[fog] event=%s mode=%u color=0x%08x tableLoaded=%u endpoints=%u,%u (bounded state reports)",
+            event,m_fog.mode,m_fog.color,unsigned(m_fog.tableLoaded),m_fog.table.front(),m_fog.table.back());
+}
+
+void GlideRenderer::setFogMode(x86::reg32 mode)
+{
+    if (!GlideFog::supportedMode(mode)) {
+        SDL_LogError(SDL_LOG_CATEGORY_RENDER,"[fog] unsupported mode=0x%x; supported Off=0 and table=2",mode);
+        NFS2_ASSERT(false);
+    }
+    auto next=m_fog;next.mode=mode;changeFog(next,"mode");
+}
+
+void GlideRenderer::setFogColor(x86::reg32 color)
+{
+    if (m_colorFormat!=0) {
+        SDL_LogError(SDL_LOG_CATEGORY_RENDER,"[fog] unsupported color format=%u; pinned driver requires ARGB=0",m_colorFormat);
+        NFS2_ASSERT(false);
+    }
+    auto next=m_fog;next.color=color;changeFog(next,"color");
+}
+
+void GlideRenderer::setFogTable(const uint8_t* table,x86::reg32 guestSource)
+{
+    auto next=m_fog;next.upload(table);
+    if (webFogFullTrace() && m_reportedFogTables.size()<4 && std::find(m_reportedFogTables.begin(),m_reportedFogTables.end(),next.table)==m_reportedFogTables.end()) {
+        m_reportedFogTables.push_back(next.table);
+        char hex[129];
+        for (unsigned i=0;i<64;++i) std::snprintf(hex+2*i,3,"%02x",unsigned(next.table[i]));
+        SDL_Log("[fog table] renderer=%u hash=%08x source=0x%x count=64 hex=%s (FNV-1a-32; first four distinct tables per renderer)",
+            m_renderer->getResourceIndex(),next.tableHash(),guestSource,hex);
+    }
+    changeFog(next,"table-copy");
+}
+
+void GlideRenderer::reportFogBatch(const DrawCall& call,x86::reg32 first)
+{
+    if (std::find(m_reportedFogBatches.begin(),m_reportedFogBatches.end(),call.fog)!=m_reportedFogBatches.end()) return;
+    unsigned captured=0;
+    for (const auto& old:m_reportedFogBatches) if (old.level==call.fog.level && old.mode==call.fog.mode) ++captured;
+    if (captured>=(call.fog.mode==2 ? 2u : 1u)) return;
+    NFS2_ASSERT(first+3<=call.lastTriangle);
+    m_reportedFogBatches.push_back(call.fog);
+    const auto rgb=call.fog.rgb();
+    const float q=m_vertices[first].u2;
+    SDL_Log("[fog level] formulaVersion=2 renderer=%u level=%s nativeMode=%u loaded=%u hash=%08x q=%.9g original=%.9g applied=%.9g (CPU prediction; game Off and pass states retained)",
+        m_renderer->getResourceIndex(),fogLevelName(call.fog.level),call.fog.mode,unsigned(call.fog.tableLoaded),call.fog.tableHash(),
+        double(q),double(call.fog.originalFactor(q)),double(call.fog.factor(q)));
+    if (!webFogFullTrace()) return;
+    SDL_Log("[fog batch] renderer=%u first=%u end=%u mode=%u loaded=%u hash=%08x color=0x%08x rgb=%.9g,%.9g,%.9g clipW=1 interpolation=screen-linear-q alpha=unchanged (bounded per-level states)",
+        m_renderer->getResourceIndex(),first,call.lastTriangle,call.fog.mode,unsigned(call.fog.tableLoaded),call.fog.tableHash(),call.fog.color,
+        double(rgb[0]),double(rgb[1]),double(rgb[2]));
+    for (unsigned i=0;i<3;++i) {
+        const float q=m_vertices[first+i].u2;
+        if (!std::isfinite(q)) continue; // Fog-On submissions already fail explicitly above.
+        const float position=glideFogTablePosition(q);
+        const unsigned lo=unsigned(position),hi=std::min(lo+1,63u);
+        const float weight=position-lo;
+        const float rawUniform=(call.fog.table[lo]/255.f)*(1-weight)+(call.fog.table[hi]/255.f)*weight;
+        const float uniformFactor=call.fog.mode==2 ? fogLevelOpacity(rawUniform,int(call.fog.level)) : 0;
+        SDL_Log("[fog sample] formulaVersion=2 renderer=%u hash=%08x mode=%u level=%u loaded=%u vertex=%u q=%.9g W=%.9g position=%.9g lo=%u hi=%u values=%u,%u weight=%.9g factorCPU=%.9g factorUniformCPU=%.9g (CPU prediction, not GPU readback)",
+            m_renderer->getResourceIndex(),call.fog.tableHash(),call.fog.mode,unsigned(call.fog.level),unsigned(call.fog.tableLoaded),first+i,double(q),q>0 ? double(1/q) : 0.,double(position),
+            lo,hi,unsigned(call.fog.table[lo]),unsigned(call.fog.table[hi]),double(weight),double(call.fog.factor(q)),double(uniformFactor));
+    }
+}
+
 void GlideRenderer::setTexture(x86::reg32 tmu, x86::reg32 address)
 {
     NFS2_ASSERT(tmu == 0);
     GlTextureSlot** info = m_tmus[tmu]->getTextureInfo(address);
+    NFS2_ASSERT(*info);
+    m_traceTextureAddress=address;
     m_textureOffsetW = 256 >> (*info)->lod;
     m_textureOffsetX = (*info)->x;
     m_textureOffsetY = (*info)->y;
+    if (m_textureBindings<8) {
+        ++m_textureBindings;
+        SDL_Log("[texture bind] renderer=%u address=0x%x tile=%u,%u size=%u uploadEpoch=%u (first eight binds; address is a virtual TMU token, not a file ID)",
+            m_renderer->getResourceIndex(),address,m_textureOffsetX,m_textureOffsetY,m_textureOffsetW,m_textureUploads);
+    }
+}
+
+void GlideRenderer::observeTextureState(GlideObservedState state,x86::reg32 a,x86::reg32 b,x86::reg32 caller)
+{
+    // Retain the current request even when the distinct-state log is capped or
+    // a previously seen value recurs. Do not apply unsupported state here.
+    if(state==GlideObservedState::Clamp) {m_requestedClampS=a;m_requestedClampT=b;}
+    if(state==GlideObservedState::Mipmap) {m_requestedMip=a;m_requestedLodBlend=b;}
+    if (m_observedTextureStates.size()>=24) return;
+    const std::array<x86::reg32,3> key{unsigned(state),a,b};
+    if (std::find(m_observedTextureStates.begin(),m_observedTextureStates.end(),key)!=m_observedTextureStates.end()) return;
+    m_observedTextureStates.push_back(key);
+    static const char* names[]={"filter","clamp","mipmap","lodBiasFloatBits","clipMin","clipMax","cull",
+        "alphaReference","alphaFunction","chromaMode","uploadEvenOdd","sourceEvenOdd"};
+    static const char* effects[]={"weighted bilinear; level zero only","ignored; wrap S/T","ignored; level zero only","ignored",
+        "ignored","ignored","ignored","fixed discard alpha<1/16","fixed discard alpha<1/16","ignored","ignored","ignored"};
+    SDL_Log("[glide requested] renderer=%u state=%s a=0x%x b=0x%x stackWord=0x%x effective=%s (first 24 distinct states; stack word is not a proven return PC)",
+        m_renderer->getResourceIndex(),names[unsigned(state)],a,b,caller,effects[unsigned(state)]);
 }
 
 void GlideRenderer::setTextureData(x86::reg32 tmu, x86::reg32 address, const void* data,
-                                   x86::reg32 largeMipmap, x86::reg32 smallMipmap, TextureFormat format)
+                                   x86::reg32 largeMipmap, x86::reg32 smallMipmap, TextureFormat format,
+                                   x86::reg32 guestSource,x86::reg32 caller)
 {
     webperf::Scope measured(webperf::TextureUpload);
     NFS2_ASSERT(tmu == 0);
@@ -557,14 +715,37 @@ void GlideRenderer::setTextureData(x86::reg32 tmu, x86::reg32 address, const voi
     m_renderer->setCurrent();
     glBindTexture(GL_TEXTURE_2D, m_atlas);
     GlTextureSlot** info = m_tmus[tmu]->getTextureInfo(address);
+    const bool replaced=*info;
+    GlTextureSlot old{};
     if (*info)
     {
+        old=**info;
         m_tmus[tmu]->returnTextureSlot(*info);
     }
     *info = m_tmus[tmu]->reserveTextureSlot(largeMipmap);
 
     x86::reg32 x = (*info)->x;
     x86::reg32 y = (*info)->y;
+    ++m_textureUploads;
+    if (m_textureUploads<=8 || (replaced && m_textureReplacementReports++<8))
+        SDL_Log("[texture upload] renderer=%u epoch=%u address=0x%x source=0x%x stackWord=0x%x tile=%u,%u size=%u format=%u lod=%u..%u replaced=%u queuedVertices=%u (only largest level uploaded; bounded)",
+            m_renderer->getResourceIndex(),m_textureUploads,address,guestSource,caller,x,y,largeMipmapSize,unsigned(format),largeMipmap,smallMipmap,unsigned(replaced),m_vertexCount);
+    // Diagnose the deferred-atlas lifetime separately; do not flush/reorder draws
+    // or alter allocation policy without identifying an actual game occurrence.
+#ifdef NFS_WEB_TEXTURE_TRACE
+    if (replaced && m_vertexCount && m_textureInspections++<16) {
+        unsigned queuedUses=0;
+        const unsigned oldWidth=256>>old.lod;
+        for (unsigned i=0;i<m_vertexCount;++i)
+            if ((m_vertices[i].colorCombine!=0 || m_vertices[i].alphaCombine!=0) &&
+                m_vertices[i].offX==old.x && m_vertices[i].offY==old.y && m_vertices[i].width==oldWidth) ++queuedUses;
+        const bool overlap=x<old.x+oldWidth && old.x<x+largeMipmapSize && y<old.y+oldWidth && old.y<y+largeMipmapSize;
+        SDL_Log("[texture lifetime] renderer=%u epoch=%u address=0x%x oldTile=%u,%u,%u newTile=%u,%u,%u queuedOldVertices=%u overlap=%u (CPU queue evidence; first 16 pending replacements)",
+            m_renderer->getResourceIndex(),m_textureUploads,address,old.x,old.y,oldWidth,x,y,largeMipmapSize,queuedUses,unsigned(overlap));
+    }
+#else
+    NFS2_USE(old);
+#endif
     x86::reg32* textureData = reinterpret_cast<x86::reg32*>(malloc(largeMipmapSize*largeMipmapSize*4));
     x86::reg32 lod = 0;
     for (; largeMipmapSize >= smallMipmapSize; ++lod, largeMipmapSize >>= 1)
@@ -628,6 +809,26 @@ void GlideRenderer::setTextureData(x86::reg32 tmu, x86::reg32 address, const voi
 
 void GlideRenderer::drawTriangle(const GrVertex* a, const GrVertex* b, const GrVertex* c)
 {
+#ifdef NFS_WEB_TEXTURE_TRACE
+    if(m_wallCapture.active()) {
+        const WallMaterialKey key{{m_traceTextureAddress,m_textureOffsetX,m_textureOffsetY,m_textureOffsetW,
+            m_requestedClampS,m_requestedClampT,m_requestedMip,m_requestedLodBlend}};
+        m_wallCapture.triangle(key,{{{a->x,a->y,a->oow,a->tmuvtx[0].sow,a->tmuvtx[0].tow},
+            {b->x,b->y,b->oow,b->tmuvtx[0].sow,b->tmuvtx[0].tow},
+            {c->x,c->y,c->oow,c->tmuvtx[0].sow,c->tmuvtx[0].tow}}},
+            m_renderer->getWidth(),m_renderer->getHeight(),m_colorFactor!=0 || m_alphaFactor!=0,m_zTest);
+    }
+#endif
+    const auto level=webFogLevel();
+    if (level!=m_fog.level) {auto next=m_fog;next.level=level;changeFog(next,"web-level");}
+    if (m_fog.mode==2) {
+        NFS2_ASSERT(m_fog.tableLoaded && std::isfinite(a->oow) && std::isfinite(b->oow) && std::isfinite(c->oow));
+        if (webFogFullTrace() && m_reportFogDraw) {
+            SDL_Log("[fog] first table-fog triangle reciprocalW=%g,%g,%g color=0x%08x source=%ux%u; RGB after texture, alpha unchanged",
+                double(a->oow),double(b->oow),double(c->oow),m_fog.color,m_renderer->getWidth(),m_renderer->getHeight());
+            m_reportFogDraw=false;
+        }
+    }
     NFS2_ASSERT(65535.f - a->ooz >= 0.f);
     NFS2_ASSERT(65535.f - b->ooz >= 0.f);
     NFS2_ASSERT(65535.f - c->ooz >= 0.f);

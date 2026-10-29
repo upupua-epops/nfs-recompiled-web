@@ -7,6 +7,7 @@ import shutil
 import tempfile
 
 from modern_inputs import fingerprint, require_ignored_destination, verify_inputs
+from fog_menu_resources import adapt_tree
 
 
 def main():
@@ -71,6 +72,7 @@ def main():
                          ('softtria.dll', work / 'drivers/softtri/softtria.dll')]:
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(paths[name], target)
+    adapt_tree(work)
     assets = [{'path': p.relative_to(work).as_posix(), **fingerprint(p)}
               for p in sorted(work.rglob('*')) if p.is_file()]
     (work / 'asset-manifest.json').write_text(json.dumps(assets, indent=2) + '\n')

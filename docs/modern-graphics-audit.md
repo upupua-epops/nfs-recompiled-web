@@ -1,9 +1,21 @@
 # Modern Patch graphics audit and staged display plan
 
-This is the historical analysis baseline. The later
+Current status: the user validates the [five-level Advanced Fog menu](in-game-fog-menu.md)
+and no longer reproduces the brown patch/side-geometry symptoms with current
+settings. Their cause is not demonstrated. Those investigations are stopped;
+the isolated sign, CRT60 and Credits → More remain deferred. The following
+sections are historical observations, not current missing-feature claims.
+
+This is the historical analysis baseline. The current
+[bridge geometry follow-up](bridge-geometry-diagnostics.md) separates the user's
+reported gap from unproven culling/LOD causes and adds continuous bounded diagnosis.
+The later
 [856x480 candidate](widescreen-856.md) traces native Hor+ projection, clipping and
-HUD adaptation and extends bounded width/fullscreen fitting. It has no browser
-validation yet. The earlier
+HUD adaptation and extends bounded width/fullscreen fitting. The user has since
+validated a bounded 856 sample and [1280x720 rendering](internal-resolution-720.md).
+The [current visual-feature and fog follow-up](modern-graphics-followup.md) updates
+the status table, separates existing High options from missing bridge effects,
+and records an unvalidated table-fog candidate. The earlier
 [800x600 candidate](internal-resolution-800.md) adds checked layouts, bounded
 driver modes, target/presentation diagnostics and transition cleanup; its scope
 has since been manually validated by the user in Safari. Historical mode

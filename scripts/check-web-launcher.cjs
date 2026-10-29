@@ -9,16 +9,16 @@ const html = fs.readFileSync(path.join(build, 'nfs3hp.html'), 'utf8');
 const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(match => match[1]);
 assert.equal(scripts.length, 2);
 
-async function load(serverID, wasmID, deferRestore = false) {
+async function load(serverID, wasmID, deferRestore = false, fogLevel='original') {
     const elements = {};
     const added = [];
     const element = name => elements[name] ||= {
         value: '', textContent: '', disabled: true,
-        addEventListener() {}, focus() {}, setAttribute() {},
+        handlers:{},addEventListener(name,callback) {this.handlers[name]=callback;}, focus() {}, setAttribute() {},
         content: {querySelector: () => ({getAttribute: () => 'nfs3hp.js'})}
     };
     const context = vm.createContext({
-        URL, Date, performance: {now: () => 0}, globalThis: {performance: {now: () => 0}},
+        URL, Date, performance: {now: () => 0},
         setInterval: () => 0,
         location: new URL('http://127.0.0.1:8001/nfs3hp.html'),
         navigator: {userAgent: 'launcher guard test'},
@@ -35,30 +35,44 @@ async function load(serverID, wasmID, deferRestore = false) {
     for (const source of scripts) vm.runInContext(source, context);
     await new Promise(setImmediate);
     let finishRestore, initialize;
+    const fogApplications=[];let storageReady=!deferRestore;
     if (added.length) {
         // Storage itself is exercised with real IndexedDB/IDBFS in Safari's
         // isolated probe. Here inject a gate to test launcher ordering only.
         context.createNfsUserStorage = () => ({
-            initialize: () => deferRestore ? new Promise(resolve => {finishRestore=resolve;}) : Promise.resolve(true),
-            canStart: () => !deferRestore, markStarted() {}
+            initialize: () => deferRestore ? new Promise(resolve => {finishRestore=value=>{storageReady=value;resolve(value);};}) : Promise.resolve(true),
+            canStart: () => storageReady, markStarted() {},
+            info:()=>({state:storageReady?'ready':'restoring',fogLevel,committedFogLevel:null,preferencePending:false})
         });
+        context.Module._nfs_web_set_fog_level=value=>{fogApplications.push(value);return 1;};
         context.Module.FS = {stat() {}};
         context.Module._nfs_web_build_id = () => 1;
         context.Module.UTF8ToString = () => wasmID;
         initialize = context.Module.onRuntimeInitialized();
         if (!deferRestore) await initialize;
     }
-    return {elements, added, context, restore: async () => {finishRestore(true);await initialize;}};
+    return {elements, added, context,fogApplications, restore: async () => {finishRestore(true);await initialize;}};
 }
 
 (async () => {
     const current = await load(id, id);
     assert.equal(new URL(current.added[0]).searchParams.get('build'), id);
     assert.equal(current.elements.start.disabled, false);
+    assert.deepEqual(current.fogApplications,[1],'Original applied before enabling Start');
+    if(html.includes('_nfs_web_arm_wall_capture')) {
+        let requests=0;current.context.Module._nfs_web_arm_wall_capture=()=>++requests;
+        current.context.document.getElementById('phase').value='intro';current.elements.mark.handlers.click();assert.equal(requests,0);
+        current.elements.phase.value='race';current.elements.mark.handlers.click();assert.equal(requests,1);
+        current.elements.mark.handlers.click();assert.equal(requests,2);
+        console.log('PASS: only explicit race markers request bounded wall capture; no automatic game control.');
+    }
+    const savedOff=await load(id,id,false,'off');assert.deepEqual(savedOff.fogApplications,[0]);
     const restoring = await load(id,id,true);
     assert.equal(restoring.elements.start.disabled,true,'Start remains disabled while restore is pending');
+    assert.deepEqual(restoring.fogApplications,[]);
     await restoring.restore();
     assert.equal(restoring.elements.start.disabled,false);
+    assert.deepEqual(restoring.fogApplications,[1]);
     // The known, successful SDK stub warning may be aggregated; arbitrary
     // errors and a real mprotect failure must remain complete and visible.
     const warning = 'warning: unsupported syscall: __syscall_mprotect';

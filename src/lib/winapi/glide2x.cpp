@@ -13,6 +13,18 @@ namespace win32 { namespace glide2x
 static Renderer* s_renderer;
 static GlideRenderer* s_glideRenderer;
 
+// Translated C++ calls reserve guest return space but do not consistently
+// materialize the x86 return PC there. This word must not be called a trace PC.
+static x86::reg32 diagnosticStackWord(WinApplication* app,const x86::CPU& cpu)
+{
+    return MemMap::containsRange(cpu.esp,4) ? x86::reg32(app->getMemory<x86::reg32>(cpu.esp)) : 0;
+}
+static void observeTextureRequest(WinApplication* app,const x86::CPU& cpu,
+    GlideObservedState state,x86::reg32 a,x86::reg32 b=0)
+{
+    if (s_glideRenderer) s_glideRenderer->observeTextureState(state,a,b,diagnosticStackWord(app,cpu));
+}
+
 static const x86::reg32 GR_FOG_TABLE_SIZE   = 64;
 static const x86::reg32 MAX_NUM_SST         = 4;
 static const x86::reg32 GLIDE_NUM_TMU       = RENDERER_NUM_TMU;
@@ -491,7 +503,7 @@ static x86::reg32 grSstWinOpen(WinApplication* app, x86::CPU& cpu, HWND hWnd,
     if (!s_renderer->setVideoMode(width,height,16)) {
         app->freeResource(s_renderer->getResourceIndex()); s_renderer=nullptr; return false;
     }
-    s_glideRenderer = new GlideRenderer(s_renderer);
+    s_glideRenderer = new GlideRenderer(s_renderer,format);
     app->allocateResource(s_glideRenderer);
     x86::reg16 data = 0xff;
     s_glideRenderer->setTextureData(0, 0, &data, 8, 8, TF_ARGB_4444);
@@ -553,6 +565,7 @@ static void grChromakeyValue(WinApplication* app, x86::CPU& cpu, GrColor_t  colo
 
 static void grAlphaTestReferenceValue(WinApplication* app, x86::CPU& cpu, GrAlpha_t value)
 {
+    observeTextureRequest(app,cpu,GlideObservedState::AlphaReference,value);
     NFS2_USE(app);
     NFS2_USE(cpu);
     NFS2_USE(value);
@@ -605,6 +618,8 @@ static void grSstIsBusy(WinApplication* app, x86::CPU& cpu)
 static void grClipWindow(WinApplication* app, x86::CPU& cpu,
                          x86::reg32 minX, x86::reg32 minY, x86::reg32 maxX, x86::reg32 maxY)
 {
+    observeTextureRequest(app,cpu,GlideObservedState::ClipMin,minX,minY);
+    observeTextureRequest(app,cpu,GlideObservedState::ClipMax,maxX,maxY);
     NFS2_USE(app);
     NFS2_USE(cpu);
     NFS2_USE(minX);
@@ -685,6 +700,7 @@ static void grAlphaBlendFunction(WinApplication* app, x86::CPU& cpu,
 
 static void grCullMode(WinApplication* app, x86::CPU& cpu, GrCullMode_t mode)
 {
+    observeTextureRequest(app,cpu,GlideObservedState::Cull,mode);
     NFS2_USE(app);
     NFS2_USE(cpu);
     NFS2_USE(mode);
@@ -694,6 +710,7 @@ static void grCullMode(WinApplication* app, x86::CPU& cpu, GrCullMode_t mode)
 static void grTexFilterMode(WinApplication* app, x86::CPU& cpu, GrChipID_t tmu,
                             GrTextureFilterMode_t minfilter_mode, GrTextureFilterMode_t magfilter_mode)
 {
+    observeTextureRequest(app,cpu,GlideObservedState::Filter,minfilter_mode,magfilter_mode);
     NFS2_USE(app);
     NFS2_USE(cpu);
     NFS2_USE(tmu);
@@ -713,6 +730,7 @@ static void grDitherMode(WinApplication* app, x86::CPU& cpu, GrDitherMode_t mode
 
 static void grChromakeyMode(WinApplication* app, x86::CPU& cpu, GrChromakeyMode_t mode)
 {
+    observeTextureRequest(app,cpu,GlideObservedState::ChromaMode,mode);
     NFS2_USE(app);
     NFS2_USE(cpu);
     NFS2_USE(mode);
@@ -721,6 +739,7 @@ static void grChromakeyMode(WinApplication* app, x86::CPU& cpu, GrChromakeyMode_
 
 static void grAlphaTestFunction(WinApplication* app, x86::CPU& cpu, GrCmpFnc_t function)
 {
+    observeTextureRequest(app,cpu,GlideObservedState::AlphaFunction,function);
     NFS2_USE(app);
     NFS2_USE(cpu);
     NFS2_ASSERT(function == GR_CMP_GREATER);
@@ -754,24 +773,27 @@ static void grFogColorValue(WinApplication* app, x86::CPU& cpu, GrColor_t fogcol
 {
     NFS2_USE(app);
     NFS2_USE(cpu);
-    NFS2_USE(fogcolor);
-    //NFS2_ASSERT(false);
+    NFS2_ASSERT(s_glideRenderer);
+    s_glideRenderer->setFogColor(fogcolor);
 }
 
 static void grFogMode(WinApplication* app, x86::CPU& cpu, GrFogMode_t mode)
 {
     NFS2_USE(app);
     NFS2_USE(cpu);
-    NFS2_USE(mode);
-    //NFS2_ASSERT(false);
+    NFS2_ASSERT(s_glideRenderer);
+    s_glideRenderer->setFogMode(mode);
 }
 
-static void grFogTable(WinApplication* app, x86::CPU& cpu, const GrFog_t ft[GR_FOG_TABLE_SIZE])
+static void grFogTable(WinApplication* app, x86::CPU& cpu, x86::reg32 table)
 {
-    NFS2_USE(app);
     NFS2_USE(cpu);
-    NFS2_USE(ft);
-    //NFS2_ASSERT(false);
+    if (!MemMap::containsRange(table,GR_FOG_TABLE_SIZE)) {
+        SDL_LogError(SDL_LOG_CATEGORY_RENDER,"[fog] invalid 64-byte table address=0x%x",table);
+        NFS2_ASSERT(false);
+    }
+    NFS2_ASSERT(s_glideRenderer);
+    s_glideRenderer->setFogTable(&app->getMemory<uint8_t>(table),table);
 }
 
 static x86::reg32 grLfbLock(WinApplication* app, x86::CPU& cpu, GrLock_t type, GrBuffer_t buffer,
@@ -914,6 +936,7 @@ static void grDepthBiasLevel(WinApplication* app, x86::CPU& cpu, x86::sreg16 bia
 
 static void grTexMipMapMode(WinApplication* app, x86::CPU& cpu, GrChipID_t tmu, GrMipMapMode_t mode, BOOL lodBlend)
 {
+    observeTextureRequest(app,cpu,GlideObservedState::Mipmap,mode,lodBlend);
     NFS2_USE(app);
     NFS2_USE(cpu);
     NFS2_USE(tmu);
@@ -953,6 +976,8 @@ static x86::reg32 grTexCalcMemRequired(WinApplication* app, x86::CPU& cpu,
 static void grTexDownloadMipMap(WinApplication* app, x86::CPU& cpu, GrChipID_t tmu,
                                 x86::reg32 startAddress, x86::reg32 evenOdd, GrTexInfo* info)
 {
+    observeTextureRequest(app,cpu,GlideObservedState::UploadMask,evenOdd);
+    const auto caller=diagnosticStackWord(app,cpu);
     NFS2_USE(evenOdd);
     NFS2_ASSERT(tmu == 0);
     NFS2_ASSERT(info->aspectRatio == GR_ASPECT_1x1);
@@ -960,17 +985,17 @@ static void grTexDownloadMipMap(WinApplication* app, x86::CPU& cpu, GrChipID_t t
     if (info->format == GR_TEXFMT_RGB_565)
     {
         s_glideRenderer->setTextureData(tmu, startAddress, &app->getMemory<const void>(info ->data),
-                                        info->largeLod, info->smallLod, TF_RGB_565);
+                                        info->largeLod, info->smallLod, TF_RGB_565,info->data,caller);
     }
     else if (info->format == GR_TEXFMT_ARGB_1555)
     {
         s_glideRenderer->setTextureData(tmu, startAddress, &app->getMemory<const void>(info ->data),
-                                        info->largeLod, info->smallLod, TF_ARGB_1555);
+                                        info->largeLod, info->smallLod, TF_ARGB_1555,info->data,caller);
     }
     else if (info->format == GR_TEXFMT_ARGB_4444)
     {
         s_glideRenderer->setTextureData(tmu, startAddress, &app->getMemory<const void>(info ->data),
-                                        info->largeLod, info->smallLod, TF_ARGB_4444);
+                                        info->largeLod, info->smallLod, TF_ARGB_4444,info->data,caller);
     }
     else
     {
@@ -995,6 +1020,7 @@ static x86::reg32 grTexMaxAddress(WinApplication* app, x86::CPU& cpu, GrChipID_t
 
 static void grTexSource(WinApplication* app, x86::CPU& cpu, GrChipID_t tmu, uint32_t startAddress, uint32_t evenOdd, GrTexInfo *info)
 {
+    observeTextureRequest(app,cpu,GlideObservedState::SourceMask,evenOdd);
     NFS2_USE(app);
     NFS2_USE(cpu);
     NFS2_USE(tmu);
@@ -1008,6 +1034,7 @@ static void grTexSource(WinApplication* app, x86::CPU& cpu, GrChipID_t tmu, uint
 
 static void grTexClampMode(WinApplication* app, x86::CPU& cpu, GrChipID_t tmu, GrTextureClampMode_t s_clampmode, GrTextureClampMode_t t_clampmode)
 {
+    observeTextureRequest(app,cpu,GlideObservedState::Clamp,s_clampmode,t_clampmode);
     NFS2_USE(app);
     NFS2_USE(cpu);
     NFS2_USE(tmu);
@@ -1059,6 +1086,8 @@ static void grHints(WinApplication* app, x86::CPU& cpu, GrHints_t type, x86::reg
 
 static void grTexLodBiasValue(WinApplication* app, x86::CPU& cpu, GrChipID_t tmu, float bias)
 {
+    x86::reg32 bits;static_assert(sizeof(bits)==sizeof(bias));std::memcpy(&bits,&bias,sizeof(bits));
+    observeTextureRequest(app,cpu,GlideObservedState::LodBias,bits);
     NFS2_USE(app);
     NFS2_USE(cpu);
     NFS2_USE(tmu);

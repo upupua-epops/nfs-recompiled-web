@@ -62,6 +62,8 @@ def main():
         "variant": variant,
         "mmx": cache.get('WITH_MMX'), "pedanticFpu": cache.get('WITH_PEDANTIC_FPU'),
         "performance": cache.get('NFS_WEB_PERFORMANCE'),
+        "visibilityTrace": cache.get('NFS_WEB_VISIBILITY_TRACE'),
+        "textureTrace": cache.get('NFS_WEB_TEXTURE_TRACE'),
         "stackTrace": cache.get('NFS_WEB_STACK_TRACE'),
         "compileCommands": representative, "linkFlags": link_flags.group(1) if link_flags else None}}
     if preview:

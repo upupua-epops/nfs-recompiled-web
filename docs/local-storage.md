@@ -1,5 +1,32 @@
 # Local browser configuration and saves
 
+The active [in-game Fog menu](in-game-fog-menu.md) retains schema 2 and the same
+named preference, accepting Extreme alongside the four existing names. It does
+not reset IndexedDB or native settings. Menu edits are drafts; only outermost
+Done updates the stored preference and checked runtime mirror. Transaction
+completion remains the boundary for a saved message. Medium/High now use the
+user-requested powers 2/3, and Extreme uses 5; this is an explicit rendering
+semantics change, not an index migration. Original remains the default.
+
+The [bridge visibility diagnosis](bridge-geometry-diagnostics.md) adds read-only
+View Distance logging at validated restore, native config close and completed
+IndexedDB commit. This records the DWORD at config offset 0xe8 separately from
+the renderer's applied range/LOD. It does not change schema, preferences, native
+config bytes or transaction timing. Controlled tests preserve Full/Far/Medium/
+Close; the earlier manual log does not establish its final effective setting.
+
+## Current fog-preference extension
+
+The [four web fog levels](fog-levels.md) extend the existing manifest to schema 2
+with `preferences.fogLevel`, retaining the same `/nfs3-user` IDBFS database,
+compatibility key and native payloads. Validated schema-1 saves migrate in place;
+a committed native Fog Off migrates to Off, otherwise the default is Original.
+Restore applies this preference before Start; edits are confirmed saved only
+after the existing IndexedDB transaction callback. Failed saves retain pending
+metadata for retry. The older schema-1 procedure below is historical; older builds
+cannot read schema 2 and block instead of clearing it. Controlled transaction
+tests pass; this candidate's Safari migration/durability awaits the user.
+
 The VirtualProtect checkpoint is **2f6ae2da8f9922db5eeb97a22aa418bd7f84176a**,
 **Correct VirtualProtect failure semantics for the web runtime**. Its normal
 push to `origin/port-web` was verified before persistence edits; origin is
@@ -108,7 +135,8 @@ No parallel game-save serializer or server storage endpoint was introduced.
    and takes an exclusive origin-local Web Lock for this save namespace. A second
    cooperating tab cannot overwrite it from a stale snapshot.
 3. Mount IDBFS; inspect its remote records **read-only before populate**. Require
-   schema 1, compatibility tag `nfs3-modern-240a083a-config20f0`, bounded/unique
+   schema 1 (migrated) or 2 with a valid web fog preference, compatibility tag
+   `nfs3-modern-240a083a-config20f0`, bounded/unique
    whitelist paths, regular files/directories, native size/header checks where
    established, and SHA-256 payload matches. Reject orphan/unexpected paths,
    symlinks and incompatible data. Otherwise malformed absolute keys could escape

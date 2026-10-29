@@ -18,7 +18,7 @@ export EM_PORTS="$project_root/local/emscripten-ports"
 if [[ "${NFS_WEB_VARIANT:-modern}" != modern ]]; then
     echo 'Modern is the only active target; recover the base version from Git history.' >&2; exit 1
 fi
-data_root="${1:-$project_root/local/web-data-modern}"
+data_root="${1:-$project_root/local/web-data-fog-advanced}"
 if [[ ! -f "$data_root/modern-layer.json" || ! -f "$data_root/install.win" ]]; then
     echo 'Prepare Modern resources with scripts/prepare-web-data.py first.' >&2; exit 1
 fi
@@ -30,7 +30,7 @@ if [[ "$build_mode" != debug && "$build_mode" != profile-debug && "$build_mode" 
 fi
 build_type=Release
 diagnostic_tests=OFF
-build_targets=(nfs3hp web_modern_api_test web_playsound_test web_memory_protection_test web_storage_test web_config_test web_video_test)
+build_targets=(nfs3hp web_modern_api_test web_playsound_test web_memory_protection_test web_storage_test web_config_test web_video_test web_fog_test web_textures_test)
 if [[ "$build_mode" == debug || "$build_mode" == profile-debug ]]; then build_type=Debug; fi
 if [[ "$build_mode" == debug ]]; then
     diagnostic_tests=ON

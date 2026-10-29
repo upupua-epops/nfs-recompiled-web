@@ -5,6 +5,7 @@
 #include <string>
 #ifdef __EMSCRIPTEN__
 #include "web_video_modes.h"
+#include "web_fog_menu.h"
 #include <web_build_info.h>
 #endif
 
@@ -56,6 +57,7 @@ int main(int argc, char* argv[])
         NFS2_ASSERT(app.bindLibraryPath("drivers\\softtri\\softtria.dll", "softtria.dll"));
 #ifdef __EMSCRIPTEN__
         nfs3hp::installWebVideoModes(app);
+        nfs3hp::installWebFogMenu(app);
         app.setVideoDiagnostic(&nfs3hp::reportModernVideoMode);
 #endif
 #endif

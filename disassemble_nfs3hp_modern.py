@@ -39,6 +39,11 @@ def main():
     import disassemble_nfs3hp as base
 
     pe = pefile.PE(str(paths['nfs3.exe']))
+    from disasm.visibility import POINTS, verify_points
+    from capstone import Cs, CS_ARCH_X86, CS_MODE_32
+    verify_points(pe, Cs(CS_ARCH_X86, CS_MODE_32))
+    from disasm.fogmenu import POINTS as FOG_POINTS, verify_points as verify_fog_points
+    verify_fog_points(pe, Cs(CS_ARCH_X86, CS_MODE_32))
     code = next(s for s in pe.sections if s.Name.rstrip(b'\0') == b'.code')
     if (pe.OPTIONAL_HEADER.ImageBase != 0x400000 or
         pe.OPTIONAL_HEADER.AddressOfEntryPoint + 0x400000 != int(LAYOUT['entry'], 0) or
@@ -98,6 +103,8 @@ def main():
                     0x45ce27: ('player-name-editor-ok', 'true'),
                     0x438208: ('audio-options-done', 'nfs3hp::isModernAudioDone(*app, cpu.esi)'),
                 }, web_modepoints=(0x448342,0x4483ee,0x448508,0x448524,0x44854f),
+                web_visibilitypoints=tuple(POINTS),
+                web_fogpoints=tuple(FOG_POINTS),
                 dll_web_mode_reads={'voodoo2a': {0xaa51c9:0xab3030, 0xaa5200:0xab32e8,
                     0xaa5239:0xab3018, 0xaa5240:0xab301c, 0xaa5338:0xab32e8}})
         generated = work / 'src/nfs3hp/disassembly'

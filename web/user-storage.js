@@ -4,7 +4,9 @@ globalThis.createNfsUserStorage = function(Module, options = {}) {
   const FS = Module.FS, idbfs = Module.IDBFS;
   const root = options.root || '/nfs3-user';
   if (root !== '/nfs3-user' && !/^\/nfs3-storage-test-[a-z0-9-]+$/.test(root)) throw Error('Invalid storage namespace');
-  const schema = 1, compatibility = 'nfs3-modern-240a083a-config20f0';
+  const schema = 2, compatibility = 'nfs3-modern-240a083a-config20f0';
+  const fogLevels = ['off','original','medium','high','extreme'];
+  let fogLevel='original', committedFogLevel=null, preferencePending=false, lastSavedPreference=false;
   const log = options.log || (() => {}), changed = options.changed || (() => {});
   let state = 'restoring', detail = 'Restoring local saves…', persisted = null;
   let pending = new Map(), committed = new Map(), running = null, timer = null;
@@ -12,11 +14,11 @@ globalThis.createNfsUserStorage = function(Module, options = {}) {
   const failedFiles = new Set();
   let revision = 0, savedRevision = 0, stamp = Date.now(), releaseLock, lockTask;
   let started = false, disposed = false, failures = 0, lastSavedPaths = [], configRequested = false;
-  const info = () => ({state, detail, persisted, revision, savedRevision, pending: pending.size, configRequested, failedFiles:[...failedFiles], lastSavedPaths, root});
+  const info = () => ({state, detail, persisted, revision, savedRevision, pending: pending.size+Number(preferencePending), fogLevel, committedFogLevel, preferencePending, configRequested, failedFiles:[...failedFiles], lastSavedPaths, root});
   function emit(message) { detail = message; changed(info()); }
   function savedKinds() {
-    return [...new Set(lastSavedPaths.map(path=>path==='fedata/config/config.dat' ? 'settings and player data' :
-      path.startsWith('fedata/save/') ? 'game saves' : 'player statistics'))].join(', ');
+    return [...new Set([...lastSavedPaths.map(path=>path==='fedata/config/config.dat' ? 'settings and player data' :
+      path.startsWith('fedata/save/') ? 'game saves' : 'player statistics'),...(lastSavedPreference ? ['web fog preference'] : [])])].join(', ');
   }
   function allowed(path) {
     return path === 'fedata/config/config.dat' || path === 'fedata/stats/records.dat' ||
@@ -39,6 +41,12 @@ globalThis.createNfsUserStorage = function(Module, options = {}) {
     // per-player blocks. Only its proven fixed size is checked here.
     if (/\.spc$/.test(path) && bytes.length !== 0x960) throw Error('Incompatible car specifications: '+path);
   }
+  function logViewDistance(stage,path,bytes) {
+    if(path!=='fedata/config/config.dat' || !bytes)return;
+    const index=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength).getUint32(0xe8,true);
+    const name=['Full','Far','Medium','Close'][index] || 'Unknown';
+    log('[visibility storage] stage='+stage+' ViewDistance='+name+'('+index+'); validated native config bytes; not an applied renderer claim');
+  }
   async function digest(bytes) {
     return [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map(b=>b.toString(16).padStart(2,'0')).join('');
   }
@@ -57,13 +65,16 @@ globalThis.createNfsUserStorage = function(Module, options = {}) {
   // Preflight remote records before IDBFS populates paths: corrupt keys or links
   // must not write outside the isolated mount, even temporarily during restore.
   async function validateRemote(entries) {
-    if (!entries.size) return [];
+    if (!entries.size) return {files:[],fogLevel:null,migrate:false};
     const manifest = entries.get(root+'/manifest.json');
     if (!manifest || !FS.isFile(manifest.mode) || !(manifest.contents instanceof Uint8Array) || manifest.contents.length > 65536)
       throw Error('Missing or invalid local save manifest');
     const data = JSON.parse(new TextDecoder('utf-8', {fatal:true}).decode(manifest.contents));
-    if (data.schema !== schema || data.compatibility !== compatibility || !Array.isArray(data.files) || data.files.length > 128)
+    if (![1,schema].includes(data.schema) || data.compatibility !== compatibility || !Array.isArray(data.files) || data.files.length > 128)
       throw Error('Incompatible local save schema; existing data preserved');
+    if (data.schema===schema && (!data.preferences || Array.isArray(data.preferences) ||
+        Object.keys(data.preferences).length!==1 || !fogLevels.includes(data.preferences.fogLevel)))
+      throw Error('Invalid web fog preference; existing data preserved');
     const expected = new Set([root+'/manifest.json']), seen = new Set();
     let total = 0;
     for (const file of data.files) {
@@ -85,7 +96,7 @@ globalThis.createNfsUserStorage = function(Module, options = {}) {
       if (typeof name !== 'string' || !expected.has(name) || (!FS.isFile(entry.mode) && !FS.isDir(entry.mode))) throw Error('Unexpected local save entry');
       if (name !== root+'/manifest.json' && FS.isFile(entry.mode) && !seen.has(name.slice((root+'/files/').length))) throw Error('Orphan saved payload');
     }
-    return data.files;
+    return {files:data.files,fogLevel:data.schema===schema ? data.preferences.fogLevel : null,migrate:data.schema===1};
   }
   async function acquire() {
     let resolveAcquired, rejectAcquired;
@@ -111,9 +122,10 @@ globalThis.createNfsUserStorage = function(Module, options = {}) {
       const restore = (async()=>{const entries=await remoteEntries();const files=await validateRemote(entries);
         for(const entry of entries.values()) {const time=entry.timestamp?.getTime();if(!Number.isFinite(time))throw Error('Invalid saved timestamp');stamp=Math.max(stamp,time+1);}
         await sync(true);return files;})();
-      let files;
-      try { files=await Promise.race([restore,new Promise((_,reject)=>{timeout=setTimeout(()=>reject(Error('Local save restoration timed out')),20000);})]); }
+      let snapshot;
+      try { snapshot=await Promise.race([restore,new Promise((_,reject)=>{timeout=setTimeout(()=>reject(Error('Local save restoration timed out')),20000);})]); }
       finally {clearTimeout(timeout);}
+      const files=snapshot.files;
       if (disposed) throw Error('Storage disposed');
       // Validate the entire snapshot before changing any of the game's files.
       const restored = files.map(file=>({file,bytes:file.deleted ? null : FS.readFile(root+'/files/'+file.path)}));
@@ -123,12 +135,23 @@ globalThis.createNfsUserStorage = function(Module, options = {}) {
         if (bytes) FS.writeFile(destination,bytes);
         else if (exists(destination)) FS.unlink(destination);
         log('[storage] restored '+file.path+(bytes ? ' bytes='+bytes.length+' sha256='+file.sha256 : ' deleted'));
+        logViewDistance('restored',file.path,bytes);
       }
       committed=new Map(files.map(f=>[f.path,f]));
+      fogLevel=snapshot.fogLevel || 'original';committedFogLevel=snapshot.fogLevel;
+      if(snapshot.migrate) {
+        // Only a validated, committed native config proves a saved Fog Off.
+        const config=restored.find(r=>r.file.path==='fedata/config/config.dat' && r.bytes);
+        if(config && new DataView(config.bytes.buffer,config.bytes.byteOffset,config.bytes.byteLength).getUint32(0x1694,true)===0)
+          fogLevel='off';
+        preferencePending=true;revision++;
+        log('[storage] schema 1 -> 2 migration; fog='+fogLevel+'; native payloads preserved; IndexedDB pending');
+      }
       try {persisted=typeof navigator.storage?.persisted === 'function' ? await navigator.storage.persisted() : null;}
       catch(error) {log('[storage] persisted() unavailable: '+String(error));}
       state='ready';emit(files.length ? 'Local saves restored. Ready.' : 'First run: game defaults retained; waiting for a game save.');
       log('[storage] restore complete; files='+files.length+'; persisted='+persisted+'; root='+root);
+      if(preferencePending) await flush();
       return true;
     } catch(error) {
       state='blocked';log('[storage] restore failed; existing IndexedDB untouched: '+String(error));
@@ -149,7 +172,7 @@ globalThis.createNfsUserStorage = function(Module, options = {}) {
       failedFiles.delete(relative);
       const seed=seeds.get(relative);
       if (bytes && seed && bytes.length===seed.length && seed.every((v,i)=>v===bytes[i]) && !committed.has(relative) && !pending.has(relative)) {
-        if(state==='save-error' && !failedFiles.size && !pending.size && !running) {
+        if(state==='save-error' && !failedFiles.size && !pending.size && !preferencePending && !running) {
           state='ready';emit('Game file write recovered; unchanged packaged data retained. No changes pending.');
         }
         log('[storage] unchanged packaged baseline not copied to IndexedDB: '+relative);return;
@@ -157,6 +180,7 @@ globalThis.createNfsUserStorage = function(Module, options = {}) {
       pending.set(relative,bytes); revision++;
       if(relative==='fedata/config/config.dat') configRequested=false;
       log('[storage] MEMFS confirmed close '+relative+(bytes ? ' bytes='+bytes.length : ' deleted')+'; revision='+revision+'; IndexedDB pending');
+      logViewDistance('MEMFS-close',relative,bytes);
       if (state==='save-error') {emit('New game changes remain unsaved. Retry saving when storage is available.');return;}
       emit('Game changes in memory; saving locally…');
       if (!timer) timer=setTimeout(()=>{timer=null;flush();},150);
@@ -164,11 +188,12 @@ globalThis.createNfsUserStorage = function(Module, options = {}) {
   }
   async function flush() {
     if (running) return running;
-    if (state==='save-error' || state==='blocked' || state==='temporary' || disposed || !pending.size) return false;
+    if (state==='save-error' || state==='blocked' || state==='temporary' || disposed || (!pending.size && !preferencePending)) return false;
     if (timer) {clearTimeout(timer);timer=null;}
     running=(async()=>{
-      while (pending.size && state!=='save-error') {
+      while ((pending.size || preferencePending) && state!=='save-error') {
         const batch=pending;pending=new Map();const targetRevision=revision, initialFailures=failures;
+        const targetFog=fogLevel, batchPreference=preferencePending;preferencePending=false;
         const next=new Map(committed);state='saving';emit('Saving game changes to this browser…');
         try {
           for (const [path,bytes] of batch) {
@@ -184,24 +209,27 @@ globalThis.createNfsUserStorage = function(Module, options = {}) {
           if(next.size>128 || [...next.values()].reduce((sum,f)=>sum+(f.deleted?0:f.size),0)>32*1024*1024)
             throw Error('Local save snapshot exceeds the supported file/size limit');
           const manifest=root+'/manifest.json';
-          FS.writeFile(manifest,JSON.stringify({schema,compatibility,files:[...next.values()].sort((a,b)=>a.path.localeCompare(b.path))}));
+          FS.writeFile(manifest,JSON.stringify({schema,compatibility,preferences:{fogLevel:targetFog},files:[...next.values()].sort((a,b)=>a.path.localeCompare(b.path))}));
           FS.utime(manifest,++stamp,stamp);
           await sync(false); // IDBFS callback follows transaction completion.
           committed=next;savedRevision=targetRevision;lastSavedPaths=[...batch.keys()];
-          log('[storage] IndexedDB committed revision='+savedRevision+'; pending='+pending.size);
+          committedFogLevel=targetFog;lastSavedPreference=batchPreference;
+          if(batchPreference) log('[storage] web fog IndexedDB committed='+targetFog+'; revision='+savedRevision);
+          log('[storage] IndexedDB committed revision='+savedRevision+'; pending='+(pending.size+Number(preferencePending)));
           for(const path of lastSavedPaths) {
             const file=committed.get(path);
             log('[storage] committed '+path+(file.deleted ? ' deleted' : ' bytes='+file.size+' sha256='+file.sha256));
+            logViewDistance('IndexedDB-committed',path,batch.get(path));
           }
           if(failures===initialFailures) {
             state='ready';
             emit(configRequested ? 'Earlier changes saved; confirmed settings still waiting for the game writer…' :
-              pending.size ? 'Earlier changes saved; newer game changes still pending…' :
+              pending.size || preferencePending ? 'Earlier changes saved; newer changes still pending…' :
               'Saved locally: '+savedKinds()+' (revision '+savedRevision+'). '+
               (persisted===true ? 'Persistent storage granted.' : 'Best effort: the browser may clear site data.'));
           }
         } catch(error) {
-          pending=new Map([...batch,...pending]);failure(error);return false;
+          pending=new Map([...batch,...pending]);preferencePending=preferencePending || batchPreference;failure(error);return false;
         }
       }
       return state!=='save-error';
@@ -210,6 +238,17 @@ globalThis.createNfsUserStorage = function(Module, options = {}) {
   }
   return {
     initialize, fileClosed, flush, info,
+    setFogLevel(value) {
+      if(!fogLevels.includes(value) || !['ready','saving','save-error','temporary'].includes(state) || disposed) return false;
+      if(value===fogLevel) return true;
+      fogLevel=value;
+      if(state==='temporary') {emit('TEMPORARY SESSION: web fog preference will not be saved.');return true;}
+      preferencePending=true;revision++;
+      log('[storage] web fog preference='+value+'; revision='+revision+'; IndexedDB pending');
+      emit(state==='save-error' ? 'Web fog preference is not saved. Retry saving.' : 'Web fog preference in memory; saving locally…');
+      if(!timer && state!=='save-error') timer=setTimeout(()=>{timer=null;flush();},150);
+      return true;
+    },
     configSaveRequested(reason) {
       if(state==='temporary' || state==='blocked' || disposed) return;
       if(configRequested) {failure(Error('Overlapping game configuration writers'));return;}
@@ -225,11 +264,11 @@ globalThis.createNfsUserStorage = function(Module, options = {}) {
     canStart() {return ['ready','saving','save-error','temporary'].includes(state);},
     markStarted() {started=true;},
     temporary() {if (state!=='blocked' || started) return false;state='temporary';emit('TEMPORARY SESSION: changes will be lost on reload; existing local saves will not be overwritten.');return true;},
-    async retry() {if(state!=='save-error' || failedFiles.size || !pending.size) return false;state='ready';return flush();},
+    async retry() {if(state!=='save-error' || failedFiles.size || (!pending.size && !preferencePending)) return false;state='ready';return flush();},
     async requestPersistence() {
       try {persisted=typeof navigator.storage?.persist === 'function' ? await navigator.storage.persist() : null;log('[storage] persist() result='+persisted);}
       catch(error) {log('[storage] persist() failed: '+String(error));}
-      if(state==='ready' && (configRequested || pending.size)) emit('Game changes still pending; local save has not completed.');
+      if(state==='ready' && (configRequested || pending.size || preferencePending)) emit('Changes still pending; local save has not completed.');
       else if(state==='ready') emit((savedRevision ? 'Saved locally: '+savedKinds()+' (revision '+savedRevision+').' : 'Local saves ready.')+
         (persisted===true ? ' Persistent storage granted.' : ' Best effort: the browser may clear site data.'));
       else changed(info());return persisted;

@@ -1,8 +1,15 @@
 # Emscripten supplies SDL3 as a source port; keep desktop dependency discovery
 # out of this cross build. All objects must agree on threading and SIMD flags.
-set(NFS3_WEB_DATA_DIR "${CMAKE_SOURCE_DIR}/local/web-data-modern" CACHE PATH "Prepared Modern resource layer (kept outside Git)")
+set(NFS3_WEB_DATA_DIR "${CMAKE_SOURCE_DIR}/local/web-data-fog-advanced" CACHE PATH "Prepared Modern resource layer (kept outside Git)")
 if(NFS3_WEB_DATA_DIR AND NOT EXISTS "${NFS3_WEB_DATA_DIR}/modern-layer.json")
     message(FATAL_ERROR "Modern requires its derived resource layer; use scripts/prepare-web-data.py")
+endif()
+if(NOT EXISTS "${NFS3_WEB_DATA_DIR}/web-fog-menu.json")
+    message(FATAL_ERROR "Prepare the five-level Fog menu resource overlay; see scripts/stage-fog-menu.py")
+endif()
+file(READ "${NFS3_WEB_DATA_DIR}/web-fog-menu.json" NFS_FOG_MENU_LAYOUT)
+if(NOT NFS_FOG_MENU_LAYOUT MATCHES "\"placement\"[ \r\n]*:[ \r\n]*\"advanced-only\"")
+    message(FATAL_ERROR "Use the advanced-only Fog resource overlay; older duplicated-menu staging is not supported")
 endif()
 option(NFS_WEB_DIAGNOSTIC_TESTS "Build worker diagnostics and timer probes" OFF)
 option(NFS_WEB_PERFORMANCE "Collect aggregated browser performance counters" ON)
@@ -12,8 +19,12 @@ string(TIMESTAMP NFS_WEB_BUILD_ID "nfs3-${NFS_WEB_FLAVOR}-%Y%m%dT%H%M%SZ" UTC)
 file(READ "${CMAKE_SOURCE_DIR}/web/performance.js" NFS_WEB_PERFORMANCE_JS)
 file(READ "${CMAKE_SOURCE_DIR}/web/user-storage.js" NFS_WEB_STORAGE_JS)
 file(READ "${CMAKE_SOURCE_DIR}/web/fullscreen.js" NFS_WEB_FULLSCREEN_JS)
+file(READ "${CMAKE_SOURCE_DIR}/web/fog-state.js" NFS_WEB_FOG_JS)
+file(READ "${CMAKE_SOURCE_DIR}/web/visibility-log.js" NFS_WEB_VISIBILITY_LOG_JS)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
     "${CMAKE_SOURCE_DIR}/web/user-storage.js"
+    "${CMAKE_SOURCE_DIR}/web/fog-state.js"
+    "${CMAKE_SOURCE_DIR}/web/visibility-log.js"
     "${CMAKE_SOURCE_DIR}/web/fullscreen.js")
 file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/generated")
 configure_file(web/build-info.h.in "${CMAKE_BINARY_DIR}/generated/web_build_info.h" @ONLY)

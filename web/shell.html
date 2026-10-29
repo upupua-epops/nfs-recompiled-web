@@ -58,6 +58,8 @@ a name or setting still held only by the game.</p>
   const canvas = document.getElementById('canvas');
   const start = document.getElementById('start');
   const output = document.getElementById('log');
+  @NFS_WEB_VISIBILITY_LOG_JS@
+  const visibilityLog=createNfsVisibilityLog();
   const logLines = [];
   const expectedBuild = '@NFS_WEB_BUILD_ID@';
   const immediateLogView = new URL(location.href).searchParams.get('logView') === 'immediate';
@@ -69,7 +71,7 @@ a name or setting still held only by the game.</p>
   function refreshLog() {
     if (!logDirty) return;
     const began = performance.now();
-    output.value = (immediateLogView || unboundedLogView) ? logLines.slice(-1500).join('\n') : previewLines.join('\n');
+    output.value = (immediateLogView || unboundedLogView) ? visibilityLog.merge(logLines,false).slice(-1500).join('\n') : previewLines.join('\n');
     output.scrollTop = output.scrollHeight;
     logDirty = false;
     if (typeof perf !== 'undefined') { perf.add('logUiMs', performance.now()-began); perf.add('logUiUpdates'); }
@@ -77,7 +79,7 @@ a name or setting still held only by the game.</p>
   function log(message) {
     const timestamp = new Date().toISOString() + ' ';
     const text = String(message);
-    logLines.push(timestamp + text);
+    if(!visibilityLog.accept(timestamp+text,text))logLines.push(timestamp + text);
     // Histogram JSON stays in the complete downloadable log. The live view is
     // bounded independently, so long sessions cannot grow layout work forever.
     const preview = timestamp + (text.startsWith('[perf] ') ? '[perf] Full aggregate sample recorded; use Download log.' : text);
@@ -104,6 +106,7 @@ a name or setting still held only by the game.</p>
   @NFS_WEB_PERFORMANCE_JS@
   @NFS_WEB_STORAGE_JS@
   @NFS_WEB_FULLSCREEN_JS@
+  @NFS_WEB_FOG_JS@
   setInterval(refreshLog, 250);
   log('[build] page=' + expectedBuild + '; URL=' + location.href);
   window.addEventListener('error', event => {
@@ -184,9 +187,13 @@ a name or setting still held only by the game.</p>
         document.getElementById('storage-temporary').hidden = storage.state !== 'blocked';
         document.getElementById('storage-retry').hidden = storage.state !== 'save-error';
         document.getElementById('storage-persist').disabled = !['ready','saving','save-error'].includes(storage.state);
+        Module.nfsFogState?.refresh();
       }});
+      Module.nfsFogState=createNfsFogState({Module,log});
+      Module._nfs_web_set_fog_trace?.(new URL(location.href).searchParams.get('fogTrace')==='full' ? 1 : 0);
       const restored = await Module.nfsUserStorage.initialize();
       if (!restored) {status.textContent = 'Local save restoration failed. Choose whether to continue temporarily.';return;}
+      Module.nfsFogState.refresh();
       status.textContent = 'Ready. Start the game, then enable audio if needed.';
       start.disabled = false;
     }
@@ -208,7 +215,7 @@ a name or setting still held only by the game.</p>
     Module.callMain(['/game']);
   });
   document.getElementById('storage-temporary').addEventListener('click', () => {
-    if (Module.nfsUserStorage?.temporary()) {start.disabled=false;status.textContent='Temporary session ready; local saves will not be overwritten.';}
+    if (Module.nfsUserStorage?.temporary()) {Module.nfsFogState?.refresh();start.disabled=false;status.textContent='Temporary session ready; local saves will not be overwritten.';}
   });
   document.getElementById('storage-retry').addEventListener('click', () => Module.nfsUserStorage?.retry());
   document.getElementById('storage-persist').addEventListener('click', async () => {
@@ -217,7 +224,9 @@ a name or setting still held only by the game.</p>
     canvas.focus();
   });
   document.getElementById('mark').addEventListener('click', () => {
-    perf.mark(document.getElementById('phase').value); canvas.focus();
+    const phase=document.getElementById('phase').value;
+    perf.mark(phase);
+    canvas.focus();
   });
   document.getElementById('audio').addEventListener('click', async () => {
     const context = Module.SDL3?.audioContext;
@@ -229,8 +238,9 @@ a name or setting still held only by the game.</p>
   });
   document.getElementById('download').addEventListener('click', () => {
     fullscreen.report('download');
+    visibilityLog.capture(Module,log);
     perf.collect(); refreshLog();
-    const url = URL.createObjectURL(new Blob([logLines.join('\n')], { type: 'text/plain' }));
+    const url = URL.createObjectURL(new Blob([visibilityLog.merge(logLines).join('\n')], { type: 'text/plain' }));
     const link = document.createElement('a');
     link.href = url; link.download = expectedBuild + '-browser-log.txt'; link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);

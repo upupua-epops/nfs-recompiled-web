@@ -1,4 +1,14 @@
-# Five fog levels in Advanced Graphics
+# Fog levels in Advanced Graphics
+
+Current source again exposes five values: Off, Original, Medium, High, Extreme.
+The [five-level candidate and pause review](modern-glide3-five-fog-pause-review.md)
+removes the temporary sixth level and migrates only its stored preference to
+Original. The six-level candidate references below are historical evidence.
+
+The manual five-level evidence below is historical Glide2 evidence. The new
+[six-level Glide3 candidate](modern-glide3-six-level-fog.md) also applies the
+shared custom transforms and adds CastillayLeon to the shared Advanced-only
+menu. Its technical checks are separate from pending manual scene/menu validation.
 
 ## User validation of the Advanced-only Fog menu
 

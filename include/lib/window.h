@@ -38,6 +38,11 @@ public:
     bool setClientSize(int width, int height);
     POINT clientOrigin() const { return m_clientOrigin; }
     void setClientOrigin(int x, int y) { m_clientOrigin = {x, y}; }
+#ifdef __EMSCRIPTEN__
+    // Optional experimental renderer shares SDL's one context per canvas.
+    std::shared_ptr<void> acquireWebContext();
+    SDL_Window* nativeWindow() const { return m_window; }
+#endif
 
 
     static x86::reg32 getMessage(const x86::CPU& cpu, MSG* result, Window* window, x86::reg32 filterMin, x86::reg32 msgMax);

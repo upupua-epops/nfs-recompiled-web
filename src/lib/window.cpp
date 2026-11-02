@@ -1,5 +1,6 @@
 #include <lib/window.h>
 #include <lib/thread.h>
+#include <lib/pauseaudit.h>
 #include <SDL3/SDL.h>
 #include <cstring>
 #include <lib/webdiagnostics.h>
@@ -57,6 +58,21 @@ WindowClass::WindowClass(x86::reg32 windowProc)
 {
     s_class = this;
 }
+
+#ifdef __EMSCRIPTEN__
+std::shared_ptr<void> Window::acquireWebContext()
+{
+    auto context=m_webContext.lock();
+    if(!context) {
+        SDL_ClearError();auto created=SDL_GL_CreateContext(m_window);
+        traceWebGraphics("Preview SDL_GL_CreateContext",m_window,created,created!=nullptr,created?nullptr:SDL_GetError());
+        if(!created)return {};
+        context=std::shared_ptr<void>(created,[](void* p){SDL_GL_DestroyContext(static_cast<SDL_GLContext>(p));});
+        m_webContext=context;
+    }
+    return context;
+}
+#endif
 
 WindowClass::~WindowClass()
 {
@@ -339,6 +355,7 @@ x86::reg32 Window::getMessage(const x86::CPU& cpu, MSG* result, Window *window, 
 
                         if (sym >= SDLK_A && sym <= SDLK_Z)
                             result->wParam = sym & ~0x20;
+                        pauseaudit::key(11,result->message,result->wParam);
 #ifdef __EMSCRIPTEN__
                         traceWebTextMessage(event.type, result->message, result->wParam);
 #endif

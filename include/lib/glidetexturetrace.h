@@ -9,7 +9,7 @@
 namespace win32 {
 unsigned wallCaptureRequest();
 struct WallMaterialKey {
-    // Requested state is diagnostic only. The renderer still wraps both axes.
+    // Clamp 0/1 is applied per axis; requested mip/blend remain diagnostic only.
     std::array<uint32_t,8> values; // token, tileX, tileY, size, clampS/T, mip, blend
     bool operator==(const WallMaterialKey& other) const {return values==other.values;}
 };

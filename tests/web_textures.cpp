@@ -69,6 +69,42 @@ int main() {
     auto brownEdge=[](int x,int){return x==3 ? 1.f : 0.f;};
     NFS2_ASSERT(std::abs(glideBilinear(.1f,.5f,4,true,brownEdge)-.4f)<1e-6f);
     NFS2_ASSERT(glideBilinear(.1f,.5f,4,false,brownEdge)==0);
+    // Windows nGlide reference maps Glide Wrap/Clamp independently to D3D's
+    // WRAP/CLAMP sampler states. Exercise all axis combinations and transitions.
+    GlideTextureAddress address;
+    NFS2_ASSERT(address.wrapMask()==3);
+    unsigned mixedCases=0;
+    for(unsigned s=0;s<2;++s)for(unsigned t=0;t<2;++t) {
+        NFS2_ASSERT(address.set(s,t));const unsigned snapshot=address.wrapMask();
+        NFS2_ASSERT(textureAxisWrap(snapshot,0)==(s==0) && textureAxisWrap(snapshot,1)==(t==0));
+        const auto before=address;
+        NFS2_ASSERT(!address.set(2,t) && address.wrapMask()==snapshot);
+        NFS2_ASSERT(!address.set(s,UINT32_MAX) && address.wrapMask()==snapshot);
+        NFS2_ASSERT(address.set(1-s,1-t));
+        NFS2_ASSERT(before.wrapMask()==snapshot); // Pending triangles own this value.
+        NFS2_ASSERT(address.wrapMask()!=snapshot);
+        for(unsigned width:{1u,2u,4u,8u,16u,32u,64u,128u,256u}) {
+            auto pixels=[=](int x,int y){return float((x*11+y*23)%251)/250;};
+            for(int step=-180;step<=180;++step) {
+                const float u=step/17.f,v=step/29.f;
+                const double x=double(u)-.5,y=double(v)-.5;const int ix=int(std::floor(x)),iy=int(std::floor(y));
+                auto axis=[=](int n,unsigned clamp){if(clamp)return std::clamp(n,0,int(width)-1);int r=n%int(width);return r<0 ? r+int(width):r;};
+                double expected=0;
+                for(int j=iy;j<=iy+1;++j)for(int i=ix;i<=ix+1;++i)
+                    expected+=std::max(0.,1-std::abs(x-i))*std::max(0.,1-std::abs(y-j))*pixels(axis(i,s),axis(j,t));
+                const float actual=glideBilinear(u,v,width,textureAxisWrap(snapshot,0),textureAxisWrap(snapshot,1),pixels);
+                NFS2_ASSERT(std::abs(actual-expected)<3e-7);++mixedCases;
+            }
+            // Only own-tile texels can be fetched, even beside an opposite-color
+            // material. The fetch callback would fail if an atlas neighbor leaked.
+            auto ownTile=[=](int x,int y){NFS2_ASSERT(x>=0 && x<int(width) && y>=0 && y<int(width));return .375f;};
+            NFS2_ASSERT(glideBilinear(-100.f,1000.f,width,s==0,t==0,ownTile)==.375f);
+            NFS2_ASSERT(glideBilinear(width+.5f,width+.5f,width,s==0,t==0,pixels)==pixels(s ? width-1:0,t ? width-1:0));
+            NFS2_ASSERT(glideBilinear(-.5f,-.5f,width,s==0,t==0,pixels)==pixels(s ? 0:width-1,t ? 0:width-1));
+        }
+    }
+    NFS2_ASSERT(address.set(0,0) && address.wrapMask()==3); // Reentry starts from current API state, no accumulation.
+    std::printf("TEXTURE-ADDRESS-PASS: %u independent mixed-axis cases; Wrap/Clamp mapping, width 1..256, negative/edge coordinates, immutable queued mask snapshots, invalid-state rejection and tile isolation. CPU/shared shader expressions only.\n",mixedCases);
     WallCapture capture;
     WallMaterialKey key{{4,1280,1792,256,1,1,1,0}};
     const std::array<WallTraceVertex,3> triangle{{{900,300,.5f,-1,0},{1100,300,.5f,128,0},{1000,500,.5f,64,128}}};

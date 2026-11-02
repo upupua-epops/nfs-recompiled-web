@@ -52,4 +52,15 @@ class VisibilityGenerator(unittest.TestCase):
             for pc,target in [(0x41babd,'0x41cdc0'),(0x41ce9b,'0x41aa60')]:
                 ins=next(decoder.disasm(pe.get_data(pc-0x400000,5),pc))
                 self.assertEqual((ins.mnemonic,ins.op_str),('call',target))
+            # Inputs of the three-point experimental audit: EDI is the signed
+            # list block index, EAX the final LOD before the table stride, and
+            # ZF at the final branch comes from the returned reservation.
+            for pc,want in {0x41ce17:'mov dword ptr [ebp - 0x24], edx',
+                            0x41ce1a:'movsx edi, word ptr [edx]',
+                            0x41ce61:'fstp dword ptr [ebp - 0x20]',
+                            0x41ceb5:'imul eax, eax, 0xc',
+                            0x41cf42:'mov ecx, dword ptr [ebp - 0x38]',
+                            0x41cf45:'test ecx, ecx'}.items():
+                ins=next(decoder.disasm(pe.get_data(pc-0x400000,16),pc))
+                self.assertEqual(ins.mnemonic+' '+ins.op_str,want)
         finally:pe.close()

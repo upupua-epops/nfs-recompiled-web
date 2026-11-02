@@ -9,7 +9,7 @@
 #endif
 #include <lib/mutex.h>
 #include <cstdlib>
-#if defined(__EMSCRIPTEN__) && defined(NFS_WEB_DIAGNOSTICS)
+#if defined(__EMSCRIPTEN__)
 #include <atomic>
 #include <cerrno>
 #include <cstdio>
@@ -70,6 +70,12 @@ static void protect(void* mem, x86::reg32 size, bool read, bool write)
     x86::reg32 alignedSize = ((addr - alignedAddr) + size + 4095) & ~4095u;
     webperf::add(webperf::MemoryProtectCalls);
     int ret = mprotect(reinterpret_cast<void*>(alignedAddr), alignedSize, protection);
+#ifdef __EMSCRIPTEN__
+    static std::atomic<bool> described{false};
+    if(!described.exchange(true))std::fprintf(stderr,
+        "[memory-host-protection] caller=MemMap::protect SDK-mprotect address=%p bytes=%u requested=0x%x return=%d; installed SDK syscall stub does NOT enforce host permissions; allocation lifetime is tracked separately; Win32 VirtualProtect remains an explicit unsupported contract\n",
+        reinterpret_cast<void*>(alignedAddr),unsigned(alignedSize),protection,ret);
+#endif
 #if defined(__EMSCRIPTEN__) && defined(NFS_WEB_DIAGNOSTICS)
     const int resultErrno = errno;
     static std::atomic<unsigned> reports{0};
@@ -204,6 +210,33 @@ bool MemMap::containsRange(x86::reg32 address, x86::reg32 size)
             if (address >= section.baseAddress &&
                 end <= uint64_t(section.baseAddress) + section.size)
             { found = true; break; }
+    s_lock->unlock();
+    return found;
+}
+
+uint32_t MemMap::containsRanges(const x86::reg32* addresses, unsigned count, x86::reg32 size)
+{
+    if(!s_lock || !addresses || !size || !count || count>32)return 0;
+    uint32_t eligible=0,found=0;
+    for(unsigned i=0;i<count;++i)
+        if(uint64_t(addresses[i])+size<=(uint64_t(1)<<32))eligible|=uint32_t(1)<<i;
+    if(!eligible)return 0;
+    s_lock->lock();
+    auto accept=[&](unsigned i,uint64_t base,uint64_t bytes){
+        if(addresses[i]<base || uint64_t(addresses[i])+size>base+bytes)return false;
+        // Nearby vertices usually share this mapping. Reuse the result only
+        // during this same lock, with each complete interval checked again.
+        for(unsigned j=i;j<count;++j)
+            if((eligible&(uint32_t(1)<<j)) && addresses[j]>=base && uint64_t(addresses[j])+size<=base+bytes)
+                found|=uint32_t(1)<<j;
+        return true;
+    };
+    for(unsigned i=0;i<count;++i){
+        if(!(eligible&(uint32_t(1)<<i)) || (found&(uint32_t(1)<<i)))continue;
+        bool accepted=false;
+        for(const auto* map:s_memMaps)if(accept(i,map->getBlockStart(),map->getBlockSize())){accepted=true;break;}
+        if(!accepted)for(const auto& section:s_sections)if(accept(i,section.baseAddress,section.size))break;
+    }
     s_lock->unlock();
     return found;
 }

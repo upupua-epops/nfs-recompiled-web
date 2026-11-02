@@ -11,6 +11,10 @@ enum Counter { SoftwareFrames, GlideFrames, Presentations, SoftwareUploads,
     ReadBytes, FileErrors, AudioRequestedBytes, AudioFedBytes, AudioShortBytes,
     AudioShortEvents, AudioWrittenBytes, ProxyCalls, WebGLRequests, MemoryProtectCalls, MemoryProtectFailures, CounterCount };
 #ifdef NFS_WEB_PERFORMANCE
+// Optional sampled observer, host-thread local. Uses existing measurements;
+// adds no clock, synchronization or logging to mutex/proxy events.
+struct WaitCapture {double vm=0,other=0,proxy=0;};
+WaitCapture* exchangeWaitCapture(WaitCapture*);
 double now();
 void sample(Metric metric, double milliseconds);
 void add(Counter counter, uint64_t value = 1);

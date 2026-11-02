@@ -18,6 +18,8 @@ struct Stats {
 };
 static Stats metrics[MetricCount];
 static std::atomic<uint64_t> counters[CounterCount]{};
+static thread_local WaitCapture* waitCapture=nullptr;
+WaitCapture* exchangeWaitCapture(WaitCapture* value){auto* previous=waitCapture;waitCapture=value;return previous;}
 static const char* names[] = {"softwareFrame", "glideFrame", "presentationInterval",
     "present", "pacing", "softwareUpload", "glideSubmit", "textureUpload", "context",
     "vmWait", "vmHold", "otherWait", "sleep", "timerLate", "timerVmLate", "timerInterval",
@@ -28,6 +30,7 @@ static const char* counterNames[] = {"softwareFrames", "glideFrames", "presentat
     "audioSourceShortBytes", "audioSourceShortEvents", "audioWrittenBytes", "legacyProxyCalls", "applicationGlRequests", "mprotectCalls", "mprotectFailures"};
 double now() { return emscripten_get_now(); }
 void sample(Metric metric, double ms) {
+    if(waitCapture){if(metric==VmWait)waitCapture->vm+=ms;else if(metric==OtherWait)waitCapture->other+=ms;else if(metric==ProxyWait)waitCapture->proxy+=ms;}
     auto& s = metrics[metric];
     const uint64_t us = static_cast<uint64_t>(std::max(0.0, ms) * 1000);
     s.count.fetch_add(1, std::memory_order_relaxed);
@@ -59,6 +62,7 @@ extern "C" EMSCRIPTEN_KEEPALIVE const char* nfs_web_perf_snapshot() {
     using namespace win32::webperf;
     static std::string result;
     std::ostringstream out;
+    out.precision(15);
     out << "{\"nowMs\":" << now() << ",\"bucketMs\":2,\"overflowMs\":128,\"metrics\":{";
     for (unsigned i=0; i<MetricCount; ++i) {
         auto& s=metrics[i];

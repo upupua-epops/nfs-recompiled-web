@@ -33,6 +33,9 @@ public:
     // Validate one live mapping without asserting on untrusted API arguments.
     // This checks allocation ownership, not read/write/execute permissions.
     static bool containsRange(x86::reg32 address, x86::reg32 size);
+    // Independent equal-size ranges, bit i reports address[i]. Never merge
+    // adjacent allocations. One transient locked snapshot; no retained cache.
+    static uint32_t containsRanges(const x86::reg32* addresses, unsigned count, x86::reg32 size);
 
     static void fillDebugGraph(x86::reg16* graph);
     static void fillDebugGraph(x86::reg32* graph);

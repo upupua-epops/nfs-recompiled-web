@@ -147,6 +147,11 @@ public:
     x86::reg32 findLibraryHandle(Library* library);
     bool bindLibraryPath(const char* path, const char* translatedLibrary);
     Library* resolveLibrary(const char* name);
+    // Path captured from a verified binding, not synthesized for arbitrary handles.
+    std::string libraryPath(const char* name, Library* library);
+    bool moduleFileName(x86::reg32 handle, std::string& path);
+    void enableFairExecutionAdmission(SDL_Semaphore* queuedObserver = nullptr); // before runThread, experimental opt-in
+    x86::reg32 findLoadedModule(const char* name);
     x86::reg32 getAppName() const { return m_appName->getBlockStart(); }
     x86::reg32 getAppNameW() const { return m_appNameW->getBlockStart(); }
     x86::reg32 getEnv() const { return m_env->getBlockStart(); }
@@ -179,10 +184,20 @@ public:
     }
 
     int runThread(x86::CPU& cpu, x86::reg32 entryPoint, x86::reg32 parameter = 0, bool threadLock = true);
+    using ThreadLifecycle = void (*)(WinApplication&,x86::CPU&,bool);
+    void setThreadLifecycle(ThreadLifecycle callback) { m_threadLifecycle=callback; }
 
+    // Opt-in borrowed graphics ownership: release before ANY VM unlock.
+    // Host renderer callbacks bracket its setCurrent/clearCurrent interval.
+    using ExecutionRelease = void (*)(WinApplication&,const x86::CPU&);
+    using GraphicsInterop = void (*)(WinApplication&,bool);
+    void setExecutionRelease(ExecutionRelease callback){m_executionRelease=callback;}
+    void setGraphicsInterop(GraphicsInterop callback){m_graphicsInterop=callback;}
+    void hostGraphicsInterop(bool begin){if(m_graphicsInterop)m_graphicsInterop(*this,begin);}
     void lockContext(const x86::CPU& cpu);
     void unlockContext(const x86::CPU& cpu);
     void unmarkContext(const x86::CPU& cpu);
+    bool executionContextHeld(const x86::CPU& cpu);
 
     void terminate();
 
@@ -205,8 +220,12 @@ protected:
 private:
     [[noreturn]] void missingMethod(uint32_t address, const x86::CPU& cpu) const;
     VideoDiagnostic                         m_videoDiagnostic = nullptr;
+    ThreadLifecycle                         m_threadLifecycle = nullptr;
+    ExecutionRelease                        m_executionRelease = nullptr;
+    GraphicsInterop                         m_graphicsInterop = nullptr;
     Section                                 m_resourceSection{nullptr, 0, 0};
     std::map<std::string, Library*>           m_libraryPaths;
+    std::map<std::string, std::string>        m_libraryFileNames;
     x86::reg32                               m_resourceImageBase = 0x400000;
     x86::reg8*                              m_memory;
     MemMap*                                 m_appName;

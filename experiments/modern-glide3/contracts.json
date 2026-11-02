@@ -1,0 +1,577 @@
+{
+  "status": "Experimental bounded WINDOW Z/W triangle path; real THRASH RGB565 and ARGB1555 full-square single-level input; unsupported combinations explicitly fatal",
+  "implemented": {
+    "grGlideInit": "Initializes owned environment state, idempotent until shutdown; no GPU claimed",
+    "grGlideShutdown": "Clears selection and initialized state; idempotent; callback retained until replacement/NULL or application retirement",
+    "grErrorSetCallback": "Validated pinned Watcom EAX/EDX guest callback or NULL; no arbitrary ABI",
+    "grGet": "Existing provider queries and VIEWPORT; PENDING_BUFFERSWAPS reports0 deferred Glide commands, not GPU/compositor completion; GR_FOG_TABLE_ENTRIES(4) returns actual virtual table size64 for selected initialized provider",
+    "grGetString": "Glide3 ABI revision 3.00 experimental subset, separately backend 0.2; no full conformance or Voodoo/nGlide claim",
+    "grSstSelect": "Validated selected provider index; actual WebGL resource device0 or explicitly labeled fixture, no-device Node fails",
+    "grSstWinOpen": "Verified RGBA8/DEPTH24 resources; proven opening defaults for back buffer, clip, alpha reference and supported state; unsupported default combiners remain unset until caller supplies them",
+    "grSstWinClose": "Validate current owned token, release FBO/texture/depth storage and virtual reservations; repeated stale closes fail",
+    "grTexMinAddress": "TMU0 verified provider, minimum0 (virtual address, not pointer)",
+    "grTexMaxAddress": "TMU0 verified provider; budget minus16 = greatest valid aligned start; NOT budget/end-exclusive",
+    "grTexCalcMemRequired": "Glide3 log2 LOD0..8, aspect -3..3, standard 8/16-bit formats sizing, BOTH mask, 16-byte final alignment; upload/decoding not implemented",
+    "grQueryResolutions": "Exact 16-byte records and returned byte count; FBO-verified modes640/800/856/1280x720, colors2, aux0/1, refresh0; 720 uses Modern native packed width|(height<<16), not Glide2 private enum; no drawing support implied",
+    "grTexCombine": "Typed bounded state contract in draw_contract.h; explicit supported arguments only; unsupported values fatal, no implicit success; immediate per-draw state snapshot",
+    "grColorCombine": "Typed bounded state contract in draw_contract.h; explicit supported arguments only; unsupported values fatal, no implicit success; immediate per-draw state snapshot",
+    "grAlphaCombine": "Typed bounded state contract in draw_contract.h; explicit supported arguments only; unsupported values fatal, no implicit success; immediate per-draw state snapshot",
+    "grEnable": "Typed bounded state contract in draw_contract.h; explicit supported arguments only; unsupported values fatal, no implicit success; immediate per-draw state snapshot",
+    "grDisable": "Bounded states plus SHAMELESS_PLUG disable retained at library scope before context; own profile has no manufacturer overlay; enable unsupported",
+    "grCoordinateSpace": "Typed bounded state contract in draw_contract.h; explicit supported arguments only; unsupported values fatal, no implicit success; immediate per-draw state snapshot",
+    "grRenderBuffer": "Typed bounded state contract in draw_contract.h; explicit supported arguments only; unsupported values fatal, no implicit success; immediate per-draw state snapshot",
+    "grVertexLayout": "Typed bounded state contract in draw_contract.h; explicit supported arguments only; unsupported values fatal, no implicit success; immediate per-draw state snapshot",
+    "grDepthBufferMode": "DISABLE,Z and pinned nGlide WINDOW/Q zero-bias W-triangle mapping; out-of-band depth coordinates fail; no W-to-Z alias",
+    "grDepthBufferFunction": "Typed bounded state contract in draw_contract.h; explicit supported arguments only; unsupported values fatal, no implicit success; immediate per-draw state snapshot",
+    "grDepthMask": "Typed bounded state contract in draw_contract.h; explicit supported arguments only; unsupported values fatal, no implicit success; immediate per-draw state snapshot",
+    "grAlphaBlendFunction": "Typed bounded state contract in draw_contract.h; explicit supported arguments only; unsupported values fatal, no implicit success; immediate per-draw state snapshot",
+    "grClipWindow": "Typed bounded state contract in draw_contract.h; explicit supported arguments only; unsupported values fatal, no implicit success; immediate per-draw state snapshot",
+    "grCullMode": "Typed bounded state contract in draw_contract.h; explicit supported arguments only; unsupported values fatal, no implicit success; immediate per-draw state snapshot",
+    "grTexFilterMode": "Typed bounded state contract in draw_contract.h; explicit supported arguments only; unsupported values fatal, no implicit success; immediate per-draw state snapshot",
+    "grTexClampMode": "Typed bounded state contract in draw_contract.h; explicit supported arguments only; unsupported values fatal, no implicit success; immediate per-draw state snapshot",
+    "grTexMipMapMode": "DISABLE/NEAREST, LOD blend FALSE, only validated single-level source; both select the sole supplied level; chains, LOD blend and dither mode remain unsupported",
+    "grTexLodBiasValue": "Typed bounded state contract in draw_contract.h; explicit supported arguments only; unsupported values fatal, no implicit success; immediate per-draw state snapshot",
+    "grAlphaTestReferenceValue": "Typed bounded state contract in draw_contract.h; explicit supported arguments only; unsupported values fatal, no implicit success; immediate per-draw state snapshot",
+    "grAlphaTestFunction": "Typed bounded state contract in draw_contract.h; explicit supported arguments only; unsupported values fatal, no implicit success; immediate per-draw state snapshot",
+    "grChromakeyMode": "Typed bounded state contract in draw_contract.h; explicit supported arguments only; unsupported values fatal, no implicit success; immediate per-draw state snapshot",
+    "grFogMode": "DISABLE(0) and TABLE_ON_Q(2), Original only; screen-linear global Q from clip reciprocal; other fog modes/modifiers fatal",
+    "grDitherMode": "Own linear RGB8 profile: retain enum0/1/2; map0 to GL_DITHER disabled,1/2 to enabled as pinned nGlide D3D boolean; no invented565 quantizer/Bayer pattern, no GPU pattern identity claim",
+    "grDepthBiasLevel": "Typed bounded state contract in draw_contract.h; explicit supported arguments only; unsupported values fatal, no implicit success; immediate per-draw state snapshot",
+    "grBufferClear": "Checked selected FBO, clipping and depth write/enable state; ARGB color, alpha8 and unsigned16 depth",
+    "grTexDownloadMipMapLevelPartial": "TMU0 RGB565/ARGB1555/ARGB4444 one square LOD0..8 BOTH full-level rows; little-endian compact data, owned exact packed upload, transactional range/format checks; precise failure reason; partial rows and chains unsupported",
+    "grTexSource": "Resident single-level descriptor dimensions AND format must match; RGB565/ARGB1555/ARGB4444, TMU0 BOTH only",
+    "grDrawLine": "WINDOW non-AA major-axis one-pixel triangle strip; endpoint layout, affine color/perspective ST, line-specific zero-bias W depth, scissor, alpha/blend; no triangle culling; GL edge rules not certified pixel-identical to D3D9",
+    "grDrawTriangle": "Five explicitly active window layout parameters, ARGB32, finite Q>0, Z0..65535, perspective ST and screen-affine color; real GPU triangle with snapshotted bounded state",
+    "grChromakeyValue": "Stores the ARGB-profile RGB key; current subset accepts chromakey DISABLE only; no discarded texels when keying is off",
+    "grFogColorValue": "Context ARGB color; RGB fog mix after texture/color and before framebuffer blend; alpha unchanged",
+    "guGammaCorrectionRGB": "Three float stdcall arguments; exactly1,1,1 identity gamma, retained state; other gamma requests fatal",
+    "grBufferSwap": "Rotate actual front/back color images, blit to opaque default framebuffer; intervals0/1 submitted, browser owns display cadence; no synchronous-refresh claim",
+    "grLfbLock": "Idle READ/WRITE independently locked, same-buffer shared guest RGB565 staging, full surface upper-left, ANY resolves565, pixelPipelineFALSE; real synchronous GPU read, other modes FALSE; output committed only after success",
+    "grLfbUnlock": "Matching type/buffer/owner; writes publish changed pixels only via color blit, preserve depth and unchanged RGBA precision; read unlock never publishes; final unlock invalidates guest pointer",
+    "grFinish": "Actual owner-context glFinish via SDK synchronous proxy; completion, not flush or browser-compositor timing",
+    "grFogTable": "Owned 64-byte GrFog table, Q interval interpolation, per-draw uniforms; mapped guest pointer validated"
+  },
+  "source": "https://raw.githubusercontent.com/sezero/glide/master/glide3x/h3/glide3/src/glide.h",
+  "notation": "U=u32, I=i32/enumeration, F=float32, P=guest pointer32, B=BOOL32, A=alpha8 in one 4-byte ABI slot, V=void. Every parameter occupies 4 x86 stack bytes; normal exported Glide calls are stdcall. A pointer is never a native host pointer.",
+  "structures": {
+    "GrTexInfo": {
+      "size": 20,
+      "fields": {
+        "smallLodLog2": 0,
+        "largeLodLog2": 4,
+        "aspectRatioLog2": 8,
+        "format": 12,
+        "dataGuestPointer": 16
+      }
+    },
+    "GrResolution": {
+      "size": 16,
+      "fields": {
+        "resolution": 0,
+        "refresh": 4,
+        "numColorBuffers": 8,
+        "numAuxBuffers": 12
+      }
+    },
+    "ObservedDriverVertex": {
+      "size": 32,
+      "fields": {
+        "x": 0,
+        "y": 4,
+        "z": 8,
+        "q": 12,
+        "packedARGB": 16,
+        "unselectedColorCopy": 20,
+        "s0": 24,
+        "t0": 28
+      }
+    },
+    "GrLfbInfo": {
+      "size": 20,
+      "fields": {
+        "size": 0,
+        "guestPointer": 4,
+        "strideInBytes": 8,
+        "writeMode": 12,
+        "origin": 16
+      }
+    }
+  },
+  "functions": [
+    [
+      "grGlideInit",
+      "V",
+      []
+    ],
+    [
+      "grGlideShutdown",
+      "V",
+      []
+    ],
+    [
+      "grSstSelect",
+      "V",
+      [
+        "I"
+      ]
+    ],
+    [
+      "grSstWinOpen",
+      "U",
+      [
+        "U",
+        "I",
+        "I",
+        "I",
+        "I",
+        "I",
+        "I"
+      ]
+    ],
+    [
+      "grSstWinClose",
+      "B",
+      [
+        "U"
+      ]
+    ],
+    [
+      "grAlphaTestReferenceValue",
+      "V",
+      [
+        "A"
+      ]
+    ],
+    [
+      "grTexDownloadTable",
+      "V",
+      [
+        "U",
+        "P"
+      ]
+    ],
+    [
+      "grRenderBuffer",
+      "V",
+      [
+        "I"
+      ]
+    ],
+    [
+      "grBufferClear",
+      "V",
+      [
+        "U",
+        "A",
+        "U"
+      ]
+    ],
+    [
+      "grBufferSwap",
+      "V",
+      [
+        "U"
+      ]
+    ],
+    [
+      "grFinish",
+      "V",
+      []
+    ],
+    [
+      "grClipWindow",
+      "V",
+      [
+        "U",
+        "U",
+        "U",
+        "U"
+      ]
+    ],
+    [
+      "grColorCombine",
+      "V",
+      [
+        "I",
+        "I",
+        "I",
+        "I",
+        "B"
+      ]
+    ],
+    [
+      "grAlphaCombine",
+      "V",
+      [
+        "I",
+        "I",
+        "I",
+        "I",
+        "B"
+      ]
+    ],
+    [
+      "grAlphaBlendFunction",
+      "V",
+      [
+        "I",
+        "I",
+        "I",
+        "I"
+      ]
+    ],
+    [
+      "grCullMode",
+      "V",
+      [
+        "I"
+      ]
+    ],
+    [
+      "grTexFilterMode",
+      "V",
+      [
+        "I",
+        "I",
+        "I"
+      ]
+    ],
+    [
+      "grDitherMode",
+      "V",
+      [
+        "I"
+      ]
+    ],
+    [
+      "grChromakeyMode",
+      "V",
+      [
+        "I"
+      ]
+    ],
+    [
+      "grAlphaTestFunction",
+      "V",
+      [
+        "I"
+      ]
+    ],
+    [
+      "grDepthBufferMode",
+      "V",
+      [
+        "I"
+      ]
+    ],
+    [
+      "grDepthBufferFunction",
+      "V",
+      [
+        "I"
+      ]
+    ],
+    [
+      "grDepthMask",
+      "V",
+      [
+        "B"
+      ]
+    ],
+    [
+      "grFogColorValue",
+      "V",
+      [
+        "U"
+      ]
+    ],
+    [
+      "grFogMode",
+      "V",
+      [
+        "I"
+      ]
+    ],
+    [
+      "grFogTable",
+      "V",
+      [
+        "P"
+      ]
+    ],
+    [
+      "grLfbLock",
+      "B",
+      [
+        "U",
+        "I",
+        "I",
+        "I",
+        "B",
+        "P"
+      ]
+    ],
+    [
+      "grLfbUnlock",
+      "B",
+      [
+        "U",
+        "I"
+      ]
+    ],
+    [
+      "grLfbWriteRegion",
+      "B",
+      [
+        "I",
+        "U",
+        "U",
+        "U",
+        "U",
+        "U",
+        "B",
+        "I",
+        "P"
+      ]
+    ],
+    [
+      "grLfbReadRegion",
+      "B",
+      [
+        "I",
+        "U",
+        "U",
+        "U",
+        "U",
+        "U",
+        "P"
+      ]
+    ],
+    [
+      "grDrawTriangle",
+      "V",
+      [
+        "P",
+        "P",
+        "P"
+      ]
+    ],
+    [
+      "grDrawLine",
+      "V",
+      [
+        "P",
+        "P"
+      ]
+    ],
+    [
+      "grDrawPoint",
+      "V",
+      [
+        "P"
+      ]
+    ],
+    [
+      "guGammaCorrectionRGB",
+      "V",
+      [
+        "F",
+        "F",
+        "F"
+      ]
+    ],
+    [
+      "grDepthBiasLevel",
+      "V",
+      [
+        "I"
+      ]
+    ],
+    [
+      "grTexMipMapMode",
+      "V",
+      [
+        "I",
+        "I",
+        "B"
+      ]
+    ],
+    [
+      "grTexCombine",
+      "V",
+      [
+        "I",
+        "I",
+        "I",
+        "I",
+        "I",
+        "B",
+        "B"
+      ]
+    ],
+    [
+      "grTexCalcMemRequired",
+      "U",
+      [
+        "I",
+        "I",
+        "I",
+        "I"
+      ]
+    ],
+    [
+      "grTexDownloadMipMap",
+      "V",
+      [
+        "I",
+        "U",
+        "U",
+        "P"
+      ]
+    ],
+    [
+      "grTexMinAddress",
+      "U",
+      [
+        "I"
+      ]
+    ],
+    [
+      "grTexMaxAddress",
+      "U",
+      [
+        "I"
+      ]
+    ],
+    [
+      "grTexSource",
+      "V",
+      [
+        "I",
+        "U",
+        "U",
+        "P"
+      ]
+    ],
+    [
+      "grTexClampMode",
+      "V",
+      [
+        "I",
+        "I",
+        "I"
+      ]
+    ],
+    [
+      "grTexLodBiasValue",
+      "V",
+      [
+        "I",
+        "F"
+      ]
+    ],
+    [
+      "grGet",
+      "U",
+      [
+        "U",
+        "U",
+        "P"
+      ]
+    ],
+    [
+      "grGetString",
+      "P",
+      [
+        "U"
+      ]
+    ],
+    [
+      "grAADrawTriangle",
+      "V",
+      [
+        "P",
+        "P",
+        "P",
+        "B",
+        "B",
+        "B"
+      ]
+    ],
+    [
+      "grChromakeyValue",
+      "V",
+      [
+        "U"
+      ]
+    ],
+    [
+      "grEnable",
+      "V",
+      [
+        "U"
+      ]
+    ],
+    [
+      "grDisable",
+      "V",
+      [
+        "U"
+      ]
+    ],
+    [
+      "grErrorSetCallback",
+      "V",
+      [
+        "P"
+      ]
+    ],
+    [
+      "grTexDownloadMipMapLevelPartial",
+      "B",
+      [
+        "I",
+        "U",
+        "I",
+        "I",
+        "I",
+        "I",
+        "U",
+        "P",
+        "I",
+        "I"
+      ]
+    ],
+    [
+      "grVertexLayout",
+      "V",
+      [
+        "U",
+        "I",
+        "U"
+      ]
+    ],
+    [
+      "grCoordinateSpace",
+      "V",
+      [
+        "U"
+      ]
+    ],
+    [
+      "grQueryResolutions",
+      "I",
+      [
+        "P",
+        "P"
+      ]
+    ],
+    [
+      "grGetProcAddress",
+      "P",
+      [
+        "P"
+      ]
+    ]
+  ]
+}

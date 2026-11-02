@@ -3,6 +3,7 @@
 
 #include <lib/winapp.h>
 #include <string>
+#include <atomic>
 
 namespace win32
 {
@@ -15,6 +16,11 @@ public:
 
     void lock();
     void unlock();
+    bool heldByCurrentThread() const;
+    // Opt-in before any guest threads start. Other Win32/resource mutexes
+    // retain their existing SDL semantics.
+    void enableFairAdmission(SDL_Semaphore* queuedObserver = nullptr);
+    unsigned waitingCount() const;
 
     x86::reg32 getResourceIndex() const { return m_resourceIndex; }
 
@@ -23,6 +29,11 @@ private:
     std::string m_name;
     x86::reg32  m_owner;
     x86::reg32  m_count;
+    SDL_Condition* m_admission = nullptr;
+    SDL_Semaphore* m_queuedObserver = nullptr; // isolated scheduling fixture only
+    std::atomic<SDL_ThreadID> m_hostOwner{0};
+    uint32_t m_ownerEntry = 0;
+    uint64_t m_nextTicket = 0, m_servingTicket = 0;
 #ifdef NFS_WEB_PERFORMANCE
     double m_holdStart = 0;
 #endif

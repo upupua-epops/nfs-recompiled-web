@@ -1,0 +1,121 @@
+<!doctype html><meta charset="utf-8"><title>One-frame capture GPU regression</title>
+<button id="start">Run capture checks</button><pre id="status">Ready</pre><canvas id="canvas" width="160" height="144"></canvas>
+<script>/*CAPTURE_LIBRARY*/</script>
+<script>
+'use strict';window.probeLog=[];const log=x=>{probeLog.push(x);document.querySelector('#status').textContent=x;};
+document.querySelector('#start').onclick=async()=>{try{
+const g=document.querySelector('canvas').getContext('webgl2',{alpha:false,antialias:false,depth:true});if(!g)throw Error('No WebGL2');
+const savedDraw=g.drawArrays,savedClear=g.clear;
+const shader=(type,s)=>{const a=g.createShader(type);g.shaderSource(a,s);g.compileShader(a);if(!g.getShaderParameter(a,g.COMPILE_STATUS))throw Error(g.getShaderInfoLog(a));return a;};
+const vs=`#version 300 es
+precision highp float;layout(location=0) in vec4 position;layout(location=1) in vec4 color;uniform vec2 viewport;out vec4 affineColor;void main(){float q=position.w;vec2 ndc=vec2(2.0*position.x/viewport.x-1.0,1.0-2.0*position.y/viewport.y);gl_Position=vec4(ndc,position.z*2.0-1.0,1.0)/q;affineColor=color/q;}`;
+const fs=`#version 300 es
+precision highp float;in vec4 affineColor;uniform ivec2 combine;uniform int alphaFunction;uniform float alphaReference;out vec4 result;void main(){result=clamp(affineColor*gl_FragCoord.w,0.0,1.0);if(combine.x!=0||combine.y!=0)result.rgb*=.5;if(alphaFunction==4 && result.a<=alphaReference)discard;}`;
+const program=g.createProgram();g.attachShader(program,shader(g.VERTEX_SHADER,vs));g.attachShader(program,shader(g.FRAGMENT_SHADER,fs));g.linkProgram(program);if(!g.getProgramParameter(program,g.LINK_STATUS))throw Error(g.getProgramInfoLog(program));
+g.useProgram(program);const af=g.getUniformLocation(program,'alphaFunction'),ar=g.getUniformLocation(program,'alphaReference');g.uniform2f(g.getUniformLocation(program,'viewport'),160,120);g.uniform1i(af,7);g.uniform1f(ar,0);
+const vao=g.createVertexArray(),vbo=g.createBuffer();g.bindVertexArray(vao);g.bindBuffer(g.ARRAY_BUFFER,vbo);g.enableVertexAttribArray(0);g.vertexAttribPointer(0,4,g.FLOAT,false,40,0);g.enableVertexAttribArray(1);g.vertexAttribPointer(1,4,g.FLOAT,false,40,16);
+const fbo=g.createFramebuffer(),tex=g.createTexture(),depth=g.createRenderbuffer();g.bindTexture(g.TEXTURE_2D,tex);g.texImage2D(g.TEXTURE_2D,0,g.RGBA8,160,120,0,g.RGBA,g.UNSIGNED_BYTE,null);g.bindFramebuffer(g.FRAMEBUFFER,fbo);g.framebufferTexture2D(g.FRAMEBUFFER,g.COLOR_ATTACHMENT0,g.TEXTURE_2D,tex,0);g.bindRenderbuffer(g.RENDERBUFFER,depth);g.renderbufferStorage(g.RENDERBUFFER,g.DEPTH_COMPONENT24,160,120);g.framebufferRenderbuffer(g.FRAMEBUFFER,g.DEPTH_ATTACHMENT,g.RENDERBUFFER,depth);if(g.checkFramebufferStatus(g.FRAMEBUFFER)!==g.FRAMEBUFFER_COMPLETE)throw Error('Synthetic FBO failed');
+g.viewport(0,0,160,120);g.disable(g.SCISSOR_TEST);g.clearColor(.2,.4,.8,1);g.clearDepth(.4);g.depthMask(true);g.clear(g.COLOR_BUFFER_BIT|g.DEPTH_BUFFER_BIT);
+g.enable(g.SCISSOR_TEST);g.scissor(4,74,152,15);g.clearColor(0,0,0,1);g.clear(g.COLOR_BUFFER_BIT);g.disable(g.SCISSOR_TEST);
+// Deliberately hostile pack state and a backing taller than the virtual FBO.
+g.pixelStorei(g.PACK_ALIGNMENT,8);g.pixelStorei(g.PACK_ROW_LENGTH,180);g.pixelStorei(g.PACK_SKIP_ROWS,2);
+let result=null;const capture=new NfsFrameCapture.Capture(g,{finish:r=>result=r});capture.start();capture.notify(160,120);
+g.bindFramebuffer(g.READ_FRAMEBUFFER,fbo);g.bindFramebuffer(g.DRAW_FRAMEBUFFER,null);g.blitFramebuffer(0,0,160,120,0,0,160,120,g.COLOR_BUFFER_BIT,g.NEAREST);
+if(capture.phase!=='recording')throw Error('Dynamic seed failed '+capture.phase);
+g.bindFramebuffer(g.FRAMEBUFFER,fbo);g.clearColor(.2,.4,.8,1);g.depthMask(true);g.clear(g.COLOR_BUFFER_BIT|g.DEPTH_BUFFER_BIT);g.depthMask(false);
+let serial=0;const quad=(color,z=.2)=>{
+ const points=[[0,0],[160,0],[160,100],[0,100]];
+ for(const ids of [[0,1,2],[2,3,0]]){
+  const a=new Float32Array(38);let n=0;for(const index of ids){a.set([points[index][0],points[index][1],z,.000667,...color,0,0],n*10);n++;}
+  new Uint32Array(a.buffer,120).set([NfsFrameCapture.MAGIC,1,0x1003480,serial,serial*2+(ids[0]===2?1:0),1,0,3]);g.bufferData(g.ARRAY_BUFFER,a,g.STREAM_DRAW);g.drawArrays(g.TRIANGLES,0,3);
+ }++serial;
+};
+g.disable(g.DEPTH_TEST);quad([.25,.5,1,1]);quad([0,0,0,1]);
+g.uniform1i(af,4);quad([1,0,0,0]);g.uniform1i(af,7);
+g.enable(g.DEPTH_TEST);g.depthFunc(g.LESS);g.depthMask(true);quad([0,1,0,1],.9);g.disable(g.DEPTH_TEST);g.depthMask(false);
+g.enable(g.SCISSOR_TEST);g.scissor(0,0,2,2);quad([1,1,1,1]);g.disable(g.SCISSOR_TEST);
+g.colorMask(false,false,false,false);quad([1,1,1,1]);g.colorMask(true,true,true,true);
+g.enable(g.BLEND);g.blendFuncSeparate(g.SRC_ALPHA,g.ONE_MINUS_SRC_ALPHA,g.ONE,g.ZERO);quad([1,0,0,.5]);g.disable(g.BLEND);quad([0,0,0,1]);
+capture.notify(160,120,{attempted:16,culled:0,rejected:[],synthetic:true});
+g.bindFramebuffer(g.READ_FRAMEBUFFER,fbo);g.bindFramebuffer(g.DRAW_FRAMEBUFFER,null);g.blitFramebuffer(0,0,160,120,0,0,160,120,g.COLOR_BUFFER_BIT,g.NEAREST);
+for(let i=0;!result && i<100;i++){await new Promise(r=>setTimeout(r,20));if(capture.phase==='pending')capture.collect();}
+if(!result)throw Error('GPU query result timeout');window.captureResult=result;
+const check=(yes,message)=>{if(!yes)throw Error(message);};
+check(result.complete,'Incomplete capture '+JSON.stringify(result.unsupported));check(result.candidateStillBlack.every(Boolean),'Candidate not black at end');check(result.presentationDifferentRGBPixels===0,'Copy mismatch');
+check(result.canvasSize[1]===144 && result.height===120,'Virtual/backing distinction lost');
+check(g.getParameter(g.PACK_ALIGNMENT)===8 && g.getParameter(g.PACK_ROW_LENGTH)===180 && g.getParameter(g.PACK_SKIP_ROWS)===2,'Pack state not restored');
+const draws=result.events.filter(e=>e.kind==='draw');
+check(draws.some(e=>e.nativeCall===2 && Object.values(e.tests).some(t=>t.rasterWithoutScissor&&!t.alphaWithoutDepthOrScissor)),'Alpha rejection not distinguished');
+check(draws.some(e=>e.nativeCall===3 && Object.values(e.tests).some(t=>t.alphaWithoutDepthOrScissor&&!t.alphaAndDepthWithoutScissor)),'Depth rejection not distinguished');
+check(draws.some(e=>e.nativeCall===5 && e.state.colorMask.every(x=>!x) && Object.values(e.samples).every(s=>JSON.stringify(s.before)===JSON.stringify(s.after))),'Color mask changed');
+check(draws.some(e=>e.nativeCall===6 && Object.values(e.samples).some(s=>s.after[0]>100 && s.before[0]===0)),'Blend transition not captured');
+check(g.drawArrays===savedDraw && g.clear===savedClear,'Wrappers not removed');
+const query=g.createQuery();g.beginQuery(g.ANY_SAMPLES_PASSED,query);let refused=false;
+try{new NfsFrameCapture.Capture(g).start();}catch(_){refused=true;}g.endQuery(g.ANY_SAMPLES_PASSED);g.deleteQuery(query);check(refused,'Nested query not rejected');
+const cancelled=new NfsFrameCapture.Capture(g);cancelled.start();cancelled.cancel();check(g.drawArrays===savedDraw,'Cancel left wrappers');
+g.bindFramebuffer(g.FRAMEBUFFER,fbo);g.clearColor(.1,.3,.7,1);g.clear(g.COLOR_BUFFER_BIT);
+let empty=null;const noBand=new NfsFrameCapture.Capture(g,{finish:r=>empty=r});noBand.start();noBand.notify(160,120);
+g.bindFramebuffer(g.READ_FRAMEBUFFER,fbo);g.bindFramebuffer(g.DRAW_FRAMEBUFFER,null);g.blitFramebuffer(0,0,160,120,0,0,160,120,g.COLOR_BUFFER_BIT,g.NEAREST);
+check(empty?.selection.points.length===0,'No-band case invented coordinates');
+check(empty?.selection.canvasCandidates?.length>0 && empty.images.seedCanvas?.height===144,'Default-only black region/backing mismatch not reported');
+// Regression for the manual log: bright RGB with alpha=0 is absent from the
+// RGB-black detector, and ordinary Canvas2D PNG export destroys its hidden RGB.
+g.bindFramebuffer(g.FRAMEBUFFER,fbo);g.clearColor(.25,.5,.75,1);g.clear(g.COLOR_BUFFER_BIT);
+g.enable(g.SCISSOR_TEST);g.scissor(4,74,152,15);g.clearColor(.25,.5,.75,0);g.clear(g.COLOR_BUFFER_BIT);g.disable(g.SCISSOR_TEST);
+let alphaResult=null;const alphaCapture=new NfsFrameCapture.Capture(g,{finish:r=>alphaResult=r});alphaCapture.start();alphaCapture.notify(160,120);
+g.bindFramebuffer(g.READ_FRAMEBUFFER,fbo);g.bindFramebuffer(g.DRAW_FRAMEBUFFER,null);g.blitFramebuffer(0,0,160,120,0,0,160,120,g.COLOR_BUFFER_BIT,g.NEAREST);
+check(alphaCapture.selection?.criterion==='zero-alpha','Bright transparent band was missed');
+g.bindFramebuffer(g.FRAMEBUFFER,fbo);g.enable(g.SCISSOR_TEST);g.scissor(4,74,152,15);g.clearColor(.25,.5,.75,0);g.clear(g.COLOR_BUFFER_BIT);g.disable(g.SCISSOR_TEST);
+alphaCapture.notify(160,120,{attempted:0,culled:0,synthetic:true});
+g.bindFramebuffer(g.READ_FRAMEBUFFER,fbo);g.bindFramebuffer(g.DRAW_FRAMEBUFFER,null);g.blitFramebuffer(0,0,160,120,0,0,160,120,g.COLOR_BUFFER_BIT,g.NEAREST);
+for(let i=0;!alphaResult&&i<100;i++){await new Promise(r=>setTimeout(r,20));if(alphaCapture.phase==='pending')alphaCapture.collect();}
+check(alphaResult?.traceRecorded&&alphaResult.complete,'Alpha-selected frame missing');
+check(alphaResult.candidateStillMatches.every(Boolean)&&alphaResult.candidateStillBlack.every(x=>!x),'Raw alpha/RGB predicates conflated');
+check(alphaResult.seedPointPixels.every(p=>p[0]>=63&&p[1]>=127&&p[2]>=190&&p[3]===0),'Original hidden RGB was not retained');
+check(alphaResult.presentationDifferentRGBPixels===0&&alphaResult.presentationDifferentAlphaPixels>0,'Opaque default/virtual alpha distinction lost');
+const decoded=new Image();decoded.src=alphaResult.images.seed.png;await decoded.decode();const roundtrip=document.createElement('canvas');roundtrip.width=160;roundtrip.height=120;const rc=roundtrip.getContext('2d');rc.drawImage(decoded,0,0);const point=alphaResult.selection.points[0],pixel=rc.getImageData(point.x,point.y,1,1).data;
+check(pixel[0]>=63&&pixel[1]>=127&&pixel[2]>=190&&pixel[3]===255,'Opaque RGB diagnostic PNG lost hidden RGB');
+check(alphaResult.images.seed.zeroAlphaPixels===152*15,'Raw alpha population changed');
+window.alphaCaptureResult=alphaResult;
+// Region discovery uses the actual scissor/local-color shader, not the game's
+// captured224,2..416,67 coordinates. No black pixels are required.
+g.bindFramebuffer(g.FRAMEBUFFER,fbo);g.useProgram(program);g.uniform2i(g.getUniformLocation(program,'combine'),0,0);g.uniform1i(af,7);g.disable(g.BLEND);g.disable(g.DEPTH_TEST);g.colorMask(true,true,true,true);g.depthMask(false);
+let mirrorResult=null;const mirrorCapture=new NfsFrameCapture.Capture(g,{finish:r=>mirrorResult=r},'mirror');mirrorCapture.start();mirrorCapture.notify(160,120);
+const publish=()=>{g.disable(g.SCISSOR_TEST);g.bindFramebuffer(g.READ_FRAMEBUFFER,fbo);g.bindFramebuffer(g.DRAW_FRAMEBUFFER,null);g.blitFramebuffer(0,0,160,120,0,0,160,120,g.COLOR_BUFFER_BIT,g.NEAREST);};
+publish();check(mirrorCapture.phase==='locating'&&mirrorCapture.events.length===0,'Discovery recorded a fake frame');
+g.bindFramebuffer(g.FRAMEBUFFER,fbo);g.enable(g.SCISSOR_TEST);g.scissor(40,94,80,24);quad([.4,.6,.8,1]);mirrorCapture.notify(160,120);publish();
+check(mirrorCapture.phase==='recording'&&mirrorCapture.selection.rect.top===2&&mirrorCapture.selection.rect.left===40,'Actual clipped region was not located');
+g.bindFramebuffer(g.FRAMEBUFFER,fbo);g.enable(g.SCISSOR_TEST);g.scissor(40,94,80,24);quad([.4,.6,.8,1]);
+for(const [x,color] of [[40,[.2,.1,.4,1]],[66,[.4,.3,.1,1]],[92,[.2,.1,.4,1]]]){g.scissor(x,94,28,24);quad(color);}
+mirrorCapture.notify(160,120,{attempted:8,culled:0,synthetic:true});publish();
+for(let i=0;!mirrorResult&&i<100;i++){await new Promise(r=>setTimeout(r,20));if(mirrorCapture.phase==='pending')mirrorCapture.collect();}window.mirrorCaptureResult=mirrorResult;
+check(mirrorResult?.complete&&mirrorResult.mirrorObservedInRecordedFrame,'Incomplete mirror trace '+JSON.stringify(mirrorResult?.unsupported));
+check(mirrorResult.selection.criterion==='mirror-region'&&mirrorResult.candidateStillMatches.every(Boolean),'Region persistence is not explicit');
+check(mirrorResult.finalPointPixels[0][2]>mirrorResult.finalPointPixels[0][0]&&mirrorResult.finalPointPixels[1][0]>mirrorResult.finalPointPixels[1][2],'Colored mirror cells were not retained');
+check(mirrorResult.events.some(e=>e.kind==='draw'&&e.samples[0]?.sourceRGBA8),'Source-vs-final sample missing');
+check(mirrorResult.presentationDifferentRGBPixels===0&&g.drawArrays===savedDraw,'Mirror capture altered publication or left hooks');window.mirrorCaptureResult=mirrorResult;
+let absent=null;const absentMirror=new NfsFrameCapture.Capture(g,{finish:r=>absent=r},'mirror');absentMirror.start();
+for(let i=0;i<3;i++){absentMirror.notify(160,120);publish();}
+check(absent?.complete===false&&absent.selection.points.length===0,'Missing mirror invented a region');
+// Exact clear/copy/color from the manual race, with only the window-alpha
+// creation attribute changed. Real compositor evidence is optionally captured
+// once by the probe runner; readPixels alone is explicitly insufficient.
+const comparison=document.createElement('div');comparison.style.cssText='display:flex;gap:24px;background:#222;color:white;padding:12px';document.body.prepend(comparison);
+window.compositionProof=[];
+for(const alpha of [true,false]){
+ const box=document.createElement('div'),label=document.createElement('div'),canvas=document.createElement('canvas');label.textContent='Canvas alpha='+alpha;canvas.width=128;canvas.height=80;canvas.style.cssText='width:128px;height:80px;background:black;display:block';box.append(label,canvas);comparison.append(box);
+ const gl=canvas.getContext('webgl2',{alpha,premultipliedAlpha:true,antialias:false,preserveDrawingBuffer:true});check(!!gl,'Composition context unavailable');
+ const fbos=[];for(let i=0;i<2;i++){const f=gl.createFramebuffer(),t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);gl.texStorage2D(gl.TEXTURE_2D,1,gl.RGBA8,128,80);gl.bindFramebuffer(gl.FRAMEBUFFER,f);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,t,0);check(gl.checkFramebufferStatus(gl.FRAMEBUFFER)===gl.FRAMEBUFFER_COMPLETE,'Composition FBO incomplete');fbos.push({f,t});}
+ gl.bindFramebuffer(gl.FRAMEBUFFER,fbos[0].f);gl.clearColor(120/255,182/255,239/255,0);gl.clear(gl.COLOR_BUFFER_BIT);
+ const read=f=>{const p=new Uint8Array(4);gl.bindFramebuffer(gl.READ_FRAMEBUFFER,f);gl.readPixels(64,40,1,1,gl.RGBA,gl.UNSIGNED_BYTE,p);return Array.from(p);};
+ const source=read(fbos[0].f);gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER,fbos[1].f);gl.blitFramebuffer(0,0,128,80,0,0,128,80,gl.COLOR_BUFFER_BIT,gl.NEAREST);
+ gl.bindFramebuffer(gl.READ_FRAMEBUFFER,fbos[1].f);gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER,null);gl.blitFramebuffer(0,0,128,80,0,0,128,80,gl.COLOR_BUFFER_BIT,gl.NEAREST);
+ const dest=read(null);check(JSON.stringify(source)===JSON.stringify([120,182,239,0]),'Guest sky clear modified');check(JSON.stringify(dest)===JSON.stringify([120,182,239,alpha?0:255]),'Window opacity conversion incorrect');
+ const c2=document.createElement('canvas');c2.width=128;c2.height=80;const ctx2=c2.getContext('2d');ctx2.fillStyle='black';ctx2.fillRect(0,0,128,80);ctx2.drawImage(canvas,0,0);const imagePixel=Array.from(ctx2.getImageData(64,40,1,1).data);
+ check(gl.getError()===gl.NO_ERROR,'Composition GL error');const rect=canvas.getBoundingClientRect();window.compositionProof.push({attributes:gl.getContextAttributes(),source,defaultPixel:dest,canvasSourceOverBlack:imagePixel,centerCSS:[rect.x+64,rect.y+40]});
+ for(const {f,t} of fbos){gl.deleteFramebuffer(f);gl.deleteTexture(t);}
+}
+check(g.getError()===g.NO_ERROR,'GL error after trace');
+log('FRAME-CAPTURE-GPU-PASS: RGB/zero-alpha band; opaque diagnostic PNG retains hidden RGB; real coverage/alpha/depth queries; masks, blend, native quad markers, before/after/source history, exact RGB and separate alpha presentation, restored methods. Synthetic GL pattern, NOT DLL/game capture.');
+}catch(e){log('FRAME-CAPTURE-GPU-FAIL: '+String(e)+'\n'+e.stack);}};
+</script>

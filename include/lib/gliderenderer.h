@@ -4,6 +4,7 @@
 #include <lib/winapp.h>
 #include <lib/glidefog.h>
 #include <lib/glidetexturetrace.h>
+#include <lib/glidetexture.h>
 #include <winapi/types.h>
 
 namespace win32
@@ -83,6 +84,7 @@ public:
     void setAlphaBlendDst(AlphaBlend method);
     void setColorFactor(float colorFactor);
     void setAlphaFactor(float alphaFactor);
+    void setTextureClamp(x86::reg32 s,x86::reg32 t);
     void setFogMode(x86::reg32 mode);
     void setFogColor(x86::reg32 color);
     void setFogTable(const uint8_t* table,x86::reg32 guestSource=0);
@@ -118,6 +120,7 @@ private:
     int                     m_transform;
     int                     m_fogMode, m_fogColor, m_fogTable, m_fogLevel;
     GlideFog                m_fog;
+    GlideTextureAddress     m_textureAddress;
     x86::reg32              m_colorFormat;
     unsigned                m_fogReports=0;
     bool                    m_reportFogDraw=true;

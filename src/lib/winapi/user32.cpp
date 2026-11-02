@@ -7,6 +7,7 @@
 #include <lib/webdiagnostics.h>
 #include <lib/displaycontext.h>
 #include <winapi/kernel32.h>
+#include <lib/pauseaudit.h>
 
 namespace win32 { namespace user32
 {
@@ -220,6 +221,7 @@ LRESULT DispatchMessageA(WinApplication* app, x86::CPU& cpu,
                          const MSG *lpMsg)
 {
     x86::reg32 handler = win32::Window::getMessageHandler();
+    pauseaudit::key(14,lpMsg->message,lpMsg->wParam);
     cpu.esp -= 20;
     app->getMemory<x86::reg32>(cpu.esp + 16) = lpMsg->lParam;
     app->getMemory<x86::reg32>(cpu.esp + 12) = lpMsg->wParam;
@@ -227,6 +229,7 @@ LRESULT DispatchMessageA(WinApplication* app, x86::CPU& cpu,
     app->getMemory<x86::reg32>(cpu.esp + 4) = lpMsg->hWindow;
     app->getMemory<x86::reg32>(cpu.esp + 0) = handler;
     app->dynamic_call(handler, cpu);
+    pauseaudit::key(15,lpMsg->message,lpMsg->wParam);
     return x86::sreg32(cpu.eax);
 }
 
@@ -328,7 +331,9 @@ BOOL GetMessageA(WinApplication* app, x86::CPU& cpu,
     win32::Window* window = lpMsg->hWindow ? dynamic_cast<win32::Window*>(app->getResource(lpMsg->hWindow)) : nullptr;
     app->unlockContext(cpu);
     BOOL result = win32::Window::getMessage(cpu, lpMsg, window, wMsgFilterMin, wMsgFilterMax);
+    pauseaudit::key(12,lpMsg->message,lpMsg->wParam);
     app->lockContext(cpu);
+    pauseaudit::key(13,lpMsg->message,lpMsg->wParam);
     return result;
 }
 

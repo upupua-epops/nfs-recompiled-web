@@ -4,6 +4,7 @@
 #include <lib/winapp.h>
 #include <string>
 #include <map>
+#include <utility>
 
 namespace win32
 {
@@ -43,15 +44,18 @@ class LibraryHandle : public GenericResource
 {
 public:
     LibraryHandle(const char* name);
-    explicit LibraryHandle(Library* library) : m_library(library) {}
+    explicit LibraryHandle(Library* library, std::string path = {})
+        : m_library(library), m_path(std::move(path)) {}
     ~LibraryHandle();
 
     inline operator void*() const { return m_library; }
     inline Library* getLibrary() { return m_library; }
+    const std::string& path() const { return m_path; }
     void registerSymbols(win32::WinApplication* application);
 
 private:
     Library* m_library;
+    std::string m_path;
 };
 
 }

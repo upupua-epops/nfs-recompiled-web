@@ -1,7 +1,9 @@
 #include <lib/webperformance.h>
+#include <lib/pauseaudit.h>
 #include <lib/winapp.h>
 #include <lib/mutex.h>
 #include <lib/event.h>
+#include <lib/thread.h>
 #include <lib/library.h>
 #include <lib/file.h>
 #ifdef __EMSCRIPTEN__
@@ -181,7 +183,13 @@ bool WinApplication::bindLibraryPath(const char* path, const char* translatedLib
         SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "[modules] Cannot bind path=%s library=%s error=%u", path, translatedLibrary, error);
         return false;
     }
-    m_libraryPaths[File::resolvePath(path)] = library;
+    const auto resolved=File::resolvePath(path);
+    m_libraryPaths[resolved] = library;
+    std::string filename=path;
+    std::replace(filename.begin(),filename.end(),'/','\\');
+    if (filename.size()<2 || filename[1]!=':')
+        filename="C:" + (filename.empty() || filename[0]!='\\' ? std::string("\\") : std::string()) + filename;
+    m_libraryFileNames[resolved]=filename;
     SDL_Log("[modules] Bound verified staged path=%s to translated library=%s", path, translatedLibrary);
     return true;
 }
@@ -192,6 +200,62 @@ Library* WinApplication::resolveLibrary(const char* name)
     if (!std::strchr(name, '\\') && !std::strchr(name, '/')) return Library::findLibrary(name);
     auto found = m_libraryPaths.find(File::resolvePath(name));
     return found == m_libraryPaths.end() ? nullptr : found->second;
+}
+
+std::string WinApplication::libraryPath(const char* name, Library* library)
+{
+    if (!name || !library) return {};
+    const auto resolved=File::resolvePath(name);
+    auto found=m_libraryPaths.find(resolved);
+    if (found!=m_libraryPaths.end() && found->second==library)
+        return m_libraryFileNames.at(resolved);
+    // A bare translated name can refer to a verified staged image. Do not
+    // guess when the same implementation has several possible image paths.
+    std::string result;
+    for (const auto& binding:m_libraryPaths)
+        if (binding.second==library)
+        {
+            const auto& filename=m_libraryFileNames.at(binding.first);
+            if (!result.empty() && result!=filename) return {};
+            result=filename;
+        }
+    return result;
+}
+
+bool WinApplication::moduleFileName(x86::reg32 handle, std::string& path)
+{
+    if (!handle || handle==1)
+    {
+        path=getAppNameRaw();
+        std::replace(path.begin(),path.end(),'/','\\');
+        if (path.size()<2 || path[1]!=':')
+            path="C:" + (path.empty() || path[0]!='\\' ? std::string("\\") : std::string()) + path;
+        return true;
+    }
+    auto* module=dynamic_cast<LibraryHandle*>(getResource(handle));
+    if (!module || module->path().empty()) return false;
+    path=module->path();
+    return true;
+}
+
+x86::reg32 WinApplication::findLoadedModule(const char* name)
+{
+    if (!name) return 0;
+    std::string requested=name;
+    std::replace(requested.begin(),requested.end(),'/','\\');
+    const bool bare=requested.find('\\')==std::string::npos && requested.find(':')==std::string::npos;
+    x86::reg32 result=0;
+    m_resourceContext->lock();
+    for (const auto& item:m_resources)
+    {
+        const auto* module=dynamic_cast<const LibraryHandle*>(item.second);
+        if (!module || module->path().empty()) continue;
+        const auto& path=module->path();
+        const auto compared=bare ? path.substr(path.find_last_of('\\')+1) : path;
+        if (!SDL_strcasecmp(compared.c_str(),requested.c_str())) {result=item.first;break;}
+    }
+    m_resourceContext->unlock();
+    return result;
 }
 
 x86::reg32 WinApplication::findLibraryHandle(Library* library)
@@ -248,17 +312,26 @@ MethodPtr WinApplication::replaceMethod(x86::reg32 pointer, Method method)
 
 int WinApplication::runThread(x86::CPU& cpu, x86::reg32 entryPoint, x86::reg32 parameter, bool threadLock)
 {
+    pauseaudit::ThreadScope observedEntry(entryPoint);
     if (!m_cpu.terminate)
     {
         win32::MemMap threadStorage(4096);
         win32::MemMap threadStack(1024 * 1024);
         cpu.init(threadStorage.getBlockStart(), entryPoint);
+        getMemory<x86::reg32>(cpu.efs + 4) = Thread::currentThreadId();
         getMemory<Mutex*>(cpu.efs + 8) = threadLock ? m_executionContext : nullptr;
         LockContext ctx(*this, cpu);
         if (entryPoint == 0x48ed30) webperf::timerEntered();
         cpu.esp = threadStack.getBlockStart() + threadStack.getBlockSize() - 8;
         getMemory<x86::reg32>(cpu.esp + 4) = parameter;
         getMemory<x86::reg32>(cpu.esp) = cpu.ip;
+        // Optional per-application guest TLS registration. Retire before FS and
+        // stack mappings are freed, including a normal early guest return.
+        struct Retirement {
+            WinApplication& app; x86::CPU& cpu; ThreadLifecycle callback;
+            ~Retirement() { if(callback) callback(app,cpu,false); }
+        } retirement{*this,cpu,m_threadLifecycle};
+        if(m_threadLifecycle) m_threadLifecycle(*this,cpu,true);
         dynamic_call(entryPoint, cpu);
         return int(cpu.eax);
     }
@@ -266,6 +339,11 @@ int WinApplication::runThread(x86::CPU& cpu, x86::reg32 entryPoint, x86::reg32 p
     {
         return 0;
     }
+}
+
+void WinApplication::enableFairExecutionAdmission(SDL_Semaphore* queuedObserver)
+{
+    m_executionContext->enableFairAdmission(queuedObserver);
 }
 
 void WinApplication::lockContext(const x86::CPU& cpu)
@@ -284,6 +362,7 @@ void WinApplication::unlockContext(const x86::CPU& cpu)
     NFS2_ASSERT(executionContext);
     if (executionContext)
     {
+        if(m_executionRelease)m_executionRelease(*this,cpu);
         executionContext->unlock();
     }
 }
@@ -293,6 +372,7 @@ void WinApplication::unmarkContext(const x86::CPU& cpu)
     Mutex* executionContext = getMemory<Mutex*>(cpu.efs + 8);
     if (executionContext)
     {
+        if(m_executionRelease)m_executionRelease(*this,cpu);
         executionContext->unlock();
         getMemory<Mutex*>(cpu.efs + 8) = nullptr;
     }
@@ -300,6 +380,13 @@ void WinApplication::unmarkContext(const x86::CPU& cpu)
     {
         NFS2_ASSERT(false);
     }
+}
+
+bool WinApplication::executionContextHeld(const x86::CPU& cpu)
+{
+    if(cpu.efs>0xfffffff0 || !MemMap::containsRange(cpu.efs,16))return false;
+    return getMemory<uint32_t>(cpu.efs+4)==Thread::currentThreadId() &&
+        getMemory<Mutex*>(cpu.efs+8)==m_executionContext && m_executionContext->heldByCurrentThread();
 }
 
 void WinApplication::terminate()

@@ -153,6 +153,7 @@ Renderer::~Renderer()
 
 void Renderer::setCurrent()
 {
+    m_application->hostGraphicsInterop(true);
     webperf::Scope measured(webperf::Context);
     bool success = SDL_GL_MakeCurrent(m_sdlWindow, static_cast<SDL_GLContext>(m_renderer));
 #ifdef __EMSCRIPTEN__
@@ -169,6 +170,7 @@ void Renderer::clearCurrent()
     traceWebGraphics("SDL_GL_MakeCurrent release", m_sdlWindow, nullptr, success, success ? nullptr : SDL_GetError());
 #endif
     NFS2_ASSERT(success);
+    m_application->hostGraphicsInterop(false);
 }
 
 bool Renderer::setVideoMode(x86::reg32 w, x86::reg32 h, x86::reg32 bpp)

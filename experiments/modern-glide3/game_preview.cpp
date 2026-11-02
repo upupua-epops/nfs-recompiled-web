@@ -1,0 +1,156 @@
+// First combined NFS/Modern THRASH preview. Session-only files, not the main route.
+#include <SDL3/SDL_main.h>
+#include <lib/file.h>
+#include <lib/registry.h>
+#include <web_build_info.h>
+#include "web_fog_menu.h"
+#include "runtime_api.h"
+#include "game_image_sections.h"
+#include "startup_image_trace.h"
+#include "race_clock_observer.h"
+#include "frame_capture_impl.h"
+#include <lib/pauseaudit.h>
+
+std::vector<win32::Section> glide3GameSections(std::vector<win32::Section> original) {
+    for(const auto& section:driver_probe::sections()) {
+        if(section.baseAddress<0x1000000)continue; // guards replaced by actual game images
+        for(const auto& prior:original)NFS2_ASSERT(uint64_t(section.baseAddress)+section.size<=prior.baseAddress || uint64_t(prior.baseAddress)+prior.size<=section.baseAddress);
+        original.push_back(section);
+    }
+    std::fprintf(stderr,"[glide3-game-map] combined sections=%zu end=0x%llx, mapped before guest heap\n",original.size(),(unsigned long long)(uint64_t(original.back().baseAddress)+original.back().size));
+    return original;
+}
+
+static std::optional<driver_glide3::BackendCatalog> measuredGameCatalog;
+extern "C" EMSCRIPTEN_KEEPALIVE int nfs_glide3_preview_capabilities() {
+    driver_glide3::WebGLDevice device;
+    if(!device.probe())return 0;
+    measuredGameCatalog=driver_glide3::BackendCatalog::discovery(device,driver_glide3::TextureArena::DefaultBudget);
+    device.destroy();
+    std::fprintf(stderr,"[glide3-game-discovery] scratch context verified and retired; physical SDL game context deferred until grSstWinOpen; catalog=%u\n",unsigned(bool(measuredGameCatalog)));
+    return measuredGameCatalog?1:0;
+}
+namespace driver_probe {
+static win32::MethodPtr originalEntry;
+static uint32_t moduleHandle;
+static uint32_t mainGuestFS;
+static win32::MethodPtr originalInputCreate;
+static void traceInputCreate(win32::WinApplication* app,x86::CPU& cpu) {
+    static unsigned reports=0;
+    const bool report=reports++<4;
+    const auto sp=cpu.esp;const auto registers=preserved(cpu);
+    const uint32_t output=app->getMemory<uint32_t>(sp+12);
+    const bool mapped=output && win32::MemMap::containsRange(output,4);
+    if(report)std::fprintf(stderr,"[glide3-input-create] FS=0x%x hinst=0x%x version=0x%x output=0x%x outer=0x%x before=0x%x esp=0x%x\n",cpu.efs,uint32_t(app->getMemory<uint32_t>(sp+4)),uint32_t(app->getMemory<uint32_t>(sp+8)),output,uint32_t(app->getMemory<uint32_t>(sp+16)),mapped?uint32_t(app->getMemory<uint32_t>(output)):0,sp);
+    originalInputCreate(app,cpu);
+    NFS2_ASSERT(cpu.esp==sp+20 && preserved(cpu)==registers);
+    const uint32_t object=mapped?uint32_t(app->getMemory<uint32_t>(output)):0;
+    const bool objectMapped=object && win32::MemMap::containsRange(object,4);
+    if(report)std::fprintf(stderr,"[glide3-input-created] HRESULT=0x%x object=0x%x vtable=0x%x mapped=%u popped=20 preserved=1\n",cpu.eax,object,objectMapped?uint32_t(app->getMemory<uint32_t>(object)):0,unsigned(objectMapped));
+}
+[[noreturn]] static void forbiddenLegacy(win32::WinApplication*,x86::CPU& cpu) {
+    std::fprintf(stderr,"[glide3-game-route-error] original Glide2 THRASH initialization requested ip=0x%x; profile refuses fallback/mixed rendering\n",cpu.ip);
+    std::fflush(stderr);std::abort();
+}
+static void guestCall(win32::WinApplication& app,x86::CPU& cpu,uint32_t entry,std::initializer_list<uint32_t> args) {
+    const auto stack=cpu.esp;const auto regs=preserved(cpu);
+    for(auto i=args.end();i!=args.begin();) {cpu.esp-=4;app.getMemory<uint32_t>(cpu.esp)=*--i;}
+    cpu.esp-=4;app.getMemory<uint32_t>(cpu.esp)=0xdecafbad;cpu.ip=entry;
+    app.dynamic_call(entry,cpu);NFS2_ASSERT(!cpu.terminate && cpu.esp==stack && preserved(cpu)==regs);
+}
+static void threadLife(win32::WinApplication& base,x86::CPU& cpu,bool start) {
+    auto& app=static_cast<DriverApp&>(base);
+    if(!start)app.endRenderEpoch();
+    if(!start && cpu.efs==mainGuestFS && app.graphics && app.graphics->borrowed()) {
+        app.lockGraphicsGate();
+        NFS2_ASSERT(app.executionContextHeld(cpu) && app.graphics->acquireSerializedSDL());
+        app.lfb.reset();app.raster.reset();app.graphics->destroy();app.textures.clear();app.glide.shutdown();SDL_UnlockMutex(app.graphicsGate);
+        std::fputs("[glide3-game-stop] normal primary guest exit retired its graphics\n",stderr);
+    }
+    if(start)app.tls.start(cpu.efs);else app.tls.finish(cpu.efs);
+    if(driver_glide3::diagnostics::report(driver_glide3::diagnostics::Threads))std::fprintf(stderr,"[glide3-game-thread] %s FS=0x%x guestId=%u host=%llu runtimeMain=%d registered=%zu\n",start?"enter":"leave",cpu.efs,uint32_t(app.getMemory<uint32_t>(cpu.efs+4)),(unsigned long long)SDL_GetCurrentThreadID(),emscripten_is_main_runtime_thread(),app.tls.contextCount());
+}
+static void entryWithAttach(win32::WinApplication* base,x86::CPU& cpu) {
+    mainGuestFS=cpu.efs;
+    const auto saved=cpu;
+    std::fprintf(stderr,"[glide3-game-load] DllMain PROCESS_ATTACH module=0x%x entry=0x1004342\n",moduleHandle);
+    guestCall(*base,cpu,0x1004342,{moduleHandle,1,0});NFS2_ASSERT(cpu.eax==1);
+    std::fputs("[glide3-game-load] DllMain returned1; entering real NFS entry 0x4f7fa0\n",stderr);
+    cpu=saved;originalEntry(base,cpu);
+}
+void prepareGameGraphics(DriverApp& app,x86::CPU& cpu) {
+    if(app.graphics && app.graphics->verified())return;
+    const uint32_t handle=app.getMemory<uint32_t>(0x100fcb8); // pinned state25 store
+    auto* window=dynamic_cast<win32::Window*>(app.getResource(handle));
+    if(!window || !app.graphics || !app.graphics->attachSDL(handle,window->nativeWindow(),window->acquireWebContext())) {
+        std::fprintf(stderr,"[glide3-game-context-failed] window=0x%x SDL=\"%s\"\n",handle,SDL_GetError());
+        unsupportedDraw("grGlideInit",&app,cpu,"could not attach/verify the real SDL owner context");
+    }
+    NFS2_ASSERT(app.graphics->verified() && app.graphics->maxTexture>=256);
+    auto actual=driver_glide3::BackendCatalog::measured(*app.graphics,app.textures.budget());
+    NFS2_ASSERT(actual && app.glide.attachVerifiedCatalog(std::move(*actual)));
+    std::fputs("[glide3-game-context] actual SDL/FBO provider meets previously verified discovery profile; lifecycle and callback retained\n",stderr);
+}
+}
+
+int main(int argc,char** argv) {
+    driver_glide3::cost::initialize();
+    NFS2_USE(argc);NFS2_USE(argv);
+    win32::File::setDataDirectory("/game");win32::File::setCdDirectory("/game");
+    if(!SDL_Init(SDL_INIT_EVENTS|SDL_INIT_VIDEO|SDL_INIT_AUDIO|SDL_INIT_JOYSTICK))return 1;
+    // The translated game presents an opaque desktop window. SDL3 defaults to
+    // an alpha-bearing canvas; exposing guest framebuffer alpha to the page
+    // compositor makes the untouched sky-clear region transparent. Request
+    // opacity before ANY DirectDraw/Glide shared window context is created.
+    // RGBA8 guest render targets and texture alpha remain unchanged.
+    if(!SDL_GL_SetAttribute(SDL_GL_ALPHA_SIZE,0)) {
+        std::fprintf(stderr,"[glide3-game-context-failed] requesting opaque SDL canvas: %s\n",SDL_GetError());
+        return 1;
+    }
+    std::fputs("[glide3-game-context-request] SDL_GL_ALPHA_SIZE=0 before shared context creation; guest RGBA8/texture alpha unchanged\n",stderr);
+    std::fprintf(stderr,"[build] %s integrated Modern Glide3; TEMPORARY MEMFS, no IDBFS; main route untouched\n",NFS_WEB_BUILD_ID);
+    win32::Library glide3("glide3x.dll");driver_probe::registerGlideContracts(glide3);
+    driver_glide3::WebGLDevice graphics;
+    graphics.startupImageTrace=driver_glide3::diagnostics::imageDetail;
+    {
+        NFS2_ASSERT(measuredGameCatalog);driver_probe::DriverApp app(*measuredGameCatalog);app.graphics=&graphics;glide3.registerSymbols(&app);
+        // Preserve recursive execution and pre-unlock graphics retirement.
+        // Queued input/timer entrants precede the pause renderer's next turn.
+        app.enableFairExecutionAdmission();win32::pauseaudit::enable();
+        std::fputs("[vm-admission] FIFO outer acquisitions; recursive ownership retained; no sleep/FPS/timer change; bounded pause audit enabled\n",stderr);
+        NFS2_ASSERT(app.bindLibraryPath("eacsnd.dll","eacsnd.dll"));
+        NFS2_ASSERT(app.bindLibraryPath("drivers\\softtri\\softtria.dll","softtria.dll"));
+        NFS2_ASSERT(app.bindLibraryPath("drivers\\nglide\\voodoo2a.dll","modern_glide3_thrash.dll"));
+        // The preserved game image still registers the old DLL. Its startup
+        // exports are forbidden in this profile, rather than allowing fallback.
+        const auto* legacy=win32::Library::findLibrary("voodoo2a.dll");NFS2_ASSERT(legacy);
+        for(const char* name:{"_THRASH_about@0","_THRASH_init@0","_THRASH_setvideomode@12"}) {
+            const auto symbol=(*legacy)[name];NFS2_ASSERT(symbol.first);
+            app.replaceMethod(symbol.first,{"preview forbids original Glide2 driver",driver_probe::forbiddenLegacy});
+        }
+        app.setThreadLifecycle(driver_probe::threadLife);
+        driver_probe::moduleHandle=app.findLoadedModule("drivers\\nglide\\voodoo2a.dll");
+        if(!driver_probe::moduleHandle) {
+            auto* module=app.resolveLibrary("drivers\\nglide\\voodoo2a.dll");NFS2_ASSERT(module);
+            driver_probe::moduleHandle=app.allocateResource(new win32::LibraryHandle(module,app.libraryPath("drivers\\nglide\\voodoo2a.dll",module)));
+        }
+        NFS2_ASSERT(driver_probe::moduleHandle);
+        for(unsigned i=0;i<4;++i) {
+            const win32::MethodPtr methods[]={&win32::Wrapper<decltype(&driver_probe::runtimeTlsAlloc),&driver_probe::runtimeTlsAlloc>::stdcall,&win32::Wrapper<decltype(&driver_probe::runtimeTlsFree),&driver_probe::runtimeTlsFree>::stdcall,&win32::Wrapper<decltype(&driver_probe::runtimeTlsGetValue),&driver_probe::runtimeTlsGetValue>::stdcall,&win32::Wrapper<decltype(&driver_probe::runtimeTlsSetValue),&driver_probe::runtimeTlsSetValue>::stdcall};
+            app.replaceMethod(0x400b73+i,{"preview shared TLS",methods[i]});
+        }
+        driver_probe::originalEntry=app.replaceMethod(0x4f7fa0,{"preview DllMain then real game",driver_probe::entryWithAttach});
+        // Pinned Modern IAT: no replacement of the API's implementation or ABI.
+        const uint32_t inputCreate=app.getMemory<uint32_t>(0x5347b8);NFS2_ASSERT(inputCreate==0x400ace);
+        driver_probe::originalInputCreate=app.replaceMethod(inputCreate,{"preview bounded input initialization trace",driver_probe::traceInputCreate});
+        nfs3hp::installWebFogMenu(app);
+        driver_probe::installStartupImageTrace(app);
+        app.addRegistryKey(win32::HKEY_LOCAL_MACHINE,"SOFTWARE\\Electronic Arts\\Need For Speed III","Thrash Driver",new win32::RegistryValue("voodoo2"));
+        app.execute();
+        app.raster.reset();graphics.destroy();
+    }
+    SDL_Quit();return 0;
+}
+
+extern "C" EMSCRIPTEN_KEEPALIVE void nfs_glide3_diagnostics_detail(int enabled) {driver_glide3::diagnostics::verbose=(enabled&1)!=0;driver_glide3::diagnostics::imageDetail=(enabled&2)!=0;driver_glide3::diagnostics::primitiveChecks=(enabled&4)!=0;driver_glide3::diagnostics::clearTrace=(enabled&8)!=0;driver_glide3::diagnostics::bridgeReuse=(enabled&16)==0;driver_glide3::diagnostics::serializedReuse=(enabled&32)==0;driver_glide3::diagnostics::batching=(enabled&64)==0;driver_glide3::diagnostics::deltaState=(enabled&128)==0;driver_glide3::diagnostics::ownershipReuse=(enabled&256)==0;driver_glide3::diagnostics::drawSampling=(enabled&512)==0;}
+extern "C" EMSCRIPTEN_KEEPALIVE const char* nfs_glide3_diagnostics_snapshot() {static std::string result;result=driver_glide3::diagnostics::snapshot();return result.c_str();}

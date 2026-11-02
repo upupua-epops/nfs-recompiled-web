@@ -1,0 +1,21 @@
+{
+  "profile": "modern-glide3-thrash-1.3.0-experimental",
+  "sha256": "f15f4f574ddd94b057c7b6e43c17c290d12baf9f362d34004c488487033c689b",
+  "size": 69120,
+  "machine": 332,
+  "imageBase": 1610612736,
+  "entryRVA": 17218,
+  "guestBase": 16777216,
+  "importTokenBase": 1879048192,
+  "namespace": "modern_glide3_thrash",
+  "owner": "modern_glide3_probe",
+  "dataRangesRVA": [
+    [4100, 4112, "Padding after the INT3/JMP trap; real callback starts at 0x1010"],
+    [4382, 4840, "Two padding bytes, 56 name/slot pairs consumed by 0x1097..0x10b8, zero terminator"],
+    [6320, 6360, "Wrapper-name/capability pairs consumed by 0x18f5..0x1923, including terminator"],
+    [17223, 17334, "Watcom copyright record after entry JMP, preceding real entry 0x43b6"]
+  ],
+  "callbacksRVA": [4112, 6208, 6272, 9104],
+  "splitInstructionsRVA": [18634, 18687],
+  "notes": "Pinned local binary only. Native VA = 0x60000000 + RVA; experimental guest VA = 0x01000000 + RVA. No Glide2 address hints. No runtime registration as voodoo2a.dll. All source bytes remain in section images."
+}

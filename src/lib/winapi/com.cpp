@@ -8,6 +8,7 @@
 #include <winapi/dsound/idirectsound.h>
 #include <winapi/dsound/idirectsoundbuffer.h>
 #include <winapi/dsound/idirectsound3dlistener.h>
+#include <cstdio>
 
 namespace win32 { namespace com
 {
@@ -18,6 +19,10 @@ static x86::reg32 s_firstFreeBlock = 0;
 
 x86::reg32 ComAlloc(WinApplication* app)
 {
+    // COM consumers (DirectInput/DirectSound) need not create DirectDraw first.
+    // Guest WinAPI calls hold the existing VM execution lock; initialize before
+    // publishing any interface. Never return address zero as a successful object.
+    if (!s_memory) NFS2_ASSERT(InitialiseComMemory(app));
     x86::reg32 result = s_firstFreeBlock;
     x86::reg32* memory = &app->getMemory<x86::reg32>(result);
     s_firstFreeBlock = *memory;
@@ -40,6 +45,8 @@ void ComFree(WinApplication* app, IUnknown* pointer)
 
 bool InitialiseComMemory(WinApplication* app)
 {
+    // A later DirectDrawCreate must reuse the pool and all live vtables/objects.
+    if (s_memory) return true;
     s_memory = new win32::MemMap(1024*1024*1);
     x86::reg32  blockOffset = 0;
     x86::reg8* blockStart = &app->getMemory<x86::reg8>(s_memory->getBlockStart());
@@ -62,6 +69,7 @@ bool InitialiseComMemory(WinApplication* app)
         *reinterpret_cast<x86::reg32*>(block) = s_memory->getBlockStart() + blockOffset + blockSize;
     }
 
+    std::fprintf(stderr,"[com-pool] initialized base=0x%x bytes=%u firstObject=0x%x; independent of graphics driver\n",s_memory->getBlockStart(),s_memory->getBlockSize(),s_firstFreeBlock);
     return true;
 }
 

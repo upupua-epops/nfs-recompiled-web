@@ -60,7 +60,7 @@ def analyze(text):
         original=row['factor']
         factor=0. if mode==0 or level==0 else original
         if factor is not None and level>=2:
-            factor=1. if factor==1 else -math.expm1(((2 if level==2 else 3 if level==3 else 5) if sample.get('formulaVersion')=='2' else (1.5 if level==2 else 2))*math.log1p(-factor))
+            factor=1. if factor==1 else -math.expm1(((2 if level==2 else 3 if level==3 else 5) if sample.get('formulaVersion') in ('2','3') else (1.5 if level==2 else 2))*math.log1p(-factor))
         implemented=float(sample['factorCPU']);uniform=float(sample['factorUniformCPU'])
         if factor is not None and max(abs(implemented-factor),abs(uniform-factor))>2e-6:raise ValueError('CPU/uniform fog factor differs from independent node search')
         rows.append(dict(row,hash=key,mode=mode,level=level,originalFactor=original,factor=factor,implemented=implemented,

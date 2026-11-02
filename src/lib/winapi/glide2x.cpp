@@ -1034,14 +1034,14 @@ static void grTexSource(WinApplication* app, x86::CPU& cpu, GrChipID_t tmu, uint
 
 static void grTexClampMode(WinApplication* app, x86::CPU& cpu, GrChipID_t tmu, GrTextureClampMode_t s_clampmode, GrTextureClampMode_t t_clampmode)
 {
+    NFS2_ASSERT(tmu==0 && s_glideRenderer);
+    s_glideRenderer->setTextureClamp(s_clampmode,t_clampmode);
     observeTextureRequest(app,cpu,GlideObservedState::Clamp,s_clampmode,t_clampmode);
     NFS2_USE(app);
     NFS2_USE(cpu);
     NFS2_USE(tmu);
     NFS2_USE(s_clampmode);
     NFS2_USE(t_clampmode);
-    /*NFS2_ASSERT(s_clampmode == GR_TEXTURECLAMP_CLAMP);
-    NFS2_ASSERT(t_clampmode == GR_TEXTURECLAMP_CLAMP);*/
 }
 
 static void grGlideGetVersion(WinApplication* app, x86::CPU& cpu, char* version)

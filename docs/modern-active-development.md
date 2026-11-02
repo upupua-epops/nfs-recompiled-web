@@ -1,5 +1,141 @@
 # Active Modern Patch web development
 
+## Stabilization checkpoint — November 2, 2026
+
+The accumulated Modern Glide3 work now includes the translated THRASH driver,
+WebGL2 backend, isolated previews, 720p modes, batching and context ownership,
+sampled Draw/Dispatch diagnostics, five in-game fog levels and separate Glide3
+IDBFS storage. The user has validated restoration of player name, Graphics and
+Audio settings; native saved-race/ghost/replay restoration remains a separate
+manual acceptance task. The retired sixth fog preference migrates only to
+Original, preserving other settings and native files.
+
+The latest [pause-admission candidate](modern-glide3-pause-admission.md) fixes
+demonstrated mutex barging with FIFO execution admission. Technical input,
+threading and GPU regressions pass; real pause navigation and post-fix race
+clock speed still await the user's test. This checkpoint does not promote
+Glide3 over the functional main URL, certify Windows visual parity, or close
+the outstanding visual defects and Full-performance limitations. The entries
+below retain their historical build-specific evidence and pending-test context.
+
+Current Full follow-up: [Full720p performance and owned texture parameters](modern-glide3-full-performance.md).
+The user's033833Z record confirms High/Full/Fog Original at1280×720 and sustained
+under-speed simulation in this sample (world/real0.721542,31 native debt resets).
+Preview044100Z removes repeated per-object filter/wrap setters only inside proven
+graphics ownership. Real-THRASH synthetic A/B cuts GL entries42.53% with identical
+full GPU RGBA, draws and vertex bytes; race improvement is not predeclared.
+One same-configuration Full manual run is pending. Clocks/quality/download/main
+and real saves remain unchanged; no further Medium/Full comparison is requested.
+
+
+Latest033833Z follow-up: the user confirms downloads resumed after restarting
+Safari without a code/build change. The actual549,490-byte log is readable and
+all structured summaries parse, with no snapshot error. All300 source hashes
+still match033833Z; only ignored diagnostic probes were created afterwards,
+so no download change needs reverting. Existing exception/coherence safeguards
+are retained. See [the successful export and revert review](modern-glide3-full-download-repair.md).
+The supplied Full/High/1280×720 sample records a0.721542 world/real ratio and31
+native deadline resets; Full performance remains open. No new build, engine
+change, race automation, further comparison request, commit or push.
+
+
+Latest user follow-up: with030658Z, **View Distance Full removes the tested abrupt
+side-geometry changes**, but the user reports slowness and Download log failed.
+There is no Full timing log or definitive geometry cause. The Medium/Full paired
+request below is superseded; do not repeat it or continue side-geometry tracing
+unless the symptom returns with Full. See [download repair and Full measurement](modern-glide3-full-download-repair.md):
+preview033833Z repairs export and adds one inclusive native-block timing scope;
+no speculative rendering/timing/quality change. One manual Full run is pending.
+
+
+Current follow-up: [720p transient debt and native side-geometry review](modern-glide3-720-incident-review.md).
+The user015835Z race has a0.989674 world/real ratio, one native >1s deadline
+reset and later near-real-time windows with a remaining offset. High detail
+and View Distance Medium are separate settings. Preview030658Z adds bounded
+native view/LOD/reservation and existing-menu-event observations only; no
+rendering, timing or quality change. Medium/Full matched manual evidence is
+pending. This supersedes the historical "current" status below.
+
+
+Current increment: [High-quality race timing and ordered vertex submission](modern-glide3-high-quality-performance.md),
+isolated preview **nfs3-glide3-game-preview-20261031T212323Z**. Effective graphics
+settings accompany race measurements. Controlled real-THRASH GPU A/B reduces
+submission calls with exact full-target RGBA agreement. High-quality race rate
+is awaiting the user's measurement; earlier near1 clock ratios apply only to
+their tested configurations. Main route/saves remain intact, with no timing or
+quality reduction. This supersedes the historical pending requests below.
+
+Earlier evidence: [manual clock result and recorded raster replay](modern-glide3-race-log-review.md).
+The user's122846Z race gives78.34330005 real valid seconds versus78.34375 game
+seconds (ratio1.000005743); sustained world-clock acceleration is not observed.
+Two short windows show deficit/surplus; neither every physics trajectory nor
+animation is certified. Three recorded untextured sky/mirror-background
+triangles replay to exact expected GPU pixels. The black band, light edges,
+shadow rectangles and mirror-car opacity remain separate unresolved symptoms.
+The game build is unchanged; optional probes stay isolated. No FPS/clock/physics
+change is justified by this evidence, and no repeat timing drive is requested.
+
+Previous increment: [passive race clocks and raster evidence](modern-glide3-race-clock-and-raster.md),
+preview **nfs3-glide3-game-preview-20261031T122846Z**. The user reports much
+better fluidity in021540Z but possible accelerated simulation, plus a black sky
+band, light cutout/cable edges, rectangular transparent effects and a mirror-car
+opacity defect. None is declared fixed. Native-consumer-derived64Hz world/HUD
+clocks now have a passive monotonic observer, automatic phase exclusions,
+five-second summaries and a fresh Download log snapshot. Native quad GPU tests
+pass; bounded race-state witnesses await the user's45–60s race. No race was
+automated, no pacing/physics was changed and the functional main route stays intact.
+
+Previous increment: [race submission and context ownership](modern-glide3-race-submission.md),
+preview **nfs3-glide3-game-preview-20261031T021540Z**. The user confirms that the
+final11.2-publications/s segment of the prior log is racing, not the automatic
+menu. VM-held graphics leases, explicit host-renderer serialization and value
+state reuse remove demonstrated bridge redundancy. Equivalent automatic-menu
+checks measure26.53 to64.00 publication requests/s; these do not predict race
+performance or count unique visible frames. Repeated mprotect/TMU/capability
+messages are aggregated without changing their contracts. Logo overlays remain
+visible and unresolved in a post-measurement capture. A short manual race with
+the new build is pending. Its export-scoped control reaches the menu; a final
+default-policy repetition was blocked by WebDriver before Start, not counted as
+a game crash or successful validation. The main route and real saves remain intact.
+
+Current focus: [integrated Modern Glide3 startup preview](modern-glide3-game-preview.md),
+following the accepted [architecture decision for Windows graphical parity](graphics-architecture-decision.md).
+The [Original fog increment](modern-glide3-fog.md) passes numerical and Safari
+GPU tests, including native THRASH calls. Integrated startup now passes mode2
+and stops at a separate guest initialization recursion before textured drawing;
+custom fog density levels are not yet applied by the experimental backend.
+The subsequent [DirectInput initialization fix](modern-glide3-input-initialization.md)
+removes the demonstrated NULL-success recursion caused by COM initialization
+depending on DirectDraw. Latest preview **nfs3-glide3-game-preview-20261030T111308Z**
+continues startup without that overflow during the 15-second observation, but
+was initially observed on a black canvas. That short observation is superseded
+by the [startup image diagnosis](modern-glide3-startup-image.md): the same build
+shows Dolby Surround at eight seconds and playback continues to completion.
+The current boundary is menu texture upload/binding after the introduction;
+menus, races and Windows visual parity remain unvalidated for this driver.
+The functional driver is preserved while the experimental Glide3x THRASH/WebGL2
+profile progresses through isolated gates, with staged acceptance
+and rollback; the game driver has not been replaced. The current clamp candidate and all
+pending work remain intact. The user has now tested the clamp build and reported
+no anomalies; this does not validate every material. Reference
+comparisons will use Fog Original at equal resolution/settings.
+
+The preceding implementation task compared the supplied [Windows Modern graphics route](windows-graphics-parity.md),
+including its patched Glide3x THRASH controller and bundled nGlide1.05, rather
+than limiting parity to our original Glide2 DLL. Candidate
+**nfs3-modern-texture-clamp-20261029T025113Z**, in `build/web-modern-texture-clamp`,
+adapts the demonstrated per-axis Wrap/Clamp subset. The user manually tested it
+and reported no anomalies; no exhaustive material validation or new race is
+claimed, and no further clamp test is requested. Mip generation/use in the Windows backend is not inferred from API
+availability, and mipmapped rendering is not enabled here. The existing mip
+probes/design remain auxiliary evidence. Earlier graphics artifacts are retained.
+
+The preceding post-checkpoint task was [mipmapping contract and storage design](mipmapping-design.md).
+The first increment adds verified native descriptor tests and CPU references only;
+mipmapped rendering is not active. The diagnostic-only checkpoint rebuild remains
+available on the main URL. User Fog/menu validation applies to the earlier
+Advanced-only build, not automatically to that rebuild.
+
 ## User validation of the Advanced-only Fog menu
 
 The user manually tested **nfs3-modern-fog-advanced-20261029T015505Z** in Safari
@@ -36,7 +172,7 @@ Modern Patch 1.6.1 is the **only active NFS III target**. The main URL is
 redirects old `/modern-preview/` bookmarks to the main paths. There is no second
 executable variant to maintain or serve. No original regression build is required.
 
-The active candidate is [five-level Fog in Advanced Graphics](in-game-fog-menu.md),
+The previous user-tested candidate was [five-level Fog in Advanced Graphics](in-game-fog-menu.md),
 **nfs3-modern-fog-advanced-20261029T015505Z**, in `build/web-modern-fog-advanced`, with
 derived staging `local/web-data-fog-advanced`. The launcher density selector is
 removed. Native menu drafts, Done/Cancel, original boolean eligibility and the
@@ -441,3 +577,91 @@ Run audio checks (and Enable audio if needed). Do not enable screenshot capture
 or change the derived INI to test this subset. Report build ID, selected car,
 track, mode and audio settings, plus Download log for any game failure. The
 isolated camera probe does not establish every possible PlaySound mode.
+
+The latest isolated Glide3 preview is
+`nfs3-glide3-game-preview-20261030T235819Z`: aggregate diagnostics by default,
+explicit detailed/image-probe flags, actual-DLL line rendering tested by GPU,
+and a measured primitive/proxy submission bottleneck. Foreground startup reaches
+Game Setup naturally, but its overlays remain unresolved and the observed menu
+publication rate remains low. The functional main route is unchanged. See
+[Diagnostics and lines](modern-glide3-diagnostics-and-lines.md); no experimental
+menu interaction, race, audible quality or Windows visual parity is certified.
+
+The latest isolated preview is now `nfs3-glide3-game-preview-20261031T001435Z`.
+Program uniform locations are resolved once per link/context; error validation
+uses operation boundaries by default, with an explicit per-primitive mode.
+The stable automatic menu measured 12.3 presentations/s versus the prior 2.9/s
+baseline. Menu logo overlays remain visible and unresolved; no interactive or
+race validation is claimed. See [Uniform cache and measured comparison](modern-glide3-uniform-cache.md).
+
+Current isolated diagnostic preview: **nfs3-glide3-game-preview-20261031T182931Z**.
+The user-validated average race-clock result remains closed. A new opt-in,
+single-frame capture follows automatically located black-band pixels through
+native THRASH submissions, effective WebGL states and the presentation copy.
+CPU/GPU technical tests pass; the cause and correction of the real race band
+remain pending user evidence. The functional main route and real saves remain
+intact. See [One-frame sky-band capture](modern-glide3-sky-frame-capture.md).
+The first manual capture found a zero-alpha/PNG evidence limitation and recorded
+no draw interval. Version2 preserves hidden RGB, records alpha/context attributes
+and can select the actual transparent band. No engine visual fix is asserted.
+See [manual capture review](modern-glide3-sky-capture-log-review.md).
+The subsequent164332Z user capture records a complete frame: blue sky-clear
+RGB survives publication with alpha0, while the actual SDL canvas has alpha:true.
+A Safari compositor A/B reproduces black versus blue solely from window opacity.
+The experimental executable now requests and verifies an opaque shared context;
+guest alpha and rendering contracts are preserved. User race visual confirmation
+is pending. See [opaque presentation](modern-glide3-opaque-presentation.md).
+
+The user now confirms the sky band is gone in165638Z. Its supplied timing
+ratio0.9986803469 is within the recorded endpoint tolerance; no accelerated
+clock or need for timing/FPS changes is demonstrated. Other graphical symptoms
+remain separate. The automatic Game Setup observation shows no prior overlays
+in that particular screen/sequence. Latest race-witness analysis currently
+now has readable access to the supplied manual log; no speculative renderer
+change or new build has been made. See
+[transparency follow-up](modern-glide3-transparency-followup.md).
+The file confirms the normal-clock result and17 first-tick CPU witnesses. The
+offline parser now preserves their existing filter/clamp fields. It still lacks
+texels/effective GPU state tied to a currently visible halo, shadow or mirror
+car. A single current vegetation/cable-edge image is the next targeted evidence;
+no new game build, timing run or broad capture is justified yet.
+
+The user supplied the current starting image. Its mirror ground provides a
+specific remaining observation; no new image/timing drive is requested.
+Isolated diagnostic **nfs3-glide3-game-preview-20261031T182931Z** adds an opt-in,
+single-frame mirror trace, with actual clip discovery and unchanged rendering.
+The mirror pattern's cause is still open. See
+[targeted mirror capture](modern-glide3-mirror-frame-capture.md).
+
+Current clock/performance follow-up: **nfs3-glide3-game-preview-20261031T221253Z**.
+The user's High/640×480/View Distance Medium race in212323Z is smoother but
+advances at0.8284116981 real time, outside the observer's tolerance. Native
+clock/HUD units and update hooks agree. The new preview removes demonstrated
+redundant GL-state replay and repeated in-epoch VM ownership proofs, preserving
+batching, quality and timing policy. GPU A/B whole-frame equality and thread
+tests pass; native scheduler stages are now recorded passively to distinguish
+remaining loss/catch-up mechanisms. High-race real-time speed awaits one
+equivalent manual drive. See [Clock deficit](modern-glide3-clock-deficit.md).
+
+The user has now supplied that221253Z High/640×480/View Distance Medium run:
+62.02322021 valid real seconds,62.015625 world seconds, ratio0.9998775424;
+independent HUD ratio1.000267177. Both are within their endpoint bounds.
+Native counters record no deadline reset, input resync or missing update hook.
+Actual race GL entries per triangle drop76.63% versus212323Z, with different
+driven workload noted. A short delay and recovery remain; normal average clock
+speed is not perfectly uniform presentation or certified visible FPS. Preserve
+this optimization baseline. No engine/build changes or browser actions in the
+review. A separate temporary Glide2 reference with the same observer is the
+proposed minimal next A/B, leaving main and real saves intact. See
+[High-quality manual validation](modern-glide3-high-quality-validation.md).
+
+Current experimental720 preview: **nfs3-glide3-game-preview-20261101T015835Z**.
+The real Modern DLL enumerates packed1280×720 (`0x02d00500`) alongside640/800/856;
+the existing explicit menu-selection adapter is retained. Actual-DLL/GPU tests
+cover native menu fragments,640→720→640, color/depth/LFB, allocation rollback
+and cleanup. Fullscreen reuses the existing CSS-only controller. Startup/menu
+observation passes, but interactive selection,720p racing/performance and image
+acceptance await the user.221253Z optimizations and clock observer are retained;
+no timing/quality policy changes. Main and real saves are intact. Glide2 A/B is
+deferred; Windows Modern Patch remains the fidelity target. See
+[Modern Glide3 720 preview](modern-glide3-720.md).

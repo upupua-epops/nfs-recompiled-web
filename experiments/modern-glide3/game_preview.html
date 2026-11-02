@@ -1,0 +1,144 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>NFS III Modern Glide3 experimental preview</title>
+<style>body{font:16px system-ui;background:#18202b;color:#eee;max-width:1100px;margin:20px auto;padding:12px}canvas{display:block;width:min(100%,960px);height:auto;background:black}canvas[hidden]{display:none}pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:25em;overflow:auto}button{padding:8px}
+#game-stage{display:flex;align-items:center;min-width:0;min-height:0}
+#game-shell:fullscreen{width:100%;height:100%;margin:0;padding:0;background:#000;display:flex;flex-direction:column}
+#game-shell:fullscreen #game-toolbar{flex:0 0 auto;max-height:30%;overflow:auto;padding:4px 12px;box-sizing:border-box}
+#game-shell:fullscreen #game-stage{flex:1 1 0;justify-content:center;overflow:hidden}
+#game-shell:fullscreen canvas{flex:none;max-width:none}
+#game-shell:fullscreen p{margin:4px 0}
+</style>
+<h1>NFS III — Experimental Modern Glide3</h1><p id="build">@NFS_WEB_BUILD_ID@</p>
+<p id="storage-description">@NFS_GLIDE3_STORAGE_DESCRIPTION@</p><p>Manual testing preview; graphical defects remain. Download the log after your test.</p>
+<section id="game-shell" aria-label="Game and launcher controls"><div id="game-toolbar">
+<button id="start" disabled>Start game</button> <button id="download">Download log</button><span id="download-status" role="status"></span>
+<button id="fullscreen" disabled aria-pressed="false">Enter fullscreen</button><button id="focus-game">Focus game</button>
+<button id="capture" disabled>Capture mirror frame</button><span id="capture-status">Capture disabled until runtime is ready.</span>
+<p id="fullscreen-status" role="status">Checking standard fullscreen support…</p>
+<p id="storage-status" role="status"></p><div id="storage-controls" hidden><button id="storage-persist" disabled>Request durable local storage</button><button id="storage-retry" hidden>Retry saving</button><button id="storage-temporary" hidden>Continue without saving</button><p id="storage-fog-note" hidden></p></div><p id="status">Loading isolated preview…</p></div><div id="game-stage"><canvas id="canvas" width="640" height="480" tabindex="0"></canvas></div></section><canvas id="glide3-canvas" width="640" height="480" hidden></canvas><pre id="log"></pre>
+<script>
+@NFS_LOG_DOWNLOAD_JS@
+@NFS_FRAME_CAPTURE_JS@
+@NFS_WEB_FULLSCREEN_JS@
+@NFS_GLIDE3_STORAGE_SCRIPTS@
+@NFS_GLIDE3_STORAGE_PROFILE_JS@
+ 'use strict';const previewBuild='@NFS_WEB_BUILD_ID@',storageMode='@NFS_GLIDE3_STORAGE_MODE@';let storageProfile=null;
+// Fixed ring: O(1) append, no 10,000-entry splice per worker message.
+const ring=new Array(10000);let next=0,used=0,dirty=false;
+window.previewBootstrap=[];window.previewMilestones=[];
+const detail=new URLSearchParams(location.search).get('diagnostics')==='verbose';
+let mprotectTotal=0,mprotectWindow=0;
+const diagnosticFailures=new Set();let diagnosticWindow=null;
+let logReceived=0,logBytes=0,domUpdates=0,domMs=0,appendMs=0,diagnosticsReady=false,diagnosticsStopped=false;
+function recent(count=used){const size=Math.min(count,used);return Array.from({length:size},(_,i)=>ring[(next-size+i+ring.length)%ring.length]);}
+Object.defineProperty(window,'previewLog',{get:()=>recent()});
+function record(...args){
+ if(args.length===1 && args[0]==='warning: unsupported syscall: __syscall_mprotect'){
+  ++mprotectWindow;if(mprotectTotal++>0)return;
+ }
+ const began=performance.now();const line=new Date().toISOString()+' '+args.join(' ');
+ ring[next]=line;next=(next+1)%ring.length;used=Math.min(used+1,ring.length);dirty=true;
+ if(diagnosticWindow)diagnosticWindow.push(line);
+ if(window.previewBootstrap.length<512)window.previewBootstrap.push(line);
+ if(/\[(?:preview-abort|browser-error|glide3-missing|glide3-summary|draw-cost|preview-performance|launcher-log-cost)/.test(line)){
+  if(window.previewMilestones.length===256)window.previewMilestones.shift();window.previewMilestones.push(line);
+ }
+ ++logReceived;logBytes+=line.length;appendMs+=performance.now()-began;
+}
+setInterval(()=>{if(!dirty)return;const began=performance.now();document.querySelector('#log').textContent=recent(45).join('\n');dirty=false;++domUpdates;domMs+=performance.now()-began;},1000);
+const logDownload=NfsGlide3LogDownload.create({build:previewBuild,record,
+ lines:()=>[...window.previewLog,...window.previewBootstrap,...window.previewMilestones],
+ evidence:()=>Module.nfsPixelCapture?.captures||[],
+ status:text=>{document.querySelector('#download-status').textContent=text;}});
+function collectChannel(name,body){
+ if(diagnosticFailures.has(name)||diagnosticsStopped)return;
+ try{body();}catch(error){
+  diagnosticFailures.add(name);if(name==='race-clock')logDownload.failure(name,error);
+  record('[diagnostic-snapshot-error]','source='+name,String(error),'source disabled; other sources and cached log download retained');
+ }
+}
+function collectDiagnostics(){
+ if(!diagnosticsReady||diagnosticsStopped)return;
+ diagnosticWindow=[];
+ try{
+  collectChannel('frame-capture',()=>Module.nfsPixelCapture?.poll());
+  collectChannel('fullscreen',()=>fullscreen.report('aggregate'));
+  collectChannel('storage',()=>{if(Module.nfsUserStorage)record('[storage-summary]',JSON.stringify(Module.nfsUserStorage.info()));});
+  collectChannel('glide3',()=>{if(Module._nfs_glide3_diagnostics_snapshot)record('[glide3-summary]',Module.UTF8ToString(Module._nfs_glide3_diagnostics_snapshot()));});
+  collectChannel('race-clock',()=>{
+   if(!Module._nfs_glide3_race_snapshot)return;
+   const text=Module.UTF8ToString(Module._nfs_glide3_race_snapshot());
+   const state=Module._nfs_glide3_race_snapshot_status?.()??0;
+   if(state!==0){logDownload.failure('race-clock-publication','snapshot status='+state);record('[race-clock-snapshot-status]',state,'last coherent cached summary retained');return;}
+   const parsed=JSON.parse(text);if(!parsed.total||!parsed.configurationTotal)return;
+   logDownload.summary(text);record('[race-clock]',text);
+  });
+  collectChannel('runtime',()=>{if(Module._nfs_web_perf_snapshot)record('[preview-performance]',Module.UTF8ToString(Module._nfs_web_perf_snapshot()));});
+  collectChannel('pause',()=>{if(Module._nfs_pause_snapshot)record('[pause-admission]',Module.UTF8ToString(Module._nfs_pause_snapshot()));});
+  collectChannel('draw-cost',()=>{
+   if(!Module._nfs_glide3_cost_snapshot)return;
+   const text=Module.UTF8ToString(Module._nfs_glide3_cost_snapshot());
+   const state=Module._nfs_glide3_cost_snapshot_status();
+   if(state!==0){if(state!==1)record('[draw-cost-snapshot-status]',state,'prior log retained; no wait');return;}
+   record('[draw-cost]',text);
+  });
+  record('[launcher-log-cost]',JSON.stringify({detail,mprotectWarnings:mprotectWindow,mprotectWarningsTotal:mprotectTotal,received:logReceived,characters:logBytes,appendMs,domUpdates,domMs,retained:used,failedSources:[...diagnosticFailures]}));
+  logReceived=logBytes=domUpdates=domMs=appendMs=mprotectWindow=0;
+ }finally{logDownload.remember(diagnosticWindow);diagnosticWindow=null;}
+}
+setInterval(collectDiagnostics,5000);
+// Observe only pause navigation. Do not consume or synthesize game input.
+for(const type of ['keydown','keyup'])window.addEventListener(type,event=>{
+ if(!diagnosticsReady || !Module._nfs_pause_active?.())return;
+ const key={ArrowUp:38,ArrowDown:40,Enter:13,Escape:27}[event.key];
+ if(key)Module._nfs_pause_browser_key?.(type==='keydown'?256:257,key);
+},true);
+function raceVisibility(){if(diagnosticsReady && Module._nfs_glide3_race_visibility)Module._nfs_glide3_race_visibility(document.visibilityState==='hidden'?0:1);}
+document.addEventListener?.('visibilitychange',raceVisibility);
+window.addEventListener('pagehide',()=>{if(diagnosticsReady)Module._nfs_glide3_race_visibility?.(0);});
+window.addEventListener('pageshow',raceVisibility);
+document.addEventListener?.('freeze',()=>{if(diagnosticsReady)Module._nfs_glide3_race_visibility?.(0);});
+document.addEventListener?.('resume',raceVisibility);
+record('[page-build]',previewBuild,storageMode,navigator.userAgent,'crossOriginIsolated='+crossOriginIsolated);
+window.addEventListener('error',e=>record('[browser-error]',e.message));window.addEventListener('unhandledrejection',e=>record('[unhandled-rejection]',String(e.reason)));
+var Module={canvas:document.querySelector('#canvas'),noInitialRun:true,print:record,printErr:record,
+ onRuntimeInitialized:async()=>{try{
+  Module._nfs_glide3_diagnostics_detail((detail?1:0)+(new URLSearchParams(location.search).get('imageDiagnostics')==='1'?2:0)+(new URLSearchParams(location.search).get('drawChecks')==='primitive'?4:0)+(new URLSearchParams(location.search).get('clearTrace')==='1'?8:0)+(new URLSearchParams(location.search).get('bridgeMode')==='per-call'?16:0)+(new URLSearchParams(location.search).get('bridgeScope')==='export'?32:0)+(new URLSearchParams(location.search).get('batching')==='off'?64:0)+(new URLSearchParams(location.search).get('stateUpdates')==='full'?128:0)+(new URLSearchParams(location.search).get('ownershipChecks')==='full'?256:0)+(new URLSearchParams(location.search).get('drawTiming')==='full'?512:0));
+  record('[draw-timing]',detail||new URLSearchParams(location.search).get('drawTiming')==='full'?'full diagnostic durations':'sampled durations 1/1024; completion counts exact');
+  record('[diagnostics]',detail?'verbose (explicit opt-in)':'aggregate (default; first states and errors retained)');
+  if(!crossOriginIsolated)throw Error('Cross-origin isolation required');
+  const response=await fetch('build-info.json',{cache:'no-store'}),info=await response.json();
+  if(info.id!==previewBuild||info.storage!==storageMode)throw Error('Preview identity/storage mismatch');
+  for(const [name,artifact] of Object.entries(info.artifacts)){
+   // The data package is checked on staging/HTTP; avoid an additional 480MB
+   // browser copy for hashing it. WASM/JS/symbols are checked here explicitly.
+   if(name.endsWith('.data')||name.endsWith('.html'))continue;
+   const bytes=await(await fetch(name,{cache:'no-store'})).arrayBuffer();
+   const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),x=>x.toString(16).padStart(2,'0')).join('');
+   if(bytes.byteLength!==artifact.size||hash!==artifact.sha256)throw Error('Artifact mismatch: '+name);
+  }
+  if(Module._nfs_glide3_preview_capabilities()!==1)throw Error('Real scratch capability context failed; SDL context not yet opened');
+  record('[coherence] page/manifest/JS/WASM match; data verified at staging; parent server='+response.headers.get('X-NFS-Build-ID'));
+  Module.nfsPixelCapture=NfsFrameCapture.launcher(Module,{
+   target:'mirror',
+   status:text=>{document.querySelector('#capture-status').textContent=text;},
+   finished:result=>{document.querySelector('#capture').textContent='Capture mirror frame';const c=document.querySelector('#canvas'),r=c.getBoundingClientRect?.();result.display={backing:[c.width,c.height],css:r?[r.width,r.height]:null,devicePixelRatio:window.devicePixelRatio||1};record('[frame-capture-result]',JSON.stringify({status:result.status,complete:result.complete,draws:result.allDraws,events:result.events?.length,error:result.error}));}
+  });
+  document.querySelector('#capture').disabled=false;document.querySelector('#capture-status').textContent='Optional: capture one mirror frame during a race.';
+  if(new URLSearchParams(location.search).get('capture')==='mirror'){Module.nfsPixelCapture.toggle();document.querySelector('#capture').textContent='Cancel capture';record('[frame-capture-auto] mirror; waiting for active racing; one capture only');}
+  storageProfile=createGlide3StorageProfile({Module,document,window,log:record,mode:storageMode,testRoot:new URLSearchParams(location.search).get('storageTestRoot')});
+  const restored=await storageProfile.initialize(info);
+  diagnosticsReady=true;raceVisibility();document.querySelector('#status').textContent=restored?'Ready — '+storageProfile.session():'Local saves blocked — retry by reload or explicitly continue without saving';document.querySelector('#start').disabled=!storageProfile.canStart();
+ }catch(e){record('[coherence-error]',e.stack||e);document.querySelector('#status').textContent='Preview verification failed';}},
+ onAbort:reason=>{diagnosticsStopped=true;record('[preview-abort]',reason);document.querySelector('#status').textContent='Stopped at explicit failure — download log';},
+ onExit:code=>{diagnosticsStopped=true;record('[preview-exit]',code);document.querySelector('#status').textContent='Exited '+code;}
+};
+const fullscreen=createNfsFullscreen({window,document,canvas:Module.canvas,log:record,
+ root:document.getElementById('game-shell'),stage:document.getElementById('game-stage'),
+ button:document.getElementById('fullscreen'),message:document.getElementById('fullscreen-status')});
+document.getElementById('focus-game').addEventListener('click',()=>{Module.canvas.focus({preventScroll:true});fullscreen.report('focus-game');});
+document.querySelector('#start').onclick=()=>{if(!storageProfile?.canStart()){record('[storage] Start blocked until restoration or explicit temporary choice');return;}storageProfile.markStarted();document.querySelector('#start').disabled=true;document.querySelector('#canvas').focus();record('[preview-start] real NFS, '+storageProfile.session());document.querySelector('#status').textContent='Running — '+storageProfile.session();try{Module.callMain(['/game']);}catch(e){record('[preview-caught]',e.stack||e);}};
+document.querySelector('#capture').onclick=()=>{if(Module.nfsPixelCapture){const pending=Module.nfsPixelCapture.toggle();document.querySelector('#capture').textContent=pending?'Cancel capture':'Capture mirror frame';document.querySelector('#canvas').focus();}};
+// The user's click never calls a guest export, waits or refreshes summaries.
+document.querySelector('#download').onclick=()=>logDownload.save();
+</script>{{{ SCRIPT }}}</html>

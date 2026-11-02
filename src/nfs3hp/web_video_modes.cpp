@@ -116,7 +116,7 @@ void videoMenuEvent(win32::WinApplication& app,const x86::CPU& cpu,unsigned pc)
         SDL_Log("[video selection] Done last row: native maximum-area sentinel replaced by explicit %ux%ux%u; menuIndex=%u nativeId=%u",width,height,bits,index,id);
     }
     const char* event=pc==0x448342 ? "enumeration" : pc==0x4483ee ? "reopen-resolved" : pc==0x448508 ? "Done-selected" : pc==0x448524 ? "Done-explicit-last" : "Graphics-return";
-#ifdef NFS_WEB_VISIBILITY_TRACE
+#if defined(NFS_WEB_VISIBILITY_TRACE) || defined(NFS_GLIDE3_GAME_PREVIEW)
     SDL_Log("[visibility menu] event=%s pc=0x%x ViewDistanceIndex=%u backupIndex=%u (menu field only; effective ranges logged separately)",
         event,pc,unsigned(app.getMemory<x86::reg32>(0x6fbc28)),unsigned(app.getMemory<x86::reg32>(0x6627c8)));
 #endif

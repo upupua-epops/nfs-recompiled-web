@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Modern Glide3 isolated draw probe</title>
+<style>body{font:16px system-ui;background:#18202b;color:#eee;max-width:1000px;margin:20px auto;padding:12px}canvas{width:min(100%,800px);height:auto;display:block;background:#000}pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:35em;overflow:auto}button{padding:8px;margin:4px}</style>
+<h1>Modern Glide3 isolated draw probe</h1>
+<p id="build">@@BUILD_ID@@</p>
+<p>No game is loaded. Synthetic patterns check the experimental backend. The driver scenario stops at its next unsupported contract.</p>
+<button id="start" disabled>Start probe</button><button id="download">Download log</button>
+<p id="status">Loading isolated runtime…</p>
+<canvas id="glide3-canvas" width="640" height="480"></canvas><pre id="log"></pre>
+<script>
+'use strict';
+const expectedBuild='@@BUILD_ID@@';
+let dirty=false;const lines=[];window.probeLog=lines;
+function record(...args){const line=new Date().toISOString()+' '+args.join(' ');lines.push(line);if(lines.length>20000)lines.splice(0,1000);dirty=true;}
+setInterval(()=>{if(dirty){document.querySelector('#log').textContent=lines.slice(-45).join('\n');dirty=false;}},1000);
+const requestedMode=new URLSearchParams(location.search).get('mode');
+const mode=requestedMode==='draw-sampling'?'--webgl-draw-sampling':requestedMode==='draw-sampling-contract'?'--webgl-draw-sampling-contract':requestedMode==='draw-timing'?'--webgl-draw-timing':requestedMode==='draw-timing-contract'?'--webgl-draw-timing-contract':requestedMode==='active-texture-contract'?'--webgl-active-texture-contract':requestedMode==='active-texture'?'--webgl-active-texture':requestedMode==='dispatch-sampling'?'--webgl-dispatch-sampling':requestedMode==='triangle-cost'?'--webgl-triangle-cost':requestedMode==='range-validation'?'--webgl-range-validation':requestedMode==='cost-audit'?'--webgl-cost-audit':requestedMode==='sampler-state'?'--webgl-sampler-state':requestedMode==='video-modes'?'--webgl-video-modes':requestedMode==='state-delta'?'--webgl-state-delta':requestedMode==='batch-submission'?'--webgl-batch-submission':requestedMode==='serialized-state'?'--webgl-serialized-state':requestedMode==='dispatch-scope'?'--webgl-dispatch-scope':requestedMode==='tmu-reuse'?'--webgl-tmu-reuse':requestedMode==='menu-sequence'?'--webgl-menu-sequence':requestedMode==='query-contracts'?'--webgl-query-contracts':requestedMode==='query-fault'?'--webgl-query-fault':requestedMode==='benchmark'?'--webgl-benchmark':requestedMode==='driver'?'--webgl-real':requestedMode==='pattern'?'--webgl-pattern':requestedMode==='fixture'?'--webgl-fixture':'--webgl-contracts';
+record('[page-build]',expectedBuild,'mode='+mode,'crossOriginIsolated='+crossOriginIsolated,navigator.userAgent);
+window.addEventListener('error',event=>record('[browser-error]',event.message));
+window.addEventListener('unhandledrejection',event=>record('[unhandled-rejection]',String(event.reason)));
+var Module={canvas:document.querySelector('canvas'),noInitialRun:true,
+ print:record,printErr:record,
+ onRuntimeInitialized:async()=>{
+  try{const r=await fetch('probe-info.json',{cache:'no-store'});const info=await r.json();if(info.id!==expectedBuild)throw Error('Probe metadata/page build mismatch');
+   for(const [name,artifact] of Object.entries(info.artifacts)){const data=await (await fetch(name,{cache:'no-store'})).arrayBuffer();const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',data)),x=>x.toString(16).padStart(2,'0')).join('');if(data.byteLength!==artifact.size||hash!==artifact.sha256)throw Error('Artifact mismatch: '+name);}
+   record('[coherence] page, probe metadata, JS and WASM hashes match');document.querySelector('#start').disabled=false;document.querySelector('#status').textContent='Ready: isolated '+mode;
+  }catch(error){record('[coherence-error]',error);document.querySelector('#status').textContent='Build verification failed';}
+ },
+ onExit:code=>{record('[probe-exit]',code);document.querySelector('#status').textContent='Probe exit '+code;},
+ onAbort:reason=>{record('[probe-abort]',reason);document.querySelector('#status').textContent='Stopped; inspect the explicit contract boundary below';}
+};
+document.querySelector('#start').addEventListener('click',()=>{record('[probe-start]',mode);document.querySelector('#start').disabled=true;try{Module.callMain(new URLSearchParams(location.search).get('checks')==='frame'?[mode,'--frame-checks']:[mode]);}catch(error){record('[probe-caught]',String(error),error.stack||'');}});
+document.querySelector('#download').addEventListener('click',()=>{const url=URL.createObjectURL(new Blob([lines.join('\n')+'\n'],{type:'text/plain'}));const a=document.createElement('a');a.href=url;a.download=expectedBuild+'-probe-log.txt';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);});
+</script><script src="modern_glide3_loader.js"></script></html>

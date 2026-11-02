@@ -105,7 +105,10 @@ NFS_TEXTURE_SAMPLING_GLSL
 "{"
 "    vec2 wrapped = mod(index, vec2(v_atlasInfo.t));"
 "    vec2 clamped = clamp(index, vec2(0.0), vec2(v_atlasInfo.t-1.0));"
-"    ivec2 atlasIndex = ivec2(v_atlasInfo.pq + mix(clamped, wrapped, v_combine.p));"
+"    int mask = int(v_combine.p);"
+"    vec2 localIndex = vec2(textureAxisWrap(mask,0) ? wrapped.x : clamped.x,"
+"                           textureAxisWrap(mask,1) ? wrapped.y : clamped.y);"
+"    ivec2 atlasIndex = ivec2(v_atlasInfo.pq + localIndex);"
 "    return texelFetch(u_texture, atlasIndex, 0);"
 "}"
 "void main()"
@@ -531,7 +534,7 @@ void GlideRenderer::swap()
             m_renderer->getResourceIndex(),m_wallRequest,++m_wallFrame,m_textureUploads,unsigned(samples.size()),m_wallCapture.omitted,m_wallCapture.invalid);
         for(unsigned i=0;i<std::min(6u,unsigned(samples.size()));++i) {
             const auto& s=samples[i];const auto& k=s.key.values;
-            SDL_Log("[wall material] request=%u frame=%u rank=%u address=0x%x tile=%u,%u size=%u requestedClamp=%u,%u effective=wrap,wrap requestedMip=%u blend=%u triangles=%u edgeVertices=%u S=%.6g..%.6g T=%.6g..%.6g coverage=%.6g (CPU conservative bounds; not GPU readback)",
+            SDL_Log("[wall material] request=%u frame=%u rank=%u address=0x%x tile=%u,%u size=%u requestedClamp=%u,%u effective=per-axis-clamp/wrap requestedMip=%u blend=%u triangles=%u edgeVertices=%u S=%.6g..%.6g T=%.6g..%.6g coverage=%.6g (CPU conservative bounds; not GPU readback)",
                 m_wallRequest,m_wallFrame,i,k[0],k[1],k[2],k[3],k[4],k[5],k[6],k[7],s.triangles,s.outside,
                 double(s.minS),double(s.maxS),double(s.minT),double(s.maxT),s.coverage);
         }
@@ -597,6 +600,16 @@ void GlideRenderer::setAlphaFactor(float alphaFactor)
     m_alphaFactor = alphaFactor;
 }
 
+void GlideRenderer::setTextureClamp(x86::reg32 s,x86::reg32 t)
+{
+    if(!m_textureAddress.set(s,t)) {
+        SDL_LogError(SDL_LOG_CATEGORY_RENDER,"[texture address] unsupported S=%u T=%u; supported Wrap=0 Clamp=1",s,t);
+        NFS2_ASSERT(false);
+    }
+    // No flush: all three vertices own the same mask, flat-interpolated by GL.
+    // Changing this state must not retroactively alter an earlier triangle.
+}
+
 void GlideRenderer::changeFog(const GlideFog& next,const char* event)
 {
     if (m_fog==next) return;
@@ -648,7 +661,7 @@ void GlideRenderer::reportFogBatch(const DrawCall& call,x86::reg32 first)
     m_reportedFogBatches.push_back(call.fog);
     const auto rgb=call.fog.rgb();
     const float q=m_vertices[first].u2;
-    SDL_Log("[fog level] formulaVersion=2 renderer=%u level=%s nativeMode=%u loaded=%u hash=%08x q=%.9g original=%.9g applied=%.9g (CPU prediction; game Off and pass states retained)",
+    SDL_Log("[fog level] formulaVersion=3 renderer=%u level=%s nativeMode=%u loaded=%u hash=%08x q=%.9g original=%.9g applied=%.9g (CPU prediction; game Off and pass states retained)",
         m_renderer->getResourceIndex(),fogLevelName(call.fog.level),call.fog.mode,unsigned(call.fog.tableLoaded),call.fog.tableHash(),
         double(q),double(call.fog.originalFactor(q)),double(call.fog.factor(q)));
     if (!webFogFullTrace()) return;
@@ -663,7 +676,7 @@ void GlideRenderer::reportFogBatch(const DrawCall& call,x86::reg32 first)
         const float weight=position-lo;
         const float rawUniform=(call.fog.table[lo]/255.f)*(1-weight)+(call.fog.table[hi]/255.f)*weight;
         const float uniformFactor=call.fog.mode==2 ? fogLevelOpacity(rawUniform,int(call.fog.level)) : 0;
-        SDL_Log("[fog sample] formulaVersion=2 renderer=%u hash=%08x mode=%u level=%u loaded=%u vertex=%u q=%.9g W=%.9g position=%.9g lo=%u hi=%u values=%u,%u weight=%.9g factorCPU=%.9g factorUniformCPU=%.9g (CPU prediction, not GPU readback)",
+        SDL_Log("[fog sample] formulaVersion=3 renderer=%u hash=%08x mode=%u level=%u loaded=%u vertex=%u q=%.9g W=%.9g position=%.9g lo=%u hi=%u values=%u,%u weight=%.9g factorCPU=%.9g factorUniformCPU=%.9g (CPU prediction, not GPU readback)",
             m_renderer->getResourceIndex(),call.fog.tableHash(),call.fog.mode,unsigned(call.fog.level),unsigned(call.fog.tableLoaded),first+i,double(q),q>0 ? double(1/q) : 0.,double(position),
             lo,hi,unsigned(call.fog.table[lo]),unsigned(call.fog.table[hi]),double(weight),double(call.fog.factor(q)),double(uniformFactor));
     }
@@ -697,7 +710,7 @@ void GlideRenderer::observeTextureState(GlideObservedState state,x86::reg32 a,x8
     m_observedTextureStates.push_back(key);
     static const char* names[]={"filter","clamp","mipmap","lodBiasFloatBits","clipMin","clipMax","cull",
         "alphaReference","alphaFunction","chromaMode","uploadEvenOdd","sourceEvenOdd"};
-    static const char* effects[]={"weighted bilinear; level zero only","ignored; wrap S/T","ignored; level zero only","ignored",
+    static const char* effects[]={"weighted bilinear; level zero only","applied per-axis wrap=0/clamp=1; triangle snapshot","ignored; level zero only","ignored",
         "ignored","ignored","ignored","fixed discard alpha<1/16","fixed discard alpha<1/16","ignored","ignored","ignored"};
     SDL_Log("[glide requested] renderer=%u state=%s a=0x%x b=0x%x stackWord=0x%x effective=%s (first 24 distinct states; stack word is not a proven return PC)",
         m_renderer->getResourceIndex(),names[unsigned(state)],a,b,caller,effects[unsigned(state)]);
@@ -847,7 +860,7 @@ void GlideRenderer::drawTriangle(const GrVertex* a, const GrVertex* b, const GrV
     m_vertices[m_vertexCount].colorCombine = m_colorFactor;
     m_vertices[m_vertexCount].alphaCombine = m_alphaFactor;
     m_vertices[m_vertexCount].atlasSize = s_atlasSize;
-    m_vertices[m_vertexCount].texWrap = 1.f;
+    m_vertices[m_vertexCount].texWrap = float(m_textureAddress.wrapMask());
     m_vertices[m_vertexCount].u2 = a->oow;
     m_vertices[m_vertexCount].width = float(m_textureOffsetW);
     m_vertices[m_vertexCount].offX = float(m_textureOffsetX);
@@ -866,7 +879,7 @@ void GlideRenderer::drawTriangle(const GrVertex* a, const GrVertex* b, const GrV
     m_vertices[m_vertexCount].colorCombine = m_colorFactor;
     m_vertices[m_vertexCount].alphaCombine = m_alphaFactor;
     m_vertices[m_vertexCount].atlasSize = s_atlasSize;
-    m_vertices[m_vertexCount].texWrap = 1.f;
+    m_vertices[m_vertexCount].texWrap = float(m_textureAddress.wrapMask());
     m_vertices[m_vertexCount].u2 = b->oow;
     m_vertices[m_vertexCount].width = float(m_textureOffsetW);
     m_vertices[m_vertexCount].offX = float(m_textureOffsetX);
@@ -884,7 +897,7 @@ void GlideRenderer::drawTriangle(const GrVertex* a, const GrVertex* b, const GrV
     m_vertices[m_vertexCount].v = c->tmuvtx[0].tow;
     m_vertices[m_vertexCount].colorCombine = m_colorFactor;
     m_vertices[m_vertexCount].alphaCombine = m_alphaFactor;
-    m_vertices[m_vertexCount].texWrap = 1.f;
+    m_vertices[m_vertexCount].texWrap = float(m_textureAddress.wrapMask());
     m_vertices[m_vertexCount].u2 = c->oow;
     m_vertices[m_vertexCount].atlasSize = s_atlasSize;
     m_vertices[m_vertexCount].width = float(m_textureOffsetW);

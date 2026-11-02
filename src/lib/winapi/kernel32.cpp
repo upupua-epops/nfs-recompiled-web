@@ -9,7 +9,9 @@
 #include <lib/timer.h>
 #include <lib/window.h>
 #include <lib/thread.h>
+#include <lib/pauseaudit.h>
 #include <cstring>
+#include <algorithm>
 #include <vector>
 #include <atomic>
 #include <SDL3/SDL.h>
@@ -575,28 +577,21 @@ DWORD GetLogicalDrives(WinApplication* app, x86::CPU& cpu)
 DWORD GetModuleFileNameA(WinApplication* app, x86::CPU& cpu,
                          HMODULE hModule, LPSTR lpFilename, DWORD nSize)
 {
-    NFS2_USE(cpu);
-    NFS2_USE(nSize);
-    *(lpFilename++) = 'C';
-    *(lpFilename++) = ':';
-    *(lpFilename++) = '\\';
-    if (!hModule)
+    std::string path;
+    if (!app->moduleFileName(hModule,path))
     {
-        const char* exeFilename = app->getAppNameRaw();
-        DWORD result = 0;
-        while (*exeFilename)
-        {
-            *(lpFilename++) = *(exeFilename++);
-            result++;
-        }
-        *lpFilename = 0;
-        return result;
-    }
-    else
-    {
-        NFS2_ASSERT(false);
+        SetLastError(app,cpu,6); // ERROR_INVALID_HANDLE (includes unknown image identity).
         return 0;
     }
+    if (!nSize) { SetLastError(app,cpu,122); return 0; }
+    if (!lpFilename) { SetLastError(app,cpu,87); return 0; }
+    // Current Win32 bounded, terminated contract. Deliberately do not reproduce
+    // XP's unterminated truncation quirk. The driver requests MAX_PATH bytes.
+    const size_t count=std::min<size_t>(path.size(),nSize-1);
+    std::memcpy(lpFilename,path.data(),count);
+    lpFilename[count]=0;
+    if (path.size()>=nSize) { SetLastError(app,cpu,122); return nSize; }
+    return DWORD(count);
 }
 
 DWORD GetModuleFileNameW(WinApplication* app, x86::CPU& cpu,
@@ -615,6 +610,9 @@ HMODULE GetModuleHandleA(WinApplication* app, x86::CPU& cpu,
                          LPCSTR lpModuleName)
 {
     if (!lpModuleName || SDL_strcasecmp(lpModuleName, app->getAppNameRaw()) == 0) return 1;
+    std::string mainPath;
+    if (app->moduleFileName(1,mainPath) && !SDL_strcasecmp(lpModuleName,mainPath.c_str())) return 1;
+    if (auto loaded=app->findLoadedModule(lpModuleName)) return loaded;
     auto handle = app->findLibraryHandle(app->resolveLibrary(lpModuleName));
     if (handle) return handle;
     SDL_Log("[modules] GetModuleHandleA unavailable module=\"%s\"; returning NULL", lpModuleName);
@@ -847,7 +845,8 @@ HMODULE LoadLibraryA(WinApplication* app, x86::CPU& cpu,
 {
     NFS2_USE(cpu);
     SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "Loading library %s", lpLibFileName);
-    win32::LibraryHandle* lib = new win32::LibraryHandle(app->resolveLibrary(lpLibFileName));
+    auto* library=app->resolveLibrary(lpLibFileName);
+    win32::LibraryHandle* lib = new win32::LibraryHandle(library,app->libraryPath(lpLibFileName,library));
     if (*lib)
     {
         //lib->getLibrary()->registerSymbols(app);
@@ -1202,6 +1201,7 @@ DWORD SleepEx(WinApplication* app, x86::CPU& cpu,
     NFS2_USE(app);
     NFS2_USE(cpu);
     NFS2_USE(bAlertable);
+    pauseaudit::sleep(dwMilliseconds);
     app->unlockContext(cpu);
     win32::Thread::sleep(dwMilliseconds);
     app->lockContext(cpu);

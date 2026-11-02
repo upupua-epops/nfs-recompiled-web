@@ -26,6 +26,7 @@ def main():
     parser.add_argument('--patch-directory',type=Path,required=True)
     parser.add_argument('--dll-directory',type=Path,default=ROOT/'nfs3hp')
     parser.add_argument('--output',type=Path,required=True)
+    parser.add_argument('--menu-only',action='store_true',help='Game menu fragments only; use the actual Modern Glide3 DLL for enumeration and opening')
     args=parser.parse_args();out=require_ignored_destination(args.output)
     paths=verify_inputs(args.patch_directory,args.dll_directory)
     image=pefile.PE(str(paths['nfs3.exe']));driver=pefile.PE(str(paths['voodoo2a.dll']))
@@ -38,16 +39,16 @@ def main():
                 (0x4bee60,0x4beea3),(0x4beea4,0x4beeb0)]
         stubs=[0x485680,0x4df690,0x43778c]
         lines=['// Generated isolated unit fixture, never game startup.',
-               '#include <lib/winapp.h>','#include <web_video_modes.h>',
+               '#include <lib/winapp.h>','#include <web_video_modes.h>','#include <array>',
                'namespace video_fixture {','using win32::WinApplication;',
                'inline bool adapted=false,cancel=false;','inline unsigned hudRebuilds=0;',
                'struct Row {unsigned width,height,bits,flags,color,aux,glide;};',
-               'inline constexpr Row rows[] = {']
-        for index in range(1,17):
+               'inline constexpr std::array<Row,%u> rows{{'%(0 if args.menu_only else 16)]
+        for index in (() if args.menu_only else range(1,17)):
             words=struct.unpack('<10I',driver.get_data(0xfe18+index*40,40))
             enum,=struct.unpack('<I',driver.get_data(0x100e8+index*4,4))
             lines.append('    {%s},'%','.join(str(n) for n in [*words[:3],*words[4:7],enum]))
-        lines+=['};','struct Methods {']
+        lines+=['}};','struct Methods {']
         for address in [start for start,_ in ranges]+stubs:
             lines.append(f'    static void sub_{address:x}(WinApplication* app,x86::CPU& cpu);')
         lines+=['};']
@@ -68,7 +69,7 @@ def main():
         driver.relocate_image(0xaa3200)
         reads={0xaa51c9:0xab3030,0xaa5200:0xab32e8,0xaa5239:0xab3018,0xaa5240:0xab301c,0xaa5338:0xab32e8}
         lines+=['struct DriverReads {']
-        for pc,base in reads.items():
+        for pc,base in (() if args.menu_only else reads.items()):
             instruction=next(decoder.disasm(driver.get_data(pc-0xaa3200,16),pc))
             instruction.precious_flags=True
             code=web_video_read(instruction,emitter.generate(instruction,(pc,pc+instruction.size),{}),base)

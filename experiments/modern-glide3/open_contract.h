@@ -1,0 +1,51 @@
+#pragma once
+#include <cstdint>
+#include <cstddef>
+#include <vector>
+
+namespace driver_glide3 {
+struct Resolution { int32_t resolution,refresh,colors,aux; };
+static_assert(sizeof(Resolution)==16);
+static_assert(alignof(Resolution)==4 && offsetof(Resolution,refresh)==4 && offsetof(Resolution,colors)==8 && offsetof(Resolution,aux)==12);
+struct Mode {int32_t code,width,height;};
+// Experimental scope, independent of the functional driver's mode table.
+// Modern1.3.0 RVA1adc..1b1e decodes values above0x17 as two uint16s,
+// width first. This is its packed-resolution contract, NOT Glide2's0x10000.
+inline constexpr int32_t Packed720=(720<<16)|1280;
+inline constexpr Mode Modes[]={{7,640,480},{8,800,600},{10,856,480},{Packed720,1280,720}};
+struct SurfaceLayout {
+    uint32_t width,height,pitch,packedBytes,rgbaBytes;
+    static bool checked(int64_t w,int64_t h,SurfaceLayout& result){
+        // Only advertised modes, no arbitrary allocation or integer wrapping.
+        bool supported=false;for(const auto& mode:Modes)supported|=w==mode.width && h==mode.height;
+        if(!supported || w<=0 || h<=0 || uint64_t(w)*h>UINT32_MAX/4)return false;
+        result={uint32_t(w),uint32_t(h),uint32_t(w*2),uint32_t(w*h*2),uint32_t(w*h*4)};return true;
+    }
+};
+inline const Mode* modeFor(int32_t code) {for(const auto& mode:Modes) if(mode.code==code)return &mode;return nullptr;}
+inline bool validOpen(int32_t mode,int32_t refresh,int32_t color,int32_t origin,int32_t colors,int32_t aux) {
+    return modeFor(mode) && refresh==0 && color==0 && origin==0 && colors==2 && (aux==0 || aux==1);
+}
+inline std::vector<Resolution> resolutions(const Resolution& pattern) {
+    constexpr int32_t Any=-1;
+    std::vector<Resolution> result;
+    for(const auto& mode:Modes) for(int32_t aux=0;aux<=1;++aux) {
+        const Resolution item{mode.code,0,2,aux};
+        if((pattern.resolution==Any || pattern.resolution==item.resolution) &&
+           (pattern.refresh==Any || pattern.refresh==item.refresh) &&
+           (pattern.colors==Any || pattern.colors==item.colors) && (pattern.aux==Any || pattern.aux==item.aux)) result.push_back(item);
+    }
+    return result;
+}
+// Token issued only AFTER the owner successfully allocates the requested FBOs.
+class OpenState {
+    uint32_t m_token=0,m_serial=0;
+    bool m_lost=false;
+public:
+    uint32_t token() const {return m_token;}
+    bool lost() const {return m_lost;}
+    uint32_t commit() {if(m_lost || m_token || m_serial==0x00ffffff)return 0;return m_token=0x30000000|++m_serial;}
+    bool close(uint32_t token) {if(!token || token!=m_token)return false;m_token=0;return true;}
+    void lose() {m_lost=true;m_token=0;}
+};
+}

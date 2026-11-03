@@ -94,6 +94,7 @@ void prepareGameGraphics(DriverApp& app,x86::CPU& cpu) {
 }
 
 int main(int argc,char** argv) {
+    driver_glide3::graphics_audit::applyRequest();
     driver_glide3::cost::initialize();
     NFS2_USE(argc);NFS2_USE(argv);
     win32::File::setDataDirectory("/game");win32::File::setCdDirectory("/game");

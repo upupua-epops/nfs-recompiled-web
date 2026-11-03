@@ -92,11 +92,11 @@ function fixture(available = true, missingAPI = '') {
     assert.equal(f.canvas.width,640);assert.equal(f.canvas.height,480);
 
     // Changing mode while fullscreen must not need a window/stage resize.
-    for (const [width,height] of [[856,480],[1280,720],[800,600],[640,480],[1280,720],[856,480]]) {
+    for (const [width,height] of [[856,480],[1280,720],[1920,1080],[800,600],[640,480],[1280,720],[856,480]]) {
         f.sourceSize(width,height);
         assert.equal(f.canvas.width,width);assert.equal(f.canvas.height,height);
         assert.ok(Math.abs(parseFloat(f.canvas.style.width)/parseFloat(f.canvas.style.height)-width/height)<1e-12);
-        assert.ok(Math.abs(parseFloat(f.canvas.style.width)-((width==856 || width==1280) ? 1200 : 700*4/3))<1e-9);
+        assert.ok(Math.abs(parseFloat(f.canvas.style.width)-((width==856 || width==1280 || width==1920) ? 1200 : 700*4/3))<1e-9);
     }
     f.sourceSize(640,480);
     assert.equal(f.canvas.style.aspectRatio,'640 / 480');
@@ -112,6 +112,9 @@ function fixture(available = true, missingAPI = '') {
     assert.ok(Math.abs(parseFloat(f.canvas.style.height)-500*480/856)<1e-12);
     f.sourceSize(1280,720);
     assert.equal(f.canvas.style.width,'500px');assert.equal(f.canvas.style.height,'281.25px');
+    f.sourceSize(1920,1080);
+    assert.equal(f.canvas.style.width,'500px');assert.equal(f.canvas.style.height,'281.25px');
+    assert.equal(f.canvas.width,1920);assert.equal(f.canvas.height,1080);
     f.sourceSize(640,480);
     assert.equal(f.canvas.width,640);assert.equal(f.canvas.height,480);
 

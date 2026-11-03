@@ -3,6 +3,9 @@
 #include <lib/library.h>
 #include <winapi/glide2x.h>
 #include <voodoo2a.h>
+#if defined(NFS_GLIDE3_GAME_PREVIEW) || defined(NFS_GLIDE3_VIDEO_MODE_PROBE)
+#include "../../experiments/modern-glide3/open_contract.h"
+#endif
 #ifdef __EMSCRIPTEN__
 #include <emscripten/threading.h>
 #endif
@@ -110,8 +113,13 @@ void videoMenuEvent(win32::WinApplication& app,const x86::CPU& cpu,unsigned pc)
         // This menu choice is explicit: keep its actual dimensions, never replace
         // them with a different native mode through the implicit maximum request.
         NFS2_ASSERT(index==count-1 && cpu.esi==row && app.getMemory<x86::reg32>(0x6fbc18)==0x7fff7fff);
+#if defined(NFS_GLIDE3_GAME_PREVIEW) || defined(NFS_GLIDE3_VIDEO_MODE_PROBE)
+        driver_glide3::SurfaceLayout layout;
+        NFS2_ASSERT(bits==16 && driver_glide3::SurfaceLayout::checked(width,height,layout) && width<=0xffff && height<=0xffff);
+#else
         win32::VideoLayout layout;
         NFS2_ASSERT(win32::VideoLayout::checked(width,height,bits,layout) && width<=0xffff && height<=0xffff);
+#endif
         app.getMemory<x86::reg32>(0x6fbc18)=width|(height<<16);
         SDL_Log("[video selection] Done last row: native maximum-area sentinel replaced by explicit %ux%ux%u; menuIndex=%u nativeId=%u",width,height,bits,index,id);
     }

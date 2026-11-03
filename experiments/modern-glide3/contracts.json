@@ -12,7 +12,7 @@
     "grTexMinAddress": "TMU0 verified provider, minimum0 (virtual address, not pointer)",
     "grTexMaxAddress": "TMU0 verified provider; budget minus16 = greatest valid aligned start; NOT budget/end-exclusive",
     "grTexCalcMemRequired": "Glide3 log2 LOD0..8, aspect -3..3, standard 8/16-bit formats sizing, BOTH mask, 16-byte final alignment; upload/decoding not implemented",
-    "grQueryResolutions": "Exact 16-byte records and returned byte count; FBO-verified modes640/800/856/1280x720, colors2, aux0/1, refresh0; 720 uses Modern native packed width|(height<<16), not Glide2 private enum; no drawing support implied",
+    "grQueryResolutions": "Exact 16-byte records and returned byte count; modes640/800/856/1280x720/1920x1080 allocation-checked at discovery and SDL attachment, colors2, aux0/1, refresh0; widescreen modes use Modern native packed width|(height<<16), not Glide2 private enum; no gameplay or visual parity implied",
     "grTexCombine": "Typed bounded state contract in draw_contract.h; explicit supported arguments only; unsupported values fatal, no implicit success; immediate per-draw state snapshot",
     "grColorCombine": "Typed bounded state contract in draw_contract.h; explicit supported arguments only; unsupported values fatal, no implicit success; immediate per-draw state snapshot",
     "grAlphaCombine": "Typed bounded state contract in draw_contract.h; explicit supported arguments only; unsupported values fatal, no implicit success; immediate per-draw state snapshot",

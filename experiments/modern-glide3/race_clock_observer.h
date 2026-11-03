@@ -5,6 +5,7 @@
 #include "race_scheduler_audit.h"
 #include "native_visibility_audit.h"
 #include "race_snapshot.h"
+#include "graphics_audit.h"
 #include <lib/pauseaudit.h>
 #include <atomic>
 #include <sstream>
@@ -29,6 +30,8 @@ static std::atomic<uint32_t> visibility{0},request{0},completed{0};
 static std::atomic<bool> visible{true};
 static driver_glide3::RaceSnapshot<16384> output;
 static driver_glide3::RaceSnapshot<32768> costOutput;
+static driver_glide3::RaceSnapshot<32768> graphicsOutput;
+static std::atomic<bool> detailedWitness{false};
 UpdateScope::UpdateScope():start(emscripten_get_now()){}
 UpdateScope::~UpdateScope(){
     const auto us=uint64_t(std::max(0.,emscripten_get_now()-start)*1000);
@@ -56,6 +59,21 @@ static std::string totals(const driver_glide3::RaceClockTotals& t) {
     for(unsigned i=0;i<8;++i){if(i)s<<',';s<<t.excluded[i];}s<<"]}";return s.str();
 }
 static void publish(const driver_glide3::RaceClockSample& current,uint32_t ticket) {
+    if(driver_glide3::graphics_audit::enabled){
+        using namespace driver_glide3;
+        const auto begun=emscripten_get_now();
+        std::ostringstream g;g.precision(15);
+        g<<"{\"atMonotonicMs\":"<<current.now<<",\"build\":\""<<NFS_WEB_BUILD_ID<<"\",\"backend\":\""<<BackendIdentity::profile
+         <<"\",\"graphics\":"<<(haveConfig?graphicsConfig.json():"null")<<",\"configurationScope\":\"last native race-scope snapshot, not menu drafts\",\"hudConsumerObserved\":"<<(hudCar?"true":"false")
+         <<",\"modelIdentity\":\"not observed\",\"wheelAnimationState\":\"not observed\",\"activeCameraName\":\"not resolved; options are not active camera identity\",\"categories\":[";
+        for(unsigned i=0;i<cost::CategoryCount;++i){if(i)g<<',';g<<'"'<<cost::categoryNames[i]<<'"';}
+        g<<"],\"viewportSource\":\"full target viewport set by bindTarget; mirror uses clip, not a separately queried viewport\",\"audit\":"<<graphics_audit::bank.json();
+        g<<",\"serializationMs\":"<<(emscripten_get_now()-begun)<<'}';
+        const auto text=g.str();
+        if(!graphicsOutput.publish(text.data(),text.size()) && graphicsOutput.publicationFailures()==1)
+            std::fprintf(stderr,"[graphics-audit-publication-error] bytes=%zu capacity=32768; prior snapshot retained; renderer unaffected\n",text.size());
+        graphics_audit::bank.resetWindow();
+    }
     const auto window=clock.takeWindow(),hudWindow=hudClock.takeWindow();
     const auto schedulerWindow=schedulerAudit.takeWindow();
     std::ostringstream s;s<<"{\"clock\":\"worker emscripten_get_now monotonic ms; independent of guest SDL_GetTicks\","
@@ -103,7 +121,7 @@ void observeVisibility(win32::WinApplication* app,const x86::CPU& cpu,unsigned p
     visibilityAudit.observe(pc,cpu,[&](uint32_t p){return uint32_t(app->getMemory<uint32_t>(p));},
         [&](uint32_t p){return float(app->getMemory<float>(p));});
 }
-bool needsWitness(){return activeDrawing && !witnessComplete;}
+bool needsWitness(){return detailedWitness.load(std::memory_order_relaxed) && activeDrawing && !witnessComplete;}
 bool activeRace(){return activeDrawing;}
 void witness(const driver_glide3::DrawState& s,const driver_glide3::GPUVertex* v,unsigned count,
              uint32_t source,int format,unsigned alphaMin,unsigned alphaMax,float wScale,bool culled){
@@ -142,6 +160,7 @@ void hud(win32::WinApplication* app,uint32_t car,uint32_t displayedTicks){
     hudCar=car;hudDisplayed=displayedTicks;hudSample=true;sample(app,false);hudSample=false;
 }
 void sample(win32::WinApplication* app,bool update,bool presentation) {
+    driver_glide3::graphics_audit::applyRequest();
     if(presentation)driver_glide3::cost::nextFrame();
     const auto ticket=request.load(std::memory_order_relaxed);
     if(update)++updates;if(presentation)++presents;
@@ -181,6 +200,7 @@ void sample(win32::WinApplication* app,bool update,bool presentation) {
         a.deadline=u(0x79c178);a.hostTicks=uint32_t(SDL_GetTicks());a.step16=u(0x79c170);schedulerAudit.sample(a);
     }else schedulerAudit.pause();
     driver_glide3::diagnostics::tagRace(s.reason,configuration,session);
+    if(driver_glide3::graphics_audit::enabled)driver_glide3::graphics_audit::bank.tag({s.reason,configuration,session});
     driver_glide3::cost::tag(s.reason,configuration,session);
     clock.sample(s);
     configurationClock.sample(s);
@@ -200,6 +220,10 @@ extern "C" EMSCRIPTEN_KEEPALIVE void nfs_glide3_race_visibility(int state){
 }
 extern "C" EMSCRIPTEN_KEEPALIVE unsigned nfs_glide3_race_request(){return glide3_race::request.fetch_add(1,std::memory_order_relaxed)+1;}
 extern "C" EMSCRIPTEN_KEEPALIVE unsigned nfs_glide3_race_completed(){return glide3_race::completed.load(std::memory_order_acquire);}
+extern "C" EMSCRIPTEN_KEEPALIVE void nfs_glide3_race_witness(int value){glide3_race::detailedWitness.store(value!=0,std::memory_order_relaxed);}
+extern "C" EMSCRIPTEN_KEEPALIVE void nfs_glide3_graphics_audit(int value){driver_glide3::graphics_audit::requested.store(value!=0,std::memory_order_relaxed);}
+extern "C" EMSCRIPTEN_KEEPALIVE const char* nfs_glide3_graphics_snapshot(){return glide3_race::graphicsOutput.read();}
+extern "C" EMSCRIPTEN_KEEPALIVE unsigned nfs_glide3_graphics_status(){return glide3_race::graphicsOutput.readStatus();}
 extern "C" EMSCRIPTEN_KEEPALIVE const char* nfs_glide3_race_snapshot(){return glide3_race::output.read();}
 extern "C" EMSCRIPTEN_KEEPALIVE unsigned nfs_glide3_race_snapshot_status(){return glide3_race::output.readStatus();}
 extern "C" EMSCRIPTEN_KEEPALIVE const char* nfs_glide3_cost_snapshot(){return glide3_race::costOutput.read();}

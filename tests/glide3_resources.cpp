@@ -39,11 +39,15 @@ int main() {
     arena.clear();assert(!arena.allocations() && arena.reserve(0,64));
     assert(!TextureArena(0).valid() && !TextureArena(65).valid() && !TextureArena(0xffffffffu).valid());
     assert(TextureArena(64*1024*1024).valid());
-    assert(resolutions({-1,-1,-1,-1}).size()==8);
-    assert(Packed720==0x02d00500 && !modeFor(0x10000));
+    assert(resolutions({-1,-1,-1,-1}).size()==10);
+    assert(Packed720==0x02d00500 && Packed1080==0x04380780 && !modeFor(0x10000));
     SurfaceLayout hd{};assert(SurfaceLayout::checked(1280,720,hd));
     assert(hd.pitch==2560 && hd.packedBytes==1843200 && hd.rgbaBytes==3686400);
-    for(auto bad:std::array<std::array<int64_t,2>,5>{{{0,0},{1280,721},{1024,768},{INT64_MAX,720},{1280,-720}}})assert(!SurfaceLayout::checked(bad[0],bad[1],hd));
+    assert(SurfaceLayout::checked(1920,1080,hd));
+    assert(hd.pitch==3840 && hd.packedBytes==4147200 && hd.rgbaBytes==8294400);
+    assert(uint64_t(hd.rgbaBytes)*3==FramebufferBudgetBytes && FramebufferBudgetBytes==24883200);
+    assert(uint64_t(hd.rgbaBytes)*3>16*1024*1024); // Reproduces the old allocation-budget rejection.
+    for(auto bad:std::array<std::array<int64_t,2>,8>{{{0,0},{1280,721},{1024,768},{INT64_MAX,720},{1280,-720},{1920,1081},{1921,1080},{65536,65536}}})assert(!SurfaceLayout::checked(bad[0],bad[1],hd));
     for(const auto& mode:Modes)for(int aux=0;aux<=1;++aux) {
         const auto records=resolutions({mode.code,0,2,aux});assert(records.size()==1);
         assert(validOpen(records[0].resolution,records[0].refresh,0,0,records[0].colors,records[0].aux));

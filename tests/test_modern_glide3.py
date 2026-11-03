@@ -21,6 +21,28 @@ from glide3_harness import check_collisions, control_layout
 
 
 class ModernGlide3(unittest.TestCase):
+    def test_passive_graphics_launcher(self):
+        node=shutil.which('node')
+        if not node:self.skipTest('Existing Node unavailable')
+        output=subprocess.check_output([node,str(ROOT/'tests/glide3_graphics_launcher.cjs')],cwd=ROOT,text=True)
+        self.assertIn('GRAPHICS-LAUNCHER-PASS',output)
+
+    def test_passive_graphics_audit(self):
+        compiler=shutil.which('c++')
+        if not compiler:self.skipTest('Existing compiler unavailable')
+        with tempfile.TemporaryDirectory() as tmp:
+            binary=str(Path(tmp)/'graphics-audit')
+            subprocess.run([compiler,'-std=c++17','-O2','-Wall','-Wextra','-Werror',str(ROOT/'tests/glide3_graphics_audit.cpp'),'-o',binary],check=True,capture_output=True)
+            output=subprocess.check_output([binary],text=True)
+        self.assertIn('GRAPHICS-AUDIT-PASS',output)
+        rows=[json.loads(line.split(':',1)[1]) for line in output.splitlines() if line.startswith(('GRAPHICS-AUDIT-SNAPSHOT:','GRAPHICS-AUDIT-BOUNDED:'))]
+        self.assertEqual(rows[0]['work'][1],[1025,6150,9]);self.assertTrue(rows[0]['mixedTags'])
+        for r in rows:
+            self.assertEqual(len(r['stateFields'].split(',')),40)
+            self.assertLessEqual(len(r['stateRows']),24);self.assertLessEqual(len(r['textureEvents']),12)
+            self.assertTrue(all(len(s['values'])==40 for s in r['stateRows']))
+        self.assertEqual(rows[1]['omittedStateVariants'],97)
+
     def test_retired_fog_preference_migration(self):
         node=shutil.which('node')
         if not node:self.skipTest('Existing Node unavailable')

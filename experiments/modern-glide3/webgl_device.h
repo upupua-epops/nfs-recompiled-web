@@ -70,7 +70,7 @@ class WebGLDevice {
         SurfaceLayout layout;
         if(!current() || m_fbo[0] || !SurfaceLayout::checked(width,height,layout) ||
            width>maxTexture || height>maxTexture || width>maxRenderbuffer || height>maxRenderbuffer ||
-           width>maxViewport[0] || height>maxViewport[1] || uint64_t(layout.rgbaBytes)*(2+(aux?1:0))>16*1024*1024)return false;
+           width>maxViewport[0] || height>maxViewport[1] || uint64_t(layout.rgbaBytes)*(2+(aux?1:0))>FramebufferBudgetBytes)return false;
         glGenFramebuffers(2,m_fbo.data());glGenTextures(2,m_color.data());
         if(aux) {glGenRenderbuffers(1,&m_depth);glBindRenderbuffer(GL_RENDERBUFFER,m_depth);glRenderbufferStorage(GL_RENDERBUFFER,GL_DEPTH_COMPONENT24,width,height);}
         bool complete=true;

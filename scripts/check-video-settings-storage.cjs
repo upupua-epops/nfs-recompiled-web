@@ -54,7 +54,7 @@ function payload(w,h,fog=1){
 }
 
 (async()=>{
-    for(const [w,h] of [[640,480],[856,480],[1280,720],[800,600],[1280,720]]) {
+    for(const [w,h] of [[640,480],[856,480],[1280,720],[1920,1080],[800,600],[1920,1080],[1280,720]]) {
         let s=session();assert.equal(await s.storage.initialize(),true);
         s.FS.mkdirTree('/game/fedata/config');s.FS.writeFile(config,payload(w,h));
         s.storage.fileClosed(config);assert.equal(await s.storage.flush(),true);
@@ -77,7 +77,7 @@ function payload(w,h,fog=1){
         assert.deepEqual(s.FS.readFile(config),bytes);await s.storage.dispose();
     }
     console.log('VIEW-DISTANCE-STORAGE-PASS: all four native ordinals preserved byte-for-byte through controlled commit/restore.');
-    console.log('STORAGE-CONTROLLER-PASS: existing config validation, close snapshots, hashes/manifest, commit/restore of 640/800/856/720 preferences, explicit failure/retry.');
+    console.log('STORAGE-CONTROLLER-PASS: existing config validation, close snapshots, hashes/manifest, commit/restore of 640/800/856/720/1080 preferences, explicit failure/retry.');
     console.log('Controlled memory/transaction fixtures only; actual Safari IndexedDB durability, game writer and reload retention remain manual.');
 })().catch(e=>{console.error(e);process.exitCode=1;});
 

@@ -12,7 +12,19 @@ struct Mode {int32_t code,width,height;};
 // Modern1.3.0 RVA1adc..1b1e decodes values above0x17 as two uint16s,
 // width first. This is its packed-resolution contract, NOT Glide2's0x10000.
 inline constexpr int32_t Packed720=(720<<16)|1280;
-inline constexpr Mode Modes[]={{7,640,480},{8,800,600},{10,856,480},{Packed720,1280,720}};
+inline constexpr int32_t Packed1080=(1080<<16)|1920;
+inline constexpr Mode Modes[]={{7,640,480},{8,800,600},{10,856,480},{Packed720,1280,720},{Packed1080,1920,1080}};
+// Explicit budget for two RGBA8 targets and nominal four-byte depth storage.
+// Preserve the previous 16-MiB floor; do not conflate this with TMU memory or
+// measured host VRAM. Actual host limits/FBO allocation are checked separately.
+inline constexpr uint32_t FramebufferBudgetBytes=[] {
+    uint64_t bytes=16*1024*1024;
+    for(const auto& mode:Modes) {
+        const uint64_t required=uint64_t(mode.width)*mode.height*4*3;
+        if(required>bytes)bytes=required;
+    }
+    return uint32_t(bytes);
+}();
 struct SurfaceLayout {
     uint32_t width,height,pitch,packedBytes,rgbaBytes;
     static bool checked(int64_t w,int64_t h,SurfaceLayout& result){

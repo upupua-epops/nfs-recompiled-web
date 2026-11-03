@@ -27,6 +27,8 @@
 const ring=new Array(10000);let next=0,used=0,dirty=false;
 window.previewBootstrap=[];window.previewMilestones=[];
 const detail=new URLSearchParams(location.search).get('diagnostics')==='verbose';
+const graphicsAuditEnabled=new URLSearchParams(location.search).get('graphicsAudit')==='1';
+let lastGraphicsAt=null;
 let mprotectTotal=0,mprotectWindow=0;
 const diagnosticFailures=new Set();let diagnosticWindow=null;
 let logReceived=0,logBytes=0,domUpdates=0,domMs=0,appendMs=0,diagnosticsReady=false,diagnosticsStopped=false;
@@ -75,6 +77,15 @@ function collectDiagnostics(){
   });
   collectChannel('runtime',()=>{if(Module._nfs_web_perf_snapshot)record('[preview-performance]',Module.UTF8ToString(Module._nfs_web_perf_snapshot()));});
   collectChannel('pause',()=>{if(Module._nfs_pause_snapshot)record('[pause-admission]',Module.UTF8ToString(Module._nfs_pause_snapshot()));});
+  collectChannel('graphics-audit',()=>{
+   if(!graphicsAuditEnabled || !Module._nfs_glide3_graphics_snapshot)return;
+   const text=Module.UTF8ToString(Module._nfs_glide3_graphics_snapshot()),state=Module._nfs_glide3_graphics_status();
+   if(state===0){
+    const at=JSON.parse(text).atMonotonicMs;
+    if(at!==lastGraphicsAt){lastGraphicsAt=at;record('[graphics-validation]',text);}
+   }
+   else if(state!==1)record('[graphics-validation-status]',state,'previous log retained; no guest/VM wait');
+  });
   collectChannel('draw-cost',()=>{
    if(!Module._nfs_glide3_cost_snapshot)return;
    const text=Module.UTF8ToString(Module._nfs_glide3_cost_snapshot());
@@ -103,6 +114,9 @@ record('[page-build]',previewBuild,storageMode,navigator.userAgent,'crossOriginI
 window.addEventListener('error',e=>record('[browser-error]',e.message));window.addEventListener('unhandledrejection',e=>record('[unhandled-rejection]',String(e.reason)));
 var Module={canvas:document.querySelector('#canvas'),noInitialRun:true,print:record,printErr:record,
  onRuntimeInitialized:async()=>{try{
+  Module._nfs_glide3_graphics_audit?.(graphicsAuditEnabled?1:0);
+  Module._nfs_glide3_race_witness?.(new URLSearchParams(location.search).get('raceWitness')==='1'?1:0);
+  record('[graphics-audit-mode]',graphicsAuditEnabled?'enabled: aggregated texture events and GL submission state samples; no readbacks':'disabled', 'detailed race witness is separate explicit opt-in');
   Module._nfs_glide3_diagnostics_detail((detail?1:0)+(new URLSearchParams(location.search).get('imageDiagnostics')==='1'?2:0)+(new URLSearchParams(location.search).get('drawChecks')==='primitive'?4:0)+(new URLSearchParams(location.search).get('clearTrace')==='1'?8:0)+(new URLSearchParams(location.search).get('bridgeMode')==='per-call'?16:0)+(new URLSearchParams(location.search).get('bridgeScope')==='export'?32:0)+(new URLSearchParams(location.search).get('batching')==='off'?64:0)+(new URLSearchParams(location.search).get('stateUpdates')==='full'?128:0)+(new URLSearchParams(location.search).get('ownershipChecks')==='full'?256:0)+(new URLSearchParams(location.search).get('drawTiming')==='full'?512:0));
   record('[draw-timing]',detail||new URLSearchParams(location.search).get('drawTiming')==='full'?'full diagnostic durations':'sampled durations 1/1024; completion counts exact');
   record('[diagnostics]',detail?'verbose (explicit opt-in)':'aggregate (default; first states and errors retained)');

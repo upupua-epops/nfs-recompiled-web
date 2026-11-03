@@ -56,5 +56,16 @@ class WidescreenProjection(unittest.TestCase):
             with self.assertRaises(ValueError):full_centered_projection(width,height)
         with self.assertRaises(ValueError):full_centered_projection(856,480,180)
 
+    def test_full_hd_reuses_native_720_aspect_and_hud(self):
+        hd=full_centered_projection(1280,720)
+        full=full_centered_projection(1920,1080)
+        self.assertEqual(full['virtual'],[0,-180,1920,1440])
+        self.assertEqual(full['clip'],[0,0,1920,1080])
+        self.assertEqual(full['uiRect'],[240,0,1440,1080])
+        self.assertEqual(full['center'],[960,540])
+        for key in ('aspect','autoHorizontalDegrees','visibleVerticalDegrees','normalizedHudXScale'):
+            self.assertAlmostEqual(full[key],hd[key])
+        for value in full['focal']:self.assertAlmostEqual(value,720)
+
 
 if __name__=='__main__':unittest.main()

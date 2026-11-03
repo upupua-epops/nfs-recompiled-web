@@ -6,7 +6,7 @@ from urllib.request import Request,urlopen
 from urllib.error import HTTPError
 
 def main():
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--id',required=True);p.add_argument('--seconds',type=int,default=35);p.add_argument('--run-label',default='');p.add_argument('--no-snapshots',action='store_true',help='Controlled observer isolation only; do not change game state');p.add_argument('--diagnostics',choices=['aggregate','verbose'],default='aggregate');p.add_argument('--auto-mirror',action='store_true',help='Arm one mirror capture; verify it waits outside racing, never start a race');p.add_argument('--capture-screen',action='store_true',help='One screenshot only when needed to identify the automatic screen');p.add_argument('--storage-test-root',help='Persistent preview ONLY: explicit /nfs3-storage-test-* namespace; never user databases');a=p.parse_args()
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--id',required=True);p.add_argument('--seconds',type=int,default=35);p.add_argument('--run-label',default='');p.add_argument('--no-snapshots',action='store_true',help='Controlled observer isolation only; do not change game state');p.add_argument('--diagnostics',choices=['aggregate','verbose'],default='aggregate');p.add_argument('--auto-mirror',action='store_true',help='Arm one mirror capture; verify it waits outside racing, never start a race');p.add_argument('--capture-screen',action='store_true',help='One screenshot only when needed to identify the automatic screen');p.add_argument('--storage-test-root',help='Persistent preview ONLY: explicit /nfs3-storage-test-* namespace; never user databases');p.add_argument('--graphics-audit',action='store_true',help='Enable passive aggregated graphics metadata only; no frame capture or game input');a=p.parse_args()
     if not re.fullmatch(r'[a-zA-Z0-9-]+',a.id) or not 1<=a.seconds<=240:p.error('Safe ID and 1..240 seconds required')
     if a.run_label and not re.fullmatch(r'[a-zA-Z0-9-]+',a.run_label):p.error('Safe run label required')
     if a.storage_test_root and not re.fullmatch(r'/nfs3-storage-test-[a-z0-9-]+',a.storage_test_root):p.error('Only isolated storage test namespaces')
@@ -25,6 +25,7 @@ def main():
         except HTTPError as e:raise RuntimeError(e.read().decode()) from e
     session=req('/session',{'capabilities':{'alwaysMatch':{'browserName':'safari'}}})['sessionId'];base='/session/'+session
     url='http://127.0.0.1:8001/glide3-game-preview/'+a.id+'/nfs3hp.html?diagnostics='+a.diagnostics+('&capture=mirror' if a.auto_mirror else '')+('&storageTestRoot='+a.storage_test_root if a.storage_test_root else '')
+    if a.graphics_audit:url+='&graphicsAudit=1'
     def snapshot():return req(base+'/execute/sync',{'script':"return {status:document.querySelector('#status')?.textContent,bootstrap:window.previewBootstrap||[],milestones:window.previewMilestones||[],log:window.previewLog||[],ready:document.querySelector('#start')?.disabled===false,ua:navigator.userAgent,visibility:document.visibilityState,focus:document.hasFocus(),storage:!!Module.nfsUserStorage,storageInfo:Module.nfsUserStorage?.info(),storageDatabases:Object.keys(Module.IDBFS?.dbs||{}),mounts:Module.FS?.root?.mount?.type?.constructor?.name,canvas:[Module.canvas.width,Module.canvas.height],capturePending:Module.nfsPixelCapture?.pending(),captureStatus:document.querySelector('#capture-status')?.textContent,captureCount:Module.nfsPixelCapture?.captures.length};",'args':[]})
     try:
         req(base+'/url',{'url':url})
@@ -64,6 +65,7 @@ def main():
         # bounded by their combined 12,000 entries; no per-frame aggregation.
         result['log']=list(dict.fromkeys(prefix+result.pop('milestones',[])+result['log']))
         text='\n'.join(result['log'])
+        if a.graphics_audit:assert '[graphics-audit-mode] enabled' in text,'Passive graphics audit not enabled'
         if '[preview-start]' not in text:
             (out/(stem+'-launcher-only.json')).write_text(json.dumps(result,indent=2)+'\n')
             raise AssertionError('Launcher click not delivered; no execution claimed')

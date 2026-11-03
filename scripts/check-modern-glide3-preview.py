@@ -231,8 +231,9 @@ def main():
                         assert a[0]['counters'][key]==b[0]['counters'][key],key
                     assert not a[1]['timings'] and any(row[3] for row in b[1]['timings'])
             elif mode=='video-modes':
-                assert 'DRIVER-VIDEO-MODES-PASS' in text and text.count('[video-menu-roundtrip]')==4
-                assert text.count('[video-mode-gpu]')==3 and '[video-menu-cancel]' in text
+                assert 'DRIVER-VIDEO-MODES-PASS' in text and text.count('[video-menu-roundtrip]')==5
+                assert text.count('[video-mode-gpu]')==5 and '[video-menu-cancel]' in text
+                assert '[video-mode-gpu] 1920x1080' in text
                 assert '[video-lfb-reservation-failure]' in text and '[webgl-open-failed]' in text
                 assert '[probe-abort]' not in text and '[probe-caught]' not in text
             elif mode=='sampler-state':

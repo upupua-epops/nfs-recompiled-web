@@ -8,9 +8,11 @@
 #include "state_delta.h"
 #include "texture_sampling.h"
 #include "cost_audit.h"
+#include "graphics_audit.h"
 #include <lib/webfog.h>
 #include <map>
 #include <cstdlib>
+#include <cstring>
 #ifdef GLIDE3_DRAW_TIMING_AB
 #include "draw_timing_experiment.h"
 #endif
@@ -50,6 +52,28 @@ class DrawPipeline {
     cost::Category batchCategory=cost::Unknown;
     DrawState appliedState;
         GLuint appliedTexture=0;
+    void observeGraphics(const DrawState& s,cost::Category category,unsigned count) {
+        using namespace graphics_audit;
+        if(!enabled || !bank.select(unsigned(category),count))return;
+        const bool textured=s.colorCombine.value_or(0) || s.alphaCombine.value_or(0);
+        const Texture* metadata=nullptr;
+        if(textured && source){const auto it=textures.find(*source);if(it!=textures.end())metadata=&it->second;}
+        constexpr uint32_t unknown=0xffffffff;
+        const auto clip=*s.clip,blend=*s.blend;
+        const auto& fog=s.fogData;
+        uint32_t biasBits=unknown;if(s.lodBias){const float v=*s.lodBias;std::memcpy(&biasBits,&v,sizeof(v));}
+        // No GL/guest queries. CPU cull can vary inside an otherwise identical
+        // GPU batch, so do not attribute one native cull value to the batch.
+        const Key key={device.token(),textured?source.value_or(0):0,metadata?metadata->object:0,
+            metadata?uint32_t(metadata->format):unknown,metadata?uint32_t(metadata->width):0,metadata?uint32_t(metadata->height):0,
+            metadata?uint32_t(metadata->lod):unknown,metadata?uint32_t(metadata->lod):unknown,
+            metadata?metadata->alphaMin:0,metadata?metadata->alphaMax:0,uint32_t(*s.renderBuffer),uint32_t(device.width()),uint32_t(device.height()),
+            clip[0],clip[1],clip[2],clip[3],uint32_t(*s.depthMode),uint32_t(*s.depthFunc),uint32_t(*s.depthWrite),unknown,
+            uint32_t(*s.colorCombine),uint32_t(*s.alphaCombine),uint32_t(*s.alphaFunc),uint32_t(s.alphaRef.value_or(0)),
+            blend[0],blend[1],blend[2],blend[3],uint32_t(*s.dither),uint32_t(*s.filter),uint32_t(*s.clampS),uint32_t(*s.clampT),
+            uint32_t(s.mipmap.value_or(-1)),biasBits,fog.mode,uint32_t(fog.tableLoaded),uint32_t(fog.level),fog.color,fog.tableHash()};
+        bank.state(unsigned(category),count,key);
+    }
     bool setup() {
         if(program) {
             if(uniforms.matches(program,device.token()))return true;
@@ -165,6 +189,7 @@ public:
             std::fputs("[glide3-batch-error] lost owner/state with pending vertices\n",stderr);return false;
         }
         diagnostics::Scope measured(diagnostics::VertexSubmit);
+        observeGraphics(appliedState,batchCategory,unsigned(batch.size()));
         glBufferData(GL_ARRAY_BUFFER,batch.size()*sizeof(GPUVertex),batch.data(),GL_STREAM_DRAW);
         glDrawArrays(GL_TRIANGLES,0,GLsizei(batch.size()));
         cost::submitted(batchCategory,true);
@@ -199,10 +224,11 @@ public:
             std::fprintf(stderr,"[glide3-resource-retire] textures=%zu objectsDeleted=%u error=0x%x\n",textures.size(),unsigned(retired),glGetError());
         }
         uniforms.invalidate();programContext=0;pendingDraw=false;
+        if(graphics_audit::enabled){graphics_audit::bank.retired+=textures.size();++graphics_audit::bank.resourceEpoch;}
         textures.clear();source.reset();program=0;vao=0;vbo=0;arena.clear();
     }
     bool upload(uint32_t start,int lod,const std::vector<uint16_t>& pixels,int format=10) {
-        auto reject=[&](const char* reason){uploadError=reason;return false;};
+        auto reject=[&](const char* reason){if(graphics_audit::enabled)++graphics_audit::bank.uploadFailures;uploadError=reason;return false;};
         if(!checkDrawErrors("texture upload"))return reject("prior draw error; no upload executed");
         applied=false;
         if(!supportedTextureFormat(format))return reject("texture format not implemented");
@@ -254,10 +280,11 @@ public:
         }
         if(invalidatedSelection && !sameSelected)source.reset();
         textures[start]={object,lod,size,size,format,*required};arena=std::move(candidate);uploadError="none";
-#ifdef NFS_GLIDE3_GAME_PREVIEW
+#if defined(NFS_GLIDE3_GAME_PREVIEW) || defined(GLIDE3_GRAPHICS_AUDIT_PROBE)
         auto& metadata=textures[start];metadata.alphaMin=255;metadata.alphaMax=0;
         for(const auto pixel:pixels){const unsigned alpha=format==12?(pixel>>12)*17:format==11?(pixel>>15)*255:255;
             metadata.alphaMin=std::min(metadata.alphaMin,alpha);metadata.alphaMax=std::max(metadata.alphaMax,alpha);}
+        if(graphics_audit::enabled)graphics_audit::bank.upload(device.token(),start,object,size,format,lod,metadata.alphaMin,metadata.alphaMax);
 #endif
         diagnostics::add(diagnostics::UploadBytes,pixels.size()*2);
         if(diagnostics::report(diagnostics::Uploads))std::fprintf(stderr,"[glide3-upload] TMU0 start=%u square=%d format=%d hostBytes=%zu reserved=%u replacedViews=%zu ownedCopy=1 mipLevels=1\n",start,size,format,pixels.size()*2,*required,replaced.size());return true;
@@ -265,7 +292,7 @@ public:
     const char* lastUploadError() const {return uploadError;}
     const char* lastBindingError() const {return bindingError;}
     bool bind(uint32_t start,const TexInfo& info) {
-        auto reject=[&](const char* reason){bindingError=reason;return false;};
+        auto reject=[&](const char* reason){if(graphics_audit::enabled)++graphics_audit::bank.bindFailures;bindingError=reason;return false;};
         auto it=textures.find(start);
         if(info.small!=info.large)return reject("mip chain not implemented");
         if(info.aspect)return reject("nonsquare view not implemented");
@@ -445,6 +472,7 @@ public:
 #endif
         glBufferData(GL_ARRAY_BUFFER,sizeof(submitted),submitted.data(),GL_STREAM_DRAW);
         glDrawArrays(line?GL_TRIANGLE_STRIP:GL_TRIANGLES,0,N);
+        observeGraphics(snapshot,cost::current,N);
         cost::submitted(cost::current,false);
         diagnostics::add(diagnostics::VertexTransfers);diagnostics::add(diagnostics::VertexBytes,sizeof(submitted));
         pendingDraw=true;

@@ -376,6 +376,9 @@ static void entry(win32::WinApplication* base,x86::CPU& cpu) {
         std::puts("DRIVER-NORMAL-MODE-PASS: normal THRASH_setvideomode + restore; no game frame");
         }
     }
+#ifdef GLIDE3_GRAPHICS_AUDIT_PROBE
+    std::fprintf(stderr,"[graphics-audit-probe] %s\n",driver_glide3::graphics_audit::bank.json().c_str());
+#endif
     app.tls.finish(cpu.efs);
     NFS2_ASSERT(app.tls.contextCount()==0);
     std::fprintf(stderr,"[harness-thread] leave runtimeId=%u fs=0x%x registeredTLS=0\n",thread,cpu.efs);
@@ -385,6 +388,9 @@ static void entry(win32::WinApplication* base,x86::CPU& cpu) {
 
 int main(int argc,char** argv) {
     driver_glide3::cost::initialize();
+#ifdef GLIDE3_GRAPHICS_AUDIT_PROBE
+    driver_glide3::graphics_audit::requested=true;driver_glide3::graphics_audit::applyRequest();
+#endif
     driver_glide3::diagnostics::verbose=argc>2 && std::strcmp(argv[2],"--diagnostics-verbose")==0;
     driver_glide3::diagnostics::primitiveChecks=!(argc>2 && std::strcmp(argv[2],"--frame-checks")==0);
     using namespace driver_probe;

@@ -8,18 +8,19 @@ static void driverVideoModeProbe(DriverApp& app,x86::CPU& cpu){
     auto fragment=[&](win32::MethodPtr method){const auto sp=cpu.esp;cpu.esp-=4;method(&app,cpu);NFS2_ASSERT(!cpu.terminate && cpu.esp==sp);};
     call(app,cpu,0x1001bb0,{});const uint32_t about=cpu.eax;
     std::printf("[video-native-about] info=0x%x count=%u table=0x%x (native count includes unused index0)\n",about,about?u(about+0x3c):0,about?u(about+0x40):0);
-    NFS2_ASSERT(about && u(about+0x3c)==5);
+    constexpr unsigned modeCount=sizeof(Modes)/sizeof(Modes[0]);
+    NFS2_ASSERT(about && u(about+0x3c)==modeCount+1);
     const uint32_t table=u(about+0x40),menu=0x442000;
     put(0x7a3a5c,about);put(0x604ee0,5);
     app.getMemory<uint16_t>(menu+0x18)=0;app.getMemory<uint16_t>(menu+0x1a)=0;
     app.registerMethod(0x448210,{"isolated native menu row insertion",&Methods::sub_448210});
     video_fixture::adapted=true;video_fixture::cancel=false;
-    fragment(&Methods::sub_448320);NFS2_ASSERT(u(0xa18260)==4);
-    unsigned hdIndex=~0u,lowIndex=~0u;
-    for(unsigned i=0;i<4;++i){
+    fragment(&Methods::sub_448320);NFS2_ASSERT(u(0xa18260)==modeCount);
+    unsigned hdIndex=~0u,fullIndex=~0u,lowIndex=~0u;
+    for(unsigned i=0;i<modeCount;++i){
         const auto row=0xa18330+i*0x114,id=u(row),w=u(row+4),h=u(row+8);
-        NFS2_ASSERT(id>=1 && id<=4 && u(table+id*40)==w && u(table+id*40+4)==h);
-        if(w==1280 && h==720)hdIndex=i;if(w==640 && h==480)lowIndex=i;
+        NFS2_ASSERT(id>=1 && id<=modeCount && u(table+id*40)==w && u(table+id*40+4)==h);
+        if(w==1280 && h==720)hdIndex=i;if(w==1920 && h==1080)fullIndex=i;if(w==640 && h==480)lowIndex=i;
         for(unsigned repeat=0;repeat<2;++repeat){
             put(0xa1825c,i);cpu.eax=menu;fragment(&Methods::sub_4484bc);
             fragment(&Methods::sub_448394);NFS2_ASSERT(u(0xa1825c)==i && u(0x6fd1e4)==w && u(0x6fd1e8)==h);
@@ -27,22 +28,25 @@ static void driverVideoModeProbe(DriverApp& app,x86::CPU& cpu){
         }
         std::printf("[video-menu-roundtrip] nativeId=%u %ux%u Done/reopen/native-getter twice PASS; UI services doubled, real DLL table\n",id,w,h);
     }
-    NFS2_ASSERT(hdIndex!=~0u && lowIndex!=~0u);
+    NFS2_ASSERT(hdIndex!=~0u && fullIndex!=~0u && lowIndex!=~0u);
     put(0xa1825c,lowIndex);cpu.eax=menu;fragment(&Methods::sub_4484bc);
     const auto confirmed=u(0x6fbc18);
     for(unsigned i=0;i<16;++i)put(0x6627b0+4*i,u(0x6fbc10+4*i));
-    put(0xa1825c,hdIndex);video_fixture::cancel=true;cpu.eax=menu;fragment(&Methods::sub_4484bc);
-    NFS2_ASSERT(u(0x6fbc18)==confirmed && u(0x6fd1e4)==640 && !app.graphics->token());
-    fragment(&Methods::sub_448394);NFS2_ASSERT(u(0xa1825c)==lowIndex);
+    for(unsigned index:{hdIndex,fullIndex}){
+        put(0xa1825c,index);video_fixture::cancel=true;cpu.eax=menu;fragment(&Methods::sub_4484bc);
+        NFS2_ASSERT(u(0x6fbc18)==confirmed && u(0x6fd1e4)==640 && !app.graphics->token());
+        fragment(&Methods::sub_448394);NFS2_ASSERT(u(0xa1825c)==lowIndex);
+    }
     video_fixture::cancel=false;
-    std::puts("[video-menu-cancel] changed pending720, native cancellation restores confirmed640; no context opened PASS");
+    std::puts("[video-menu-cancel] changed pending720/1080, native cancellation restores confirmed640; no context opened PASS");
 
     auto* lib=win32::Library::findLibrary("glide3x.dll");NFS2_ASSERT(lib);
     auto glide=[&](const char* name,std::initializer_list<uint32_t> args){call(app,cpu,(*lib)[name].first,args);};
     win32::MemMap storage(4096);const auto data=storage.getBlockStart(),v=data+256,info=data+512;
+    glide("_grGet@12",{0x0c,4,info});NFS2_ASSERT(cpu.eax==4 && u(info)==FramebufferBudgetBytes);
     call(app,cpu,0x1002ab0,{25,0x2001d});NFS2_ASSERT(cpu.eax==1);
     uint32_t priorToken=0;
-    for(unsigned index:{lowIndex,hdIndex,lowIndex}){
+    for(unsigned index:{lowIndex,hdIndex,fullIndex,hdIndex,lowIndex}){
         put(0xa1825c,index);cpu.eax=menu;fragment(&Methods::sub_4484bc);fragment(&Methods::sub_448394);
         fragment(&Methods::sub_448374);const auto id=cpu.eax;
         const uint32_t w=u(0x6fd1e4),h=u(0x6fd1e8);
@@ -70,10 +74,16 @@ static void driverVideoModeProbe(DriverApp& app,x86::CPU& cpu){
         call(app,cpu,0x10029d0,{w/3,2,2*w/3,h/6});quad(0xff00ffff,.1f);
         pixel(1,w/2,h/12,{0,255,255,255});pixel(1,0,0,{255,0,0,255});
         GLint viewport[4]{};glGetIntegerv(GL_VIEWPORT,viewport);NFS2_ASSERT(viewport[2]==int(w) && viewport[3]==int(h));
+        GLint depth=0,depthWidth=0,depthHeight=0;
+        glGetFramebufferAttachmentParameteriv(GL_FRAMEBUFFER,GL_DEPTH_ATTACHMENT,GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME,&depth);
+        glBindRenderbuffer(GL_RENDERBUFFER,GLuint(depth));
+        glGetRenderbufferParameteriv(GL_RENDERBUFFER,GL_RENDERBUFFER_WIDTH,&depthWidth);
+        glGetRenderbufferParameteriv(GL_RENDERBUFFER,GL_RENDERBUFFER_HEIGHT,&depthHeight);
+        NFS2_ASSERT(depthWidth==int(w) && depthHeight==int(h) && glGetError()==GL_NO_ERROR);
         call(app,cpu,0x10029d0,{0,0,w,h});call(app,cpu,0x1002890,{});
         pixel(0,0,0,{255,0,0,255});NFS2_ASSERT((app.graphics->presentedPixel(w-1,h-1)==std::array<uint8_t,4>{255,255,255,255}));
 
-        if(w==1280){
+        if(w>=1280){
             // Real guest-pool exhaustion: LFB output must remain untouched and
             // the live GPU mode/token must survive a failed staging reservation.
             std::vector<std::unique_ptr<win32::MemMap>> filled;
@@ -101,10 +111,10 @@ static void driverVideoModeProbe(DriverApp& app,x86::CPU& cpu){
     // The real driver closes its former mode before opening the new one. A
     // failed candidate must stay explicitly closed, without resizing/fallback.
     app.graphics->failNextOpenForTest();const auto oldWidth=app.graphics->width(),oldHeight=app.graphics->height();
-    const auto hdId=u(0xa18330+hdIndex*0x114);
+    const auto hdId=u(0xa18330+fullIndex*0x114);
     call(app,cpu,0x1002400,{hdId,2,1});NFS2_ASSERT(!cpu.eax && !app.graphics->token() && !app.graphics->width());
     int bw=0,bh=0;NFS2_ASSERT(emscripten_webgl_get_drawing_buffer_size(app.graphics->diagnosticContext(),&bw,&bh)==EMSCRIPTEN_RESULT_SUCCESS && bw==oldWidth && bh==oldHeight);
     call(app,cpu,0x1002400,{u(0xa18330+lowIndex*0x114),2,1});NFS2_ASSERT(cpu.eax==1 && app.graphics->width()==640);
     call(app,cpu,0x1002090,{});NFS2_ASSERT(!app.graphics->token() && !app.graphics->width() && !app.textures.allocations());
-    std::puts("DRIVER-VIDEO-MODES-PASS: real THRASH table + native menu fragments Done/reopen/cancel; real THRASH640->720->640 GPU/LFB/depth/presentation; allocation rollback and cleanup; no game or native-input validation");
+    std::puts("DRIVER-VIDEO-MODES-PASS: real THRASH table + native menu fragments Done/reopen/cancel; real THRASH640->720->1080->720->640 GPU/LFB/depth/presentation; allocation rollback and cleanup; no game or native-input validation");
 }

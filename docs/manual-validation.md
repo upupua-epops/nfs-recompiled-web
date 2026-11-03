@@ -1,5 +1,22 @@
 # Manual browser race validation
 
+## Glide3 native Full HD — user acceptance
+
+Build **nfs3-glide3-1080-preview-20261102T204955Z** is manually accepted in
+Safari for a real1920x1080 race with High, Full View Distance, Fog Original and
+the mirror enabled. The user's acceptance summary reports93.24 valid real
+seconds, simulation/real0.999982x and zero discontinuities. The car, circuit,
+HUD, rear-view mirror and minimap were visually satisfactory. Persistence and
+restoration of1920x1080 after Safari reload, and manual1280x720 regression, are
+explicitly accepted.
+
+These are user results, not an automated race or a new independent parsing of
+the acceptance log. They do not certify every vehicle/circuit/camera/weather
+combination, all physics or Windows visual parity. Technical GPU/native-menu/
+LFB/failure tests and implementation details are documented separately in
+[the Full HD report](modern-glide3-1080.md). Historical pending statements below
+refer to their earlier builds and must not replace this scoped acceptance.
+
 ## Glide3 persistent settings — user confirmation
 
 The user confirms persistence of the player name, Graphics settings and Audio

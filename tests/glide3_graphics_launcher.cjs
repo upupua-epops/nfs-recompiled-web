@@ -1,0 +1,19 @@
+// Exercise the production aggregate collector with controlled snapshot results.
+// No browser, game, WASM or storage database is opened.
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const text=fs.readFileSync('experiments/modern-glide3/game_preview.html','utf8');
+const first=text.indexOf('function collectDiagnostics(){'),last=text.indexOf('setInterval(collectDiagnostics,5000);',first);
+assert(first>=0 && last>first);const collector=text.slice(first,last);
+let calls=0,state=1,payload={atMonotonicMs:100};const rows=[];
+const c={diagnosticsReady:true,diagnosticsStopped:false,diagnosticWindow:null,graphicsAuditEnabled:true,lastGraphicsAt:null,
+ Module:{_nfs_glide3_graphics_snapshot(){++calls;return JSON.stringify(payload);},UTF8ToString:s=>s,_nfs_glide3_graphics_status:()=>state},
+ collectChannel:(name,body)=>{if(name==='graphics-audit')body();},record:(...a)=>rows.push(a),
+ logDownload:{remember(){}},detail:false,mprotectWindow:0,mprotectTotal:0,logReceived:0,logBytes:0,appendMs:0,domUpdates:0,domMs:0,used:0,diagnosticFailures:new Set()};
+vm.createContext(c);vm.runInContext(collector,c);
+const run=()=>vm.runInContext('collectDiagnostics()',c),samples=()=>rows.filter(r=>r[0]==='[graphics-validation]');
+run();assert.equal(samples().length,0);state=0;run();assert.equal(samples().length,1);
+run();run();assert.equal(samples().length,1,'Cached snapshot must not be counted as a new window');
+payload={atMonotonicMs:200};run();assert.equal(samples().length,2);
+state=2;run();assert.equal(samples().length,2);assert(rows.some(r=>r[0]==='[graphics-validation-status]'));
+const before=calls;c.graphicsAuditEnabled=false;run();assert.equal(calls,before,'Disabled collector must not call the snapshot export');
+console.log('GRAPHICS-LAUNCHER-PASS: pending, new/cached publications, nonblocking busy status, disable and retained evidence');

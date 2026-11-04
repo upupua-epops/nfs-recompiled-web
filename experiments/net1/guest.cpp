@@ -1,0 +1,294 @@
+#include "guest.h"
+#include "stream.h"
+#include <winapi/wsock32.h>
+#include <lib/file.h>
+#include <winapi/wrapper.h>
+#include <emscripten/emscripten.h>
+#include <emscripten/websocket.h>
+#include <emscripten/threading.h>
+#include <chrono>
+#include <cstring>
+#include <cstdio>
+#include <thread>
+#include <atomic>
+#include <array>
+#include <sstream>
+#include <lib/pauseaudit.h>
+#include <lib/mutex.h>
+#include <SDL3/SDL.h>
+
+namespace net1 {
+using namespace win32;
+using U=uint32_t;using I=int32_t;using P=Packed<void>;
+static Transport transport;
+static std::atomic<EMSCRIPTEN_WEBSOCKET_T> websocket{0};
+static unsigned startups=0;
+static thread_local int lastError=0;
+static unsigned reports=0;
+struct WaitWitness {std::atomic<uint64_t> host{0},began{0},woke{0},resumed{0};std::atomic<unsigned> stage{0};std::atomic<U> entry{0};};
+static std::array<WaitWitness,8> waits;
+static WaitWitness* waitWitness(){
+ static thread_local WaitWitness* slot=nullptr;if(slot)return slot;
+ const uint64_t host=SDL_GetCurrentThreadID();
+ for(auto& s:waits){uint64_t empty=0;if(s.host.compare_exchange_strong(empty,host)){slot=&s;s.entry=win32::pauseaudit::entry();return slot;}}
+ return nullptr;
+}
+static std::atomic<U> joinLatch{0},joinPc{0},workerPc{0};
+static std::atomic<uint64_t> joinHandoffs{0};
+void joinAdmission(WinApplication* a,const x86::CPU& cpu){
+ // Only the demonstrated native TCP join wait, not a global scheduler hook.
+ if(U(a->getMemory<U>(0x55e71c))!=2 || U(a->getMemory<U>(0x7a22e0))!=3)return;
+ NFS2_ASSERT(a->executionContextHeld(cpu));
+ Mutex* vm=a->getMemory<Mutex*>(cpu.efs+8);
+ const unsigned queued=vm->waitingCount();if(!queued)return;
+ // No borrowed guest data spans this boundary. Keep the existing graphics
+ // retirement and FIFO admission; do not sleep, wait on a timer or change CPU.
+ a->unlockContext(cpu);
+ if(a->executionContextHeld(cpu)){
+  a->lockContext(cpu); // Restore the caller's depth before failing explicitly.
+  std::fputs("[net1-join-error] nested VM ownership at native join boundary; refusing partial handoff\n",stderr);std::abort();
+ }
+ a->lockContext(cpu);
+ const auto count=++joinHandoffs;if(count<=8)std::fprintf(stderr,"[net1-join-admission] nativePC=0x49e929 queued=%u handoffs=%llu; existing FIFO, no native state writes\n",queued,(unsigned long long)count);
+}
+const char* receiveSnapshot(){
+ static std::string result;
+ std::unique_lock<std::mutex> l(transport.mutex,std::try_to_lock);
+ if(!l.owns_lock())return "{\"busy\":true}";
+ std::ostringstream o;o.precision(15);o<<"{\"monotonicMs\":"<<emscripten_get_now()<<",\"dead\":"<<transport.dead<<",\"joinPc\":"<<joinPc.load()<<",\"joinLatch\":"<<joinLatch.load()<<",\"joinHandoffs\":"<<joinHandoffs.load()<<",\"workerPc\":"<<workerPc.load()<<",\"streams\":[";
+ bool first=true;for(const auto& p:transport.streams){const auto& s=*p.second;if(!first)o<<',';first=false;
+  o<<"{\"id\":"<<s.id<<",\"state\":"<<s.state<<",\"error\":"<<s.error<<",\"rxBytes\":"<<s.rxBytes<<",\"rxHash\":"<<s.rxHash<<",\"txBytes\":"<<s.txBytes<<",\"txHash\":"<<s.txHash<<",\"queued\":"<<s.received.size()<<",\"consumed\":"<<s.consumedBytes<<",\"recvCalls\":"<<s.recvCalls<<",\"peeks\":"<<s.peekCalls<<",\"readChecks\":"<<s.readChecks<<",\"readReady\":"<<s.readReady<<'}';}
+ o<<"],\"waits\":[";first=true;for(auto& s:waits){if(!s.host.load())continue;if(!first)o<<',';first=false;o<<"{\"host\":"<<s.host.load()<<",\"entry\":"<<s.entry.load()<<",\"stage\":"<<s.stage.load()<<",\"began\":"<<s.began.load()<<",\"transportWake\":"<<s.woke.load()<<",\"vmReacquired\":"<<s.resumed.load()<<'}';}
+ o<<"],\"waitStages\":\"1 before VM release; 2 transport wait; 3 transport woke, acquiring VM; 4 VM reacquired\"}";result=o.str();return result.c_str();
+}
+extern "C" EMSCRIPTEN_KEEPALIVE const char* nfs_net1_receive_snapshot(){return receiveSnapshot();}
+static void delayedReceiveSnapshot(void*){
+ std::fprintf(stderr,"[net1-rx-snapshot] %s\n",receiveSnapshot());
+}
+void addressCheckpoint(WinApplication* a,const x86::CPU& c,U pc){
+ static unsigned count=0;if(count++>=96)return;
+ std::fprintf(stderr,"[net1-address] pc=0x%x eax=0x%x ebx=0x%x ecx=0x%x edx=0x%x esp=0x%x ebp=0x%x esi=0x%x edi=0x%x ebxMapped=%d stackMapped=%d\n",
+ pc,c.eax,c.ebx,c.ecx,c.edx,c.esp,c.ebp,c.esi,c.edi,MemMap::containsRange(c.ebx,1),MemMap::containsRange(c.esp,32));
+ if((pc==0x43f6e2||pc==0x43f6e7)&&MemMap::containsRange(c.esp,32)){
+  std::fprintf(stderr,"[net1-address-stack] pc=0x%x",pc);
+  for(U i=0;i<8;++i)std::fprintf(stderr," %08x",U(a->getMemory<U>(c.esp+i*4)));
+  std::fputc('\n',stderr);
+ }
+}
+static MethodPtr originalMetrics=nullptr;
+void joinCheckpoint(WinApplication* a,const x86::CPU& c,U pc){
+ static thread_local bool sawPoll=false;
+ if(pc==0x49e91f){if(sawPoll)return;sawPoll=true;}
+ joinPc=pc;joinLatch=unsigned(a->getMemory<uint16_t>(0x7a2296));
+ static unsigned count=0;if(count++>=96)return;
+ std::fprintf(stderr,"[net1-join] pc=0x%x eax=0x%x ebx=0x%x ecx=0x%x edx=0x%x esp=0x%x ebp=0x%x phase=%u connectedFlag=%u negotiated=%u\n",
+ pc,c.eax,c.ebx,c.ecx,c.edx,c.esp,c.ebp,U(a->getMemory<U>(0x7a22e0)),U(a->getMemory<U>(0x7a0434)),unsigned(a->getMemory<uint16_t>(0x7a2296)));
+}
+void receiveCheckpoint(WinApplication* a,const x86::CPU& c,U pc){
+ // Each boundary retains at most four observations per guest thread. No guest writes.
+ static thread_local std::array<U,32> pcs{};static thread_local std::array<unsigned,32> counts{};
+ unsigned slot=0;while(slot<pcs.size()&&pcs[slot]&&pcs[slot]!=pc)++slot;
+ if(slot==pcs.size())return;pcs[slot]=pc;if(counts[slot]>=4)return;++counts[slot];
+ if(pc>=0x4f68c0&&pc<=0x4f6c3d)workerPc=pc;
+ std::fprintf(stderr,"[net1-rx-native] ms=%.3f host=%llu entry=0x%x pc=0x%x eax=0x%x edx=0x%x ebx=0x%x esi=0x%x esp=0x%x latch=%u vmHeld=%d\n",emscripten_get_now(),(unsigned long long)SDL_GetCurrentThreadID(),win32::pauseaudit::entry(),pc,c.eax,c.edx,c.ebx,c.esi,c.esp,unsigned(a->getMemory<uint16_t>(0x7a2296)),a->executionContextHeld(c));
+ if(pc==0x4f6746&&c.ebx<=0xffffffbb&&MemMap::containsRange(c.ebx+0x40,4))
+  std::fprintf(stderr,"[net1-rx-callback] originalTarget=0x%x context=0x%x connectionArgument=0x%x\n",U(a->getMemory<U>(c.ebx+0x40)),c.ebx,c.eax);
+ if(pc==0x4a645e&&c.ecx<19)
+  std::fprintf(stderr,"[net1-ea-dispatch] kind=%u originalTarget=0x%x guestPayload=0x%x\n",c.ecx,U(a->getMemory<U>(0x55ecbc+c.ecx*4)),c.edx);
+}
+static void metrics(WinApplication* a,x86::CPU& cpu){
+ const I index=a->getMemory<I>(cpu.esp+4);
+ if(index!=63){originalMetrics(a,cpu);return;}
+ // SM_NETWORK reports an installed network provider, not an established
+ // connection or successful WSAStartup. NET-1 supplies the virtual TCP provider
+ // only where the browser actually supplies WebSocket support.
+ cpu.eax=emscripten_websocket_is_supported()?1:0;cpu.esp+=8;
+ std::fprintf(stderr,"[net1-capability] SM_NETWORK=%u virtual-TCP provider; connection still checked by WSAStartup\n",cpu.eax);
+}
+struct Resource:GenericResource{std::shared_ptr<Stream> stream;explicit Resource(std::shared_ptr<Stream> s):stream(std::move(s)){};};
+static int fail(int n){lastError=n;return -1;}
+static bool range(U p,size_t n){return p && n<=0xffffffffu && MemMap::containsRange(p,U(n));}
+static std::shared_ptr<Stream> find(WinApplication* a,U h){auto* r=dynamic_cast<Resource*>(a->getResource(h));if(!r){lastError=10038;return {};}return r->stream;}
+template<class T> static T read(WinApplication* a,U p){return a->getMemory<T>(p);}
+template<class T> static void write(WinApplication* a,U p,T v){a->getMemory<T>(p)=v;}
+static bool string(WinApplication* a,U p,std::string& out,size_t limit=255){
+ for(size_t i=0;i<limit;++i){if(!range(p+U(i),1))return false;char c=read<char>(a,p+U(i));if(!c)return true;out+=c;}return false;
+}
+// No guest pointer survives a wait. The lock is reacquired through the existing
+// FIFO admission, which also retains the renderer's pre-unlock retirement hook.
+static void wait(WinApplication* a,x86::CPU& cpu,uint64_t revision,std::chrono::milliseconds timeout){
+ auto* witness=waitWitness();if(witness){++witness->began;witness->stage=1;}
+ const bool held=a->executionContextHeld(cpu);if(held)a->unlockContext(cpu);
+ if(witness)witness->stage=2;
+ {std::unique_lock<std::mutex> lock(transport.mutex);transport.changed.wait_for(lock,timeout,[&]{return transport.revision!=revision || transport.dead;});}
+ if(witness){++witness->woke;witness->stage=3;}
+ if(held)a->lockContext(cpu);
+ if(witness){++witness->resumed;witness->stage=4;}
+}
+static bool openCallback(int,const EmscriptenWebSocketOpenEvent* e,void*){
+ if(e->socket!=websocket)return true;
+ const int role=EM_ASM_INT({return new URLSearchParams(location.search).get('netRole')==='host'?1:2;});
+ Message hello{Hello,0,U(role),0,{}};
+ auto bytes=hello.encode();emscripten_websocket_send_binary(websocket,bytes.data(),bytes.size());return true;
+}
+static bool messageCallback(int,const EmscriptenWebSocketMessageEvent* e,void*){
+ if(e->socket!=websocket)return true;
+ Message m;if(e->isText || !Message::decode(static_cast<uint8_t*>(e->data),e->numBytes,m)){transport.disconnected();return true;}
+ transport.receive(m);
+ static unsigned dataReports=0;if(m.op==Data&&dataReports++<16)std::fprintf(stderr,"[net1-rx-queue] socket=%u bytes=%zu payloadHash=%u snapshot=%s\n",m.id,m.bytes.size(),byteHash(2166136261u,m.bytes.data(),m.bytes.size()),receiveSnapshot());
+ // Four bounded browser-runtime observations after the first actual bytes.
+ // These do not enter the VM or change any native/network timer.
+ static bool scheduled=false;if(m.op==Data&&!scheduled){scheduled=true;for(int delay:{1000,5000,15000,30000})emscripten_async_call(delayedReceiveSnapshot,nullptr,delay);}
+ if(m.op!=Data&&m.op!=Credit)std::fprintf(stderr,"[net1-event] op=%u socket=%u a=%u b=%u\n",m.op,m.id,m.a,m.b);return true;
+}
+static bool closeCallback(int,const EmscriptenWebSocketCloseEvent* e,void*){if(e->socket!=websocket)return true;std::fprintf(stderr,"[net1-close] code=%u clean=%d\n",e->code,e->wasClean);transport.disconnected();return true;}
+static bool errorCallback(int,const EmscriptenWebSocketErrorEvent* e,void*){if(e->socket!=websocket)return true;std::fputs("[net1-error] WebSocket transport failed\n",stderr);transport.disconnected();return true;}
+static void emit(const Message& m){auto bytes=m.encode();if(emscripten_websocket_send_binary(websocket,bytes.data(),bytes.size())!=EMSCRIPTEN_RESULT_SUCCESS)transport.disconnected();}
+static void audit(WinApplication* a,const char* name,int n){
+ static double last=0;const double now=emscripten_get_now();
+ if(reports++<24 || now-last>2000){last=now;std::fprintf(stderr,"[net1-native] api=%s result=%d guestState=%u machinesWord=0x%x host=%u localPlayer=%u readyFirst=%u version=\"%.32s\"\n",name,n,
+ U(read<U>(a,0x7a22e0)),U(read<U>(a,0x7a2274)),unsigned(read<uint16_t>(a,0x7a22da)),U(read<U>(a,0x6fd4f4)),unsigned(read<uint8_t>(a,0x79f5f8)),&a->getMemory<char>(0x55e898));}
+}
+static int startup(WinApplication* a,x86::CPU& cpu,U version,P output){
+ if(version!=0x101)return 10092;if(!range(output,sizeof(wsock32::WSADATA)))return 10014;
+ if(!websocket){
+  if(!emscripten_websocket_is_supported())return 10091;
+  EmscriptenWebSocketCreateAttributes attrs{};attrs.url="ws://127.0.0.1:8002/net1";attrs.createOnMainThread=true;
+  websocket=emscripten_websocket_new(&attrs);if(websocket<=0)return 10091;
+  const auto main=EM_CALLBACK_THREAD_CONTEXT_MAIN_RUNTIME_THREAD;
+  emscripten_websocket_set_onopen_callback_on_thread(websocket,nullptr,openCallback,main);
+  emscripten_websocket_set_onmessage_callback_on_thread(websocket,nullptr,messageCallback,main);
+  emscripten_websocket_set_onclose_callback_on_thread(websocket,nullptr,closeCallback,main);
+  emscripten_websocket_set_onerror_callback_on_thread(websocket,nullptr,errorCallback,main);
+ }
+ const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(10);
+ for(;;){uint64_t rev;{std::lock_guard<std::mutex> lock(transport.mutex);if(transport.ready)break;if(transport.dead)return 10091;rev=transport.revision;}
+  if(std::chrono::steady_clock::now()>=deadline){std::fputs("[net1-error] relay startup timeout; no Winsock success\n",stderr);return 10091;}wait(a,cpu,rev,std::chrono::seconds(1));}
+ if(!range(output,sizeof(wsock32::WSADATA)))return 10014;
+ wsock32::WSADATA data{0x101,0x101,64,0,Packed<char>(),{}, {}};
+ std::memcpy(&a->getMemory<char>(output),&data,sizeof(data));++startups;audit(a,"WSAStartup",0);return 0;
+}
+static int cleanup(WinApplication*,x86::CPU&){if(!startups)return fail(10093);if(--startups)return 0;
+ std::vector<std::shared_ptr<Stream>> all;{std::lock_guard<std::mutex> l(transport.mutex);for(auto& p:transport.streams)all.push_back(p.second);}for(auto& s:all)transport.close(s);
+ const auto old=websocket.exchange(0);if(old){emscripten_websocket_close(old,1000,"NET-1 WSACleanup");emscripten_websocket_delete(old);}
+ {std::lock_guard<std::mutex> l(transport.mutex);transport.ready=false;transport.dead=false;}return 0;}
+static U socket(WinApplication* a,x86::CPU&,I af,I type,I protocol){
+ if(af!=2||type!=1||(protocol!=0&&protocol!=6)){fail(10047);std::fprintf(stderr,"[net1-unsupported] socket af=%d type=%d protocol=%d; only virtual AF_INET/TCP\n",af,type,protocol);return ~U(0);}
+ {std::lock_guard<std::mutex> l(transport.mutex);if(!transport.ready){fail(10093);return ~U(0);}}
+ auto s=transport.create();if(!s){fail(10055);return ~U(0);}U h=a->allocateResource(new Resource(s));audit(a,"socket",h);return h;
+}
+static bool address(WinApplication* a,U p,I n,U& ip,uint16_t& port){
+ if(n<16||!range(p,16)){fail(10014);return false;}if(read<uint16_t>(a,p)!=2){fail(10047);return false;}
+ port=uint16_t((read<uint8_t>(a,p+2)<<8)|read<uint8_t>(a,p+3));ip=read<U>(a,p+4);return true;
+}
+static bool putAddress(WinApplication* a,U p,U count,U ip,uint16_t port){
+ if(!range(count,4)||read<I>(a,count)<16||!range(p,16)){fail(10014);return false;}
+ std::memset(&a->getMemory<char>(p),0,16);write<uint16_t>(a,p,2);write<uint8_t>(a,p+2,uint8_t(port>>8));write<uint8_t>(a,p+3,uint8_t(port));write<U>(a,p+4,ip);write<U>(a,count,16);return true;
+}
+static int bind(WinApplication* a,x86::CPU&,U h,P p,I n){auto s=find(a,h);if(!s)return -1;U ip;uint16_t port;if(!address(a,p,n,ip,port))return -1;
+ const int result=transport.bind(s,ip,port);uint16_t applied;{std::lock_guard<std::mutex> l(transport.mutex);applied=s->port;}
+ static unsigned observations=0;if(observations++<24)std::fprintf(stderr,"[net1-bind] handle=0x%x ip=0x%x requestedPort=%u appliedPort=%u result=%d error=%d\n",h,ip,unsigned(port),unsigned(applied),result? -1:0,result?-result:0);
+ return result?fail(-result):0;}
+static int listen(WinApplication* a,x86::CPU& cpu,U h,I backlog){auto s=find(a,h);if(!s)return -1;if(backlog<1)return fail(10022);
+ {std::lock_guard<std::mutex> l(transport.mutex);if(s->state!=Bound)return fail(10022);s->state=WaitingListen;}
+ transport.emit({Listen,s->id,s->port,0,{}});
+ for(;;){uint64_t rev;{std::lock_guard<std::mutex> l(transport.mutex);if(s->error)return fail(s->error);if(s->state==Listener){audit(a,"listen",0);return 0;}rev=transport.revision;}wait(a,cpu,rev,std::chrono::seconds(30));}
+}
+static int connect(WinApplication* a,x86::CPU& cpu,U h,P p,I n){auto s=find(a,h);if(!s)return -1;U ip;uint16_t port;if(!address(a,p,n,ip,port))return -1;
+ bool nonblocking;Message request;const int result=transport.beginConnect(s,ip,port,request,nonblocking);if(result)return fail(-result);
+ static unsigned observations=0;if(observations++<24)std::fprintf(stderr,"[net1-connect] handle=0x%x socket=%u remoteIP=0x%x remotePort=%u localPort=%u nonblocking=%d; completion requires relay event\n",h,s->id,ip,unsigned(port),unsigned(request.bytes[0]|uint16_t(request.bytes[1])<<8),nonblocking);
+ transport.emit(request);if(nonblocking)return fail(10035);
+ for(;;){uint64_t rev;{std::lock_guard<std::mutex> l(transport.mutex);if(s->error)return fail(s->error);if(s->state==Established){audit(a,"connect",0);return 0;}rev=transport.revision;}wait(a,cpu,rev,std::chrono::seconds(30));}
+}
+static U accept(WinApplication* a,x86::CPU& cpu,U h,P p,P count){auto s=find(a,h);if(!s)return ~U(0);
+ if(U(p)&&(!range(count,4)||read<I>(a,count)<16||!range(p,16))){fail(10014);return ~U(0);}
+ for(;;){uint64_t rev;std::shared_ptr<Stream> child;{std::lock_guard<std::mutex> l(transport.mutex);if(s->error){fail(s->error);return ~U(0);}if(s->state!=Listener){fail(10022);return ~U(0);}if(!s->accepted.empty()){child=s->accepted.front();s->accepted.pop_front();}else if(s->nonblocking){fail(10035);return ~U(0);}rev=transport.revision;}
+  if(child){if(U(p)&&!putAddress(a,p,count,child->peer,child->peerPort)){transport.close(child);return ~U(0);}U result=a->allocateResource(new Resource(child));audit(a,"accept",result);return result;}wait(a,cpu,rev,std::chrono::seconds(30));}
+}
+static int send(WinApplication* a,x86::CPU& cpu,U h,P p,I n,I flags){auto s=find(a,h);if(!s)return -1;if(n<0||(n>0&&!range(p,n)))return fail(10014);if(flags)return fail(10045);
+ std::vector<uint8_t> owned;if(n>0){auto* bytes=&a->getMemory<uint8_t>(p);owned.assign(bytes,bytes+std::min<U>(U(n),Chunk));}
+ for(;;){uint64_t rev;bool nb;{std::lock_guard<std::mutex> l(transport.mutex);rev=transport.revision;nb=s->nonblocking;}int result=transport.send(s,owned.data(),owned.size());if(result!=-10035||nb){static unsigned seen=0;if(result>0&&seen++<16)std::fprintf(stderr,"[net1-tx-bytes] socket=%u guest=0x%x bytes=%d hash=%u\n",s->id,U(p),result,byteHash(2166136261u,owned.data(),result));audit(a,"send",result);return result<0?fail(-result):result;}wait(a,cpu,rev,std::chrono::seconds(30));}
+}
+static int recv(WinApplication* a,x86::CPU& cpu,U h,P p,I n,I flags){auto s=find(a,h);if(!s)return -1;if(n<0||(n>0&&!range(p,n)))return fail(10014);if(flags&~2)return fail(10045);
+ for(;;){uint64_t rev;bool nb;{std::lock_guard<std::mutex> l(transport.mutex);rev=transport.revision;nb=s->nonblocking;}
+  // Revalidate after reacquiring the VM; asynchronous callbacks never touch guest memory.
+  if(n>0&&!range(p,n))return fail(10014);std::vector<uint8_t> owned;int result=transport.recv(s,owned,n,(flags&2)!=0);
+  if(result!=-10035||nb){if(result>0)std::memcpy(&a->getMemory<uint8_t>(p),owned.data(),owned.size());static unsigned seen=0;if(seen++<24)std::fprintf(stderr,"[net1-rx-guest] socket=%u guest=0x%x requested=%d flags=%d result=%d guestHash=%u\n",s->id,U(p),n,flags,result,result>0?byteHash(2166136261u,&a->getMemory<uint8_t>(p),result):0);audit(a,"recv",result);return result<0?fail(-result):result;}wait(a,cpu,rev,std::chrono::seconds(30));}
+}
+static int close(WinApplication* a,x86::CPU&,U h){auto s=find(a,h);if(!s)return -1;transport.close(s);a->freeResource(h);return 0;}
+static int shutdown(WinApplication* a,x86::CPU&,U h,I how){auto s=find(a,h);if(!s)return -1;if(how<0||how>2)return fail(10022);if(how!=1){std::fprintf(stderr,"[net1-unsupported] shutdown how=%d\n",how);return fail(10045);}
+ {std::lock_guard<std::mutex> l(transport.mutex);if(s->state!=Established)return fail(10057);s->writeFin=true;}transport.emit({Fin,s->id,0,0,{}});return 0;}
+static int ioctl(WinApplication* a,x86::CPU&,U h,I cmd,P p){auto s=find(a,h);if(!s)return -1;if(!range(p,4))return fail(10014);std::lock_guard<std::mutex> l(transport.mutex);
+ if(U(cmd)==0x8004667e){s->nonblocking=read<U>(a,p)!=0;return 0;}if(U(cmd)==0x4004667f){write<U>(a,p,U(s->received.size()));return 0;}return fail(10022);}
+static int name(WinApplication* a,x86::CPU&,U h,P p,P n){auto s=find(a,h);if(!s)return -1;U ip;uint16_t port;{std::lock_guard<std::mutex> l(transport.mutex);ip=s->address;port=s->port;}return putAddress(a,p,n,ip,port)?0:-1;}
+static int error(WinApplication*,x86::CPU&){return lastError;}
+static uint16_t swap(WinApplication*,x86::CPU&,uint16_t p){return uint16_t(p<<8|p>>8);}
+static U parseIp(const std::string& text){unsigned a,b,c,d;char tail;if(std::sscanf(text.c_str(),"%u.%u.%u.%u%c",&a,&b,&c,&d,&tail)!=4||a>255||b>255||c>255||d>255)return ~U(0);return a|(b<<8)|(c<<16)|(d<<24);}
+static U inet(WinApplication* a,x86::CPU&,P p){std::string s;if(!string(a,p,s))return ~U(0);return parseIp(s);}
+static int host(WinApplication* a,x86::CPU&,P p,I n){const char* value="net1";if(n<5||!range(p,5))return fail(10014);std::memcpy(&a->getMemory<char>(p),value,5);return 0;}
+static P resolve(WinApplication* a,x86::CPU&,P p){std::string s;if(!string(a,p,s)){fail(10014);return P();}U ip;{std::lock_guard<std::mutex> lock(transport.mutex);ip=s=="net1"?transport.address:parseIp(s);}if(ip==~U(0)){fail(11001);return P();}
+ static MemMap* scratch=new MemMap(4096);U q=scratch->getBlockStart();std::memset(&a->getMemory<char>(q),0,256);write<U>(a,q,q+64);write<U>(a,q+4,q+80);write<uint16_t>(a,q+8,2);write<uint16_t>(a,q+10,4);write<U>(a,q+12,q+96);write<U>(a,q+96,q+112);write<U>(a,q+112,ip);std::memcpy(&a->getMemory<char>(q+64),"net1",5);return P(q);}
+static P ntoa(WinApplication* a,x86::CPU&,U ip){static MemMap* scratch=new MemMap(4096);U p=scratch->getBlockStart();std::snprintf(&a->getMemory<char>(p),16,"%u.%u.%u.%u",ip&255,(ip>>8)&255,(ip>>16)&255,ip>>24);return P(p);}
+static int option(WinApplication* a,x86::CPU&,U h,I level,I opt,P p,I n){if(!find(a,h))return -1;if(n!=4||!range(p,4))return fail(10014);
+ // Browser WebSocket does not expose TCP options. Do not claim enforcement.
+ std::fprintf(stderr,"[net1-unsupported] setsockopt level=%d option=%d value=%u\n",level,opt,read<U>(a,p));return fail(10042);}
+static int fdIsSet(WinApplication* a,x86::CPU&,U h,P p){if(!range(p,4))return 0;U n=read<U>(a,p);if(n>64||!range(p,4+4*n))return 0;for(U i=0;i<n;++i)if(read<U>(a,U(p)+4+4*i)==h)return 1;return 0;}
+static int select(WinApplication* a,x86::CPU& cpu,I,P r,P w,P e,P timeout){
+ struct Set{U p;int kind;std::vector<std::pair<U,std::shared_ptr<Stream>>> entries;};std::vector<Set> sets;
+ for(auto pair:{std::pair<U,int>{r,1},{w,2},{e,4}}){if(!pair.first)continue;if(!range(pair.first,4))return fail(10014);U count=read<U>(a,pair.first);if(count>64||!range(pair.first,4+count*4))return fail(10014);Set set{pair.first,pair.second,{}};for(U i=0;i<count;++i){U h=read<U>(a,pair.first+4+i*4);auto s=find(a,h);if(!s)return -1;set.entries.emplace_back(h,s);}sets.push_back(std::move(set));}
+ int64_t ms=-1;if(U(timeout)){if(!range(timeout,8))return fail(10014);I sec=read<I>(a,timeout),usec=read<I>(a,U(timeout)+4);if(sec<0||usec<0||usec>=1000000)return fail(10022);ms=int64_t(sec)*1000+(usec+999)/1000;}
+ const auto start=std::chrono::steady_clock::now();
+ for(;;){uint64_t rev;int total=0;std::vector<std::vector<U>> ready;
+  {std::lock_guard<std::mutex> l(transport.mutex);rev=transport.revision;for(auto& set:sets){std::vector<U> matches;for(auto& pair:set.entries){auto& s=*pair.second;
+    if(s.state==Closed)return fail(10038);
+    bool yes=set.kind==1?(!s.received.empty()||s.peerFin||!s.accepted.empty()||(s.error&&s.state==Established)):
+     set.kind==2?(s.state==Established&&!s.writeFin&&!s.error&&s.outstanding<Window):(s.error&&s.state==Connecting);
+    if(set.kind==1){++s.readChecks;if(yes)++s.readReady;}
+    if(yes)matches.push_back(pair.first);}total+=int(matches.size());ready.push_back(std::move(matches));}}
+  auto elapsed=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-start).count();
+  if(total||ms==0||(ms>=0&&elapsed>=ms)){for(size_t i=0;i<sets.size();++i){auto& set=sets[i];if(!range(set.p,4+4*set.entries.size()))return fail(10014);write<U>(a,set.p,U(ready[i].size()));for(size_t j=0;j<ready[i].size();++j)write<U>(a,set.p+4+4*j,ready[i][j]);}return total;}
+  wait(a,cpu,rev,std::chrono::milliseconds(ms<0?30000:std::min<int64_t>(30000,ms-elapsed)));
+ }
+}
+static int unsupportedDatagram(WinApplication*,x86::CPU&,U,P,I,I,P,I){std::fputs("[net1-unsupported] sendto; no UDP/IPX transport\n",stderr);return fail(10045);}
+static int unsupportedReceive(WinApplication*,x86::CPU&,U,P,I,I,P,P){std::fputs("[net1-unsupported] recvfrom; no UDP/IPX transport\n",stderr);return fail(10045);}
+void install(WinApplication& app){
+ // Modern embeds this protocol identifier in its verified image and sends it
+ // at 0x4a6ced. It is NOT the PE FileVersion (2016.10.28.0301), and no version
+ // API is imported by this Modern translation. Preserve the native check.
+ if(std::memcmp(&app.getMemory<char>(0x55e898),"27, 2.0",8)!=0){
+#ifndef NFS_NET1_TEST
+  std::fputs("[net1-version-error] native Modern protocol identifier differs from pinned image; refusing to fabricate compatibility\n",stderr);std::abort();
+#endif
+ }
+ transport.wire=emit;
+ // These tokens are pinned by the verified Modern constructor; no native EA
+ // routine is replaced. stdcall wrappers retain its original guest ABI.
+ const MethodPtr methods[]={
+ &Wrapper<decltype(&host),&host>::stdcall,&Wrapper<decltype(&swap),&swap>::stdcall,
+ &Wrapper<decltype(&inet),&inet>::stdcall,&Wrapper<decltype(&resolve),&resolve>::stdcall,
+ &Wrapper<decltype(&ioctl),&ioctl>::stdcall,&Wrapper<decltype(&listen),&listen>::stdcall,
+ &Wrapper<decltype(&shutdown),&shutdown>::stdcall,&Wrapper<decltype(&connect),&connect>::stdcall,
+ &Wrapper<decltype(&accept),&accept>::stdcall,&Wrapper<decltype(&fdIsSet),&fdIsSet>::stdcall,
+ &Wrapper<decltype(&select),&select>::stdcall,&Wrapper<decltype(&send),&send>::stdcall,
+ &Wrapper<decltype(&recv),&recv>::stdcall,&Wrapper<decltype(&unsupportedDatagram),&unsupportedDatagram>::stdcall,
+ &Wrapper<decltype(&error),&error>::stdcall,&Wrapper<decltype(&name),&name>::stdcall,
+ &Wrapper<decltype(&bind),&bind>::stdcall,&Wrapper<decltype(&swap),&swap>::stdcall,
+ &Wrapper<decltype(&ntoa),&ntoa>::stdcall,&Wrapper<decltype(&option),&option>::stdcall,
+ &Wrapper<decltype(&unsupportedReceive),&unsupportedReceive>::stdcall,&Wrapper<decltype(&cleanup),&cleanup>::stdcall,
+ &Wrapper<decltype(&close),&close>::stdcall,&Wrapper<decltype(&socket),&socket>::stdcall,
+ &Wrapper<decltype(&startup),&startup>::stdcall};
+ for(unsigned i=0;i<25;++i)app.replaceMethod(0x400a83+i,{"NET-1 virtual Winsock",methods[i]});
+ originalMetrics=app.replaceMethod(0x400ab5,{"NET-1 SM_NETWORK; delegate all other metrics",metrics});
+ std::fputs("[net1-profile] isolated virtual AF_INET/TCP; relay loopback8002; temporary MEMFS; no EA/physics/clock replacements\n",stderr);
+}
+#ifdef NFS_NET1_TEST
+namespace fixture {
+static std::deque<Message> emitted;
+void withTransportLock(const std::function<void()>& callback){std::lock_guard<std::mutex> l(transport.mutex);callback();}
+void ready(){transport.wire=[](const Message& m){emitted.push_back(m);};transport.receive({Ready,0,0x0200000a,0,{}});}
+Message take(){NFS2_ASSERT(!emitted.empty());auto m=emitted.front();emitted.pop_front();return m;}
+void event(const Message& m){transport.receive(m);}
+}
+#endif
+}

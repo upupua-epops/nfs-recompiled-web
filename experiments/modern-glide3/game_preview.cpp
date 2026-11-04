@@ -10,6 +10,9 @@
 #include "race_clock_observer.h"
 #include "frame_capture_impl.h"
 #include <lib/pauseaudit.h>
+#ifdef NFS_NET1
+#include "guest.h"
+#endif
 
 std::vector<win32::Section> glide3GameSections(std::vector<win32::Section> original) {
     for(const auto& section:driver_probe::sections()) {
@@ -145,6 +148,9 @@ int main(int argc,char** argv) {
         const uint32_t inputCreate=app.getMemory<uint32_t>(0x5347b8);NFS2_ASSERT(inputCreate==0x400ace);
         driver_probe::originalInputCreate=app.replaceMethod(inputCreate,{"preview bounded input initialization trace",driver_probe::traceInputCreate});
         nfs3hp::installWebFogMenu(app);
+#ifdef NFS_NET1
+        net1::install(app);
+#endif
         driver_probe::installStartupImageTrace(app);
         app.addRegistryKey(win32::HKEY_LOCAL_MACHINE,"SOFTWARE\\Electronic Arts\\Need For Speed III","Thrash Driver",new win32::RegistryValue("voodoo2"));
         app.execute();

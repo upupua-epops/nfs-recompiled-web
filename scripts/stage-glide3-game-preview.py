@@ -21,6 +21,9 @@ def main():
     cache={line.split(':')[0]:line.split('=',1)[1] for line in (build/'CMakeCache.txt').read_text().splitlines() if ':' in line and '=' in line and not line.startswith('//')}
     assert cache['NFS_GLIDE3_GAME_PREVIEW']=='ON'
     persistent=cache.get('NFS_GLIDE3_PERSISTENT_STORAGE')=='ON'
+    net1=cache.get('NFS_NET1')=='ON'
+    if net1:
+        assert not persistent,'NET-1 must not mount user databases'
     game=Path(cache['NFS3_MODERN_DISASSEMBLY_DIR']);driver=Path(cache['NFS_GLIDE3_GENERATED_DIR'])
     verify_generation(game);verify_driver(driver)
     bid=(build/'web-build-id.txt').read_text().strip();assert bid in (build/'nfs3hp.html').read_text()
@@ -42,6 +45,9 @@ def main():
                 assert source.stat().st_mtime_ns<=(build/'nfs3hp.wasm').stat().st_mtime_ns,'Compiled header newer than linked WASM: '+str(source)
             sources[str(source.relative_to(ROOT))]=fingerprint(source)
     for name in ('CMakeLists.txt','cmake/Web.cmake','experiments/modern-glide3/game_preview.html','experiments/modern-glide3/frame_capture.js','experiments/modern-glide3/log_download.js','web/fullscreen.js','web/user-storage.js','web/fog-state.js','experiments/modern-glide3/storage_profile.js','scripts/prepare-glide3-game-preview.py',str(Path(__file__).relative_to(ROOT))):sources[name]=fingerprint(ROOT/name)
+    if net1:
+        for source in (ROOT/'experiments/net1').glob('*'):
+            if source.is_file():sources[str(source.relative_to(ROOT))]=fingerprint(source)
     for name in ('experiments/modern-glide3/game_preview.html','experiments/modern-glide3/frame_capture.js','experiments/modern-glide3/log_download.js','experiments/modern-glide3/storage_profile.js'):
         assert (ROOT/name).stat().st_mtime_ns<=(build/'nfs3hp.html').stat().st_mtime_ns,'Launcher source newer than built HTML: '+name
     artifacts={name:fingerprint(build/name) for name in ('nfs3hp.html','nfs3hp.js','nfs3hp.wasm','nfs3hp.data','nfs3hp.html.symbols')}
@@ -52,6 +58,20 @@ def main():
         'configuration':{'variant':'modern','profile':'glide3-game-preview','buildType':cache['CMAKE_BUILD_TYPE'],'proxyToPthread':True,'persistentStorageEnabled':persistent},
         'limits':['16MiB virtual TMU and texture edge256 provisional','Unsupported contracts remain fatal','No Windows visual parity or audible validation']}
     destination=server/'glide3-game-preview'/bid;destination.mkdir(parents=True,exist_ok=False)
+    if net1:
+        result['net1']={'scope':'Original TCP lobby experiment only; not an authoritative simulation server',
+            'relay':'ws://127.0.0.1:8002/net1','virtualHost':'10.0.0.1','roleQuery':'netRole=host or netRole=client',
+            'storage':'private temporary MEMFS; never IDBFS','pending':'Real handshake/roster/readiness require evidence'}
+        if cache.get('NFS_NET1_ADDRESS_TRACE_SOURCE'):
+            trace=Path(cache['NFS_NET1_ADDRESS_TRACE_SOURCE'])
+            evidence=json.loads((trace.parent/'evidence.json').read_text())
+            assert fingerprint(trace)==evidence['after'],'Changed NET-1 trace translation'
+            result['net1']['addressTrace']=evidence
+        if cache.get('NFS_NET1_ADDRESS_PROFILE_DIR'):
+            from importlib.util import spec_from_file_location,module_from_spec
+            spec=spec_from_file_location('net1_address_profile',ROOT/'scripts/prepare-net1-address-profile.py')
+            adapter=module_from_spec(spec);spec.loader.exec_module(adapter)
+            result['net1']['addressProfile']=adapter.verify(Path(cache['NFS_NET1_ADDRESS_PROFILE_DIR']))
     for name in artifacts:shutil.copyfile(build/name,destination/name);assert fingerprint(destination/name)==artifacts[name]
     for out in (build/'build-info.json',destination/'build-info.json'):out.write_text(json.dumps(result,indent=2)+'\n')
     if a.storage_probe:

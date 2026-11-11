@@ -1010,3 +1010,202 @@ Review evidence is retained under ignored `local/net1-checkpoint-review-v1/`:
 The main URL, existing HTTP8001/relay8002 processes and all previous previews
 remain available without replacement. No cleanup, dependency installation,
 protocol replacement or NET-2 implementation accompanies the checkpoint.
+
+## Follow-up: NET-2A passive coherence audit
+
+The NET-1 checkpoint was published as
+`bc0ec6e56afc4756eaa4cdd797607aed69c79cab` on `origin/port-web`.
+The separately authorized NET-2A investigation starts from that checkpoint;
+see [NET-2A lobby coherence](net2a-lobby-coherence.md). Its new opt-in profile
+observes original records, consumers and UI text submission without modifying
+protocol/state. The validated NET-1 preview and principal remain intact.
+NET-2A's manual Safari lobby check now confirms correct visual updates without
+retained screenshots; native logs corroborate the captured player/option records
+and departure/rejoin. Starting a race then froze the lobby. See
+[NET-2B transition diagnosis](net2b-race-transition.md); this is not a confirmed
+crash or a validated multiplayer race. NET-2A/2B changes remain uncommitted.
+
+
+## Follow-up: NET-2C phase-1 barrier admission
+
+The user-supplied 143511Z Safari logs identify host `0x4a6ab0` and client
+`0x4a6b87` retaining the VM while native phase-1 publication requires its queued
+receiver. The client already returned from its first phase-1 call and waits in
+the second. See [NET-2C phase-1 admission](net2c-phase1-admission.md) for exact
+bytes, original callbacks, bounded host/client reproductions and the opt-in
+correction. The separate MEMFS preview requires manual confirmation of both
+barrier exits and the next phase. Multiplayer racing is not validated. All
+NET-2 changes remain uncommitted; the NET-1 checkpoint and previews are intact.
+
+
+## Follow-up: NET-2D Synchronizing diagnosis
+
+The corrected NET-2C capture confirms both original phase-1 returns per endpoint.
+The host then retains the VM waiting for per-machine resource checkpoint 15;
+the client has replied to 15 and waits for 16. The six pending bytes are on the
+host, contrary to the initial endpoint summary. See
+[NET-2D synchronization diagnosis](net2d-synchronizing-diagnosis.md). Only tests
+and documentation change in NET-2D; the proposed narrow phase-15 handoff is not
+implemented. Progress beyond Synchronizing and multiplayer racing remain pending.
+
+
+## Follow-up: NET-2E host ACK 15
+
+[NET-2E](net2e-host-ack15-admission.md) adds a separate opt-in host-only handoff
+for expected ACK 15 at `0x4a6ab0`, with exact ownership/contention/cancellation
+guards and the existing retirement/FIFO primitive. NET-2C phase 1 is preserved;
+16 and subsequent barriers are not admitted. Node/WASM proves the original
+callback publication and pending/ready decisions; both corrected Safari
+transitions remain pending. Prior artifacts, main URL and saved data are intact.
+
+
+## Follow-up: NET-2F barrier 16
+
+The real NET-2E capture demonstrates original host ACK-15 publication/clearing
+and return, followed by its native request 16. The client receives six bytes but
+retains the VM waiting at `0x4a6b87`; the request is not consumed or dispatched.
+Host wait `0x4a6ab0` depends on the client reply not yet produced. See
+[NET-2F barrier-16 diagnosis](net2f-barrier16-diagnosis.md). A bounded client-16
+control reproduces this dependency; no admission for 16 or gameplay build is
+implemented. Both Safari instances remain unvalidated beyond Synchronizing.
+
+## Follow-up: NET-2G complete synchronization audit
+
+[NET-2G synchronization map](net2g-synchronization-map.md) inventories all 26
+direct barrier callsites and the guarded two-machine startup sequence: up to
+12 invocations, 11 distinct identifiers, before the first world update.
+It separates resource checkpoints, configuration/input setup, runtime control,
+teardown and other waits. It proposes a paired whole-barrier Node/WASM test and
+one caller-scoped startup admission contract, rather than another per-ID patch.
+No new policy, preview or browser run is implemented; full reply/ACK16 and
+progress beyond Synchronizing remain unvalidated.
+
+## Follow-up: NET-2H paired whole native barriers
+
+[NET-2H paired harness](net2h-paired-native-barriers.md) executes complete native
+barriers, framing and EA callbacks in two isolated Node/WASM processes over the
+existing real relay. Twenty paired controls demonstrate client request16
+starvation, its original reply, then host ACK16 starvation and original completion.
+Twenty further paired runs complete all twelve audited barrier invocations;
+resource loading, conditional mode guards, input synchronization and game entry
+are explicitly outside that component coverage. No production admission policy
+or preview changes. Actual Safari progress beyond Synchronizing remains pending.
+
+## NET-2I experimental common startup admission
+
+See [NET-2I implementation and acceptance boundary](net2i-common-barrier-admission.md).
+The new opt-in profile uses generated host-side caller scopes at the 12 audited
+CALL sites and the two native pending PCs. It replaces the overlapping
+phase1/host15 pending hooks only in this new profile; join admission and the
+preserved NET-2C/NET-2E artifacts are unchanged. No native return PC is fabricated.
+
+The actual production helper passes 20/20 paired retention16 tests and 20/20
+paired twelve-invocation sequences: 520 barriers and 520 original callbacks.
+The original NET-2H harness is retained and passes separately. New controls
+cover scope/frame/thread identity, cancel/terminate, depth/contenders and the
+other native pending-state guards. The relay, ABI, FIFO, pause, ownership,
+configuration, persistence-controller and log-export regressions pass.
+
+Preview: `nfs3-net2i-common-barrier-preview-20261110T043042Z`, separate MEMFS
+host/client routes on8001. No saved databases or stable files are replaced.
+Actual resource/config/input loading and reaching a race in both Safari
+instances remain pending; harness barrier completion is not game-entry proof.
+The first different native wait must be documented before broadening policy.
+
+## NET-2J: manual NET-2I startup acceptance and runtime pause stop
+
+The two supplied NET-2I Safari logs confirm matching consumption and return of
+all12 startup invocations and actual race entry, also confirmed manually by
+the user. This does not validate complete multiplayer races or all controls.
+See [NET-2J causal diagnosis](net2j-escape-runtime-diagnosis.md).
+
+The Escape-associated freeze is later: both main threads retain their own VM
+in runtime barrier8 at `4a6ab0`/`4a6b87`, reached through the original
+`4c56c7` call. Client has six pending bytes; native clocks and presentation
+progress stop. Observer phase4 is hidden-page eligibility, not native pause.
+The test-only paired reproduction passes20/20; no production correction or
+new preview is implemented. NET-2I startup admission remains unchanged.
+
+## NET-2K: experimental runtime8 admission
+
+[NET-2K](net2k-runtime8-admission.md) adds the independently audited runtime CALL
+`4c56c7 -> 4a6a10(30,8)` with an explicit Runtime8 context and native cursor/
+coordination guards. The twelve startup sites, EA protocol and shared FIFO/
+graphics-retirement mechanism are preserved. Other runtime barriers stay out
+of scope. Actual-policy paired tests and all historical harness variants pass;
+complete native pause/menu/resume still requires the two-Safari test.
+
+Preview: `nfs3-net2k-runtime8-preview-20261110T122646Z`, separate host/client
+routes on8001, temporary MEMFS and no real browser saves. Runtime8 counts,
+original callbacks/publications/consumptions and bounded post-call milestones
+are retained in cached Download log evidence. No stable artifacts are replaced.
+
+## NET-2L: NET-2K manual pause acceptance; Continue waits9 → 1
+
+The two supplied NET-2K Safari logs and the user's observation confirm race
+operation, original pause-menu entry and Runtime8 completion at both ends.
+This validates pause entry, not the full Continue cycle. See
+[NET-2L Continue diagnosis](net2l-continue-diagnosis.md).
+
+Continue input reaches the client WndProc and native ring. The client processes
+the host's original request9, replies, and advances to1. The host holds its VM
+at `4a6ab0` waiting9 with six reply bytes queued; its receiver cannot readmit.
+The client holds `4a6b87` waiting1, which the host has not yet sent. Both keep
+native pause set and stop presenting. Startup/Runtime8 policy counters remain
+13/13 because the four Continue callsites are deliberately outside that policy.
+
+The test-only paired native9→queue-reset→1 reproduction passes20/20 controlled
+retention cases and20/20 admitted sequences, with160 original callbacks/returns.
+Historical NET-2H/I/K harness regressions pass. A four-callsite Continue admission
+is proposed only; production, NET-2K preview, stable builds and saves are unchanged.
+No new preview, cleanup, commit or push is performed.
+
+## NET-2M: explicit Continue context, manual resume pending
+
+[NET-2M](net2m-continue-admission.md) adds only the four independently audited
+Continue callsites in `4c5720`: HOST `4c588d`/`4c58af`, CLIENT `4c59f0`/`4c5a0c`,
+with original `(20,9)` then `(20,1)`. An explicit Continue kind prevents reuse of
+startup phase1 authorization. Existing pending-state, owner/depth/contender,
+graphics-retirement and FIFO contracts remain intact; native messages and
+pause clearing are unchanged.
+
+Actual-policy Node/WASM passes20 retained9→1 cases and20 admitted sequences,
+with160 original callbacks and160 native barrier completions. Historical
+NET-2H/I/J/K/L, ABI/thread/FIFO, graphics, relay, persistence and download
+regressions pass within their documented scope. New cached schema3 diagnostics
+identify Continue sites, returns and native post-return/pause-clear milestones.
+
+Preview: `nfs3-net2m-continue-preview-20261110T220353Z`, separate HOST/CLIENT URLs
+on8001, temporary MEMFS only. The two-Safari Continue cycle, resumed clocks/world
+and presentation still require manual evidence. Neither a single ACK nor a
+component test validates complete resume. All69 prior protected artifacts and eight
+unrelated files are unchanged; no cleanup, commit or push.
+
+## NET-2N: Safari Continue acceptance
+
+[NET-2N](net2n-safari-continue-validation.md) accepts two original bilateral
+Continue9→1 cycles in `nfs3-net2m-continue-preview-20261110T220353Z`. Both endpoints
+record original callbacks/ACK consumption/native returns, pause clearing and
+subsequent world/HUD and presentation progress, matching the user's functional
+confirmation. This closes the specific Continue retention defect for this session.
+
+Later stream closure and CLIENT teardown explain why HOST has more local
+pause/resume returns and ends paused while CLIENT ends outside race. Those later
+returns are not additional paired validations; the initiating menu choice and
+general exit/peer-loss behavior remain unvalidated. Production and all artifacts
+are unchanged; no new preview, cleanup, commit or push.
+
+## NET-2Q: accepted two-Safari multiplayer lifecycle checkpoint
+
+[NET-2Q](net2q-multiplayer-validation.md) consolidates the NET-2 chronology and
+acceptance boundaries. The user confirms that NET-2P completed a real race in
+two Safari instances: HOST and CLIENT reached results with their times, then
+returned to the main menu without blocking. The user's log review confirms the
+HOST's original `(120,7)` barrier return and native continuation. Earlier
+NET-2N evidence separately validates the original Escape/Continue cycle.
+
+The checkpoint preserves the original EA protocol and narrowly scoped VM
+admission, with no new admission or runtime change during closure. This is
+acceptance of the documented sessions, not all tracks, settings, network
+conditions, results-exchange branches or more than two machines. The isolated
+NET previews remain temporary MEMFS; single-player builds and saves are intact.

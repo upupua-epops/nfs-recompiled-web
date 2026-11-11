@@ -53,6 +53,9 @@ const logDownload=NfsGlide3LogDownload.create({build:previewBuild,record,
  lines:()=>[...window.previewLog,...window.previewBootstrap,...window.previewMilestones],
  evidence:()=>Module.nfsPixelCapture?.captures||[],
  status:text=>{document.querySelector('#download-status').textContent=text;}});
+let lobbyAuditCache=null;
+let transitionAuditCache=null;
+let barrierAuditCache=null;
 function collectChannel(name,body){
  if(diagnosticFailures.has(name)||diagnosticsStopped)return;
  try{body();}catch(error){
@@ -78,6 +81,24 @@ function collectDiagnostics(){
   });
   collectChannel('runtime',()=>{if(Module._nfs_web_perf_snapshot)record('[preview-performance]',Module.UTF8ToString(Module._nfs_web_perf_snapshot()));});
   collectChannel('pause',()=>{if(Module._nfs_pause_snapshot)record('[pause-admission]',Module.UTF8ToString(Module._nfs_pause_snapshot()));});
+  collectChannel('net2a-lobby',()=>{
+   if(Module._nfs_net2a_lobby_snapshot){
+    const text=Module.UTF8ToString(Module._nfs_net2a_lobby_snapshot());
+    if(!JSON.parse(text).busy)lobbyAuditCache={text,at:performance.now()};
+   }
+  });
+  collectChannel('net2b-transition',()=>{
+   if(Module._nfs_net2b_transition_snapshot){
+    const text=Module.UTF8ToString(Module._nfs_net2b_transition_snapshot()),state=JSON.parse(text);
+    if(!state.busy&&state.enabled){transitionAuditCache={text,at:performance.now()};record('[net2b-transition]',text);}
+   }
+  });
+  collectChannel('net2i-barriers',()=>{
+   if(Module._nfs_net2i_barrier_snapshot){
+    const text=Module.UTF8ToString(Module._nfs_net2i_barrier_snapshot()),state=JSON.parse(text);
+    if(!state.busy){barrierAuditCache={text,at:performance.now()};record('[net2i-barriers]',text);}
+   }
+  });
   collectChannel('graphics-audit',()=>{
    if(!graphicsAuditEnabled || !Module._nfs_glide3_graphics_snapshot)return;
    const text=Module.UTF8ToString(Module._nfs_glide3_graphics_snapshot()),state=Module._nfs_glide3_graphics_status();
@@ -152,8 +173,29 @@ const fullscreen=createNfsFullscreen({window,document,canvas:Module.canvas,log:r
  root:document.getElementById('game-shell'),stage:document.getElementById('game-stage'),
  button:document.getElementById('fullscreen'),message:document.getElementById('fullscreen-status')});
 document.getElementById('focus-game').addEventListener('click',()=>{Module.canvas.focus({preventScroll:true});fullscreen.report('focus-game');});
+if(previewBuild.includes('net2b-transition-preview')||previewBuild.includes('net2c-phase1-preview')||previewBuild.includes('net2e-host-ack15-preview')||previewBuild.includes('net2i-common-barrier-preview')||previewBuild.includes('net2k-runtime8-preview')){
+ let activations=0,escapeEvents=0;
+ // Activation evidence only: no text logging, event consumption or WASM calls.
+ const activation=event=>{
+  if(previewBuild.includes('net2k-runtime8-preview')&&event.type==='keydown'&&event.key==='Escape'){
+   if(escapeEvents++<8)record('[net2k-escape]',JSON.stringify({type:event.type,key:'Escape',repeat:!!event.repeat,scope:'passive browser event; native stages are separate'}));
+   return;
+  }
+  if(event.type==='keydown'&&event.key!=='Enter')return;
+  if(event.type==='pointerdown'&&event.button!==0)return;
+  if(activations++<32)record('[net2b-input]',JSON.stringify({type:event.type,key:event.type==='keydown'?'Enter':undefined,button:event.button,classification:'canvas activation; native racenow checkpoint identifies actual action'}));
+ };
+ Module.canvas.addEventListener?.('keydown',activation,{passive:true});
+ Module.canvas.addEventListener?.('pointerdown',activation,{passive:true});
+}
 document.querySelector('#start').onclick=()=>{if(!storageProfile?.canStart()){record('[storage] Start blocked until restoration or explicit temporary choice');return;}storageProfile.markStarted();document.querySelector('#start').disabled=true;document.querySelector('#canvas').focus();record('[preview-start] real NFS, '+storageProfile.session());document.querySelector('#status').textContent='Running — '+storageProfile.session();try{Module.callMain(['/game']);}catch(e){record('[preview-caught]',e.stack||e);}};
 document.querySelector('#capture').onclick=()=>{if(Module.nfsPixelCapture){const pending=Module.nfsPixelCapture.toggle();document.querySelector('#capture').textContent=pending?'Cancel capture':'Capture mirror frame';document.querySelector('#canvas').focus();}};
 // The user's click never calls a guest export, waits or refreshes summaries.
-document.querySelector('#download').onclick=()=>logDownload.save();
+document.querySelector('#download').onclick=()=>{
+ // Export only a periodic JS copy. No WASM/VM call is made inside the click.
+ if(lobbyAuditCache)record('[net2a-lobby-final]',lobbyAuditCache.text,'fresh=false cachedForMs='+Math.max(0,performance.now()-lobbyAuditCache.at).toFixed(3));
+ if(transitionAuditCache)record('[net2b-transition-final]',transitionAuditCache.text,'fresh=false cachedForMs='+Math.max(0,performance.now()-transitionAuditCache.at).toFixed(3));
+ if(barrierAuditCache)record('[net2i-barriers-final]',barrierAuditCache.text,'fresh=false cachedForMs='+Math.max(0,performance.now()-barrierAuditCache.at).toFixed(3));
+ return logDownload.save();
+};
 </script>{{{ SCRIPT }}}</html>

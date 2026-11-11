@@ -21,6 +21,9 @@ public:
     // retain their existing SDL semantics.
     void enableFairAdmission(SDL_Semaphore* queuedObserver = nullptr);
     unsigned waitingCount() const;
+    struct AdmissionSnapshot { uint64_t ownerHost=0; uint32_t ownerEntry=0; unsigned depth=0,waiting=0; double holdMs=0; };
+    // Passive diagnostic only: try metadata once; never wait or change admission.
+    bool tryAdmissionSnapshot(AdmissionSnapshot&) const;
 
     x86::reg32 getResourceIndex() const { return m_resourceIndex; }
 

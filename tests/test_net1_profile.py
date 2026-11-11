@@ -8,6 +8,63 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 
 class Net1Profile(unittest.TestCase):
+    def test_host_ack15_admission_has_one_reversible_host_anchor(self):
+        sys.path.insert(0,str(ROOT/'scripts'))
+        spec=importlib.util.spec_from_file_location('net2e_adapter',ROOT/'scripts/prepare-net1-address-profile.py')
+        adapter=importlib.util.module_from_spec(spec);spec.loader.exec_module(adapter)
+        path=ROOT/'build/modern-glide3-game-generation-1080-v1/nfs3hp.27.cpp'
+        if not path.exists():self.skipTest('Verified generation unavailable')
+        original=path.read_text();adapted=adapter.adapt_host_ack15_admission(original)
+        self.assertEqual(adapted.count('net1::hostAck15Admission('),1)
+        self.assertIn('net1::hostAck15Admission(app,cpu,0x4a6ab0);',adapted)
+        self.assertEqual(re.sub(r'^    net1::hostAck15Admission[^\n]*\n','',adapted,flags=re.M).removeprefix('#include "guest.h"\n'),original)
+        with self.assertRaises(ValueError):adapter.adapt_host_ack15_admission(original.replace('004a6ab0  8d1436','004a6ab0  8d1536'))
+
+    def test_host_ack15_composes_without_changing_phase1_or_original_instructions(self):
+        sys.path.insert(0,str(ROOT/'scripts'))
+        spec=importlib.util.spec_from_file_location('net2e_adapter',ROOT/'scripts/prepare-net1-address-profile.py')
+        adapter=importlib.util.module_from_spec(spec);spec.loader.exec_module(adapter)
+        path=ROOT/'build/modern-glide3-game-generation-1080-v1/nfs3hp.27.cpp'
+        if not path.exists():self.skipTest('Verified generation unavailable')
+        original=path.read_text();phase1=adapter.adapt_phase1_admission(original)
+        combined=adapter.adapt_host_ack15_admission(phase1)
+        self.assertEqual(combined.count('net1::phase1Admission('),2)
+        self.assertEqual(re.sub(r'^    net1::hostAck15Admission[^\n]*\n','',combined,flags=re.M),phase1)
+
+    def test_phase1_admission_has_exactly_two_reversible_anchors(self):
+        sys.path.insert(0,str(ROOT/'scripts'))
+        spec=importlib.util.spec_from_file_location('net2c_adapter',ROOT/'scripts/prepare-net1-address-profile.py')
+        adapter=importlib.util.module_from_spec(spec);spec.loader.exec_module(adapter)
+        path=ROOT/'build/modern-glide3-game-generation-1080-v1/nfs3hp.27.cpp'
+        if not path.exists():self.skipTest('Verified generation unavailable')
+        original=path.read_text();adapted=adapter.adapt_phase1_admission(original)
+        self.assertEqual(adapted.count('net1::phase1Admission('),2)
+        self.assertEqual(re.sub(r'^    net1::phase1Admission[^\n]*\n','',adapted,flags=re.M).removeprefix('#include "guest.h"\n'),original)
+        with self.assertRaises(ValueError):adapter.adapt_phase1_admission(original.replace('004a6ab0  8d1436','004a6ab0  8d1437'))
+
+    def test_transition_observers_preserve_instructions(self):
+        sys.path.insert(0,str(ROOT/'scripts'))
+        spec=importlib.util.spec_from_file_location('net2b_adapter',ROOT/'scripts/prepare-net1-address-profile.py')
+        adapter=importlib.util.module_from_spec(spec);spec.loader.exec_module(adapter)
+        folder=ROOT/'build/modern-glide3-game-generation-1080-v1'
+        if not folder.exists():self.skipTest('Verified generation unavailable')
+        for part in [18,25,27,30,42]:
+            original=(folder/f'nfs3hp.{part}.cpp').read_text();observed=adapter.adapt_transition(original,part)
+            self.assertEqual(re.sub(r'^    net1::transitionCheckpoint[^\n]*\n','',observed,flags=re.M).removeprefix('#include "guest.h"\n'),original)
+        with self.assertRaises(ValueError):adapter.adapt_transition(original.replace('004f6640  53','004f6640  52'),42)
+
+    def test_lobby_trace_preserves_every_native_instruction(self):
+        sys.path.insert(0,str(ROOT/'scripts'))
+        spec=importlib.util.spec_from_file_location('net2a_adapter',ROOT/'scripts/prepare-net1-address-profile.py')
+        adapter=importlib.util.module_from_spec(spec);spec.loader.exec_module(adapter)
+        folder=ROOT/'build/modern-glide3-game-generation-1080-v1'
+        if not folder.exists():self.skipTest('Verified Modern generation unavailable')
+        for part in [25,26,27]:
+            source=(folder/f'nfs3hp.{part}.cpp').read_text();observed=adapter.adapt_lobby(source,part)
+            stripped=re.sub(r'^    net1::lobbyCheckpoint[^\n]*\n','',observed,flags=re.M)
+            self.assertEqual(stripped.removeprefix('#include "guest.h"\n'),source)
+        with self.assertRaises(ValueError):adapter.adapt_lobby(source.replace('004a60e0  51','004a60e0  52'),27)
+
     def test_join_admission_is_one_verified_boundary(self):
         sys.path.insert(0,str(ROOT/'scripts'))
         spec=importlib.util.spec_from_file_location('net1_join_adapter',ROOT/'scripts/prepare-net1-address-profile.py')

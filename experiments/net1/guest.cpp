@@ -1,5 +1,6 @@
 #include "guest.h"
 #include "stream.h"
+#include "lobby_audit.h"
 #include <winapi/wsock32.h>
 #include <lib/file.h>
 #include <winapi/wrapper.h>
@@ -16,10 +17,68 @@
 #include <lib/pauseaudit.h>
 #include <lib/mutex.h>
 #include <SDL3/SDL.h>
+#include "transition_audit.h"
 
 namespace net1 {
 using namespace win32;
 using U=uint32_t;using I=int32_t;using P=Packed<void>;
+void transitionCheckpoint(WinApplication* a,const x86::CPU& c,uint32_t pc){transition::checkpoint(a,c,pc);}
+extern "C" EMSCRIPTEN_KEEPALIVE const char* nfs_net2b_transition_snapshot(){return transition::snapshot();}
+namespace {
+unsigned handoffQueuedVm(WinApplication* a,const x86::CPU& c,std::atomic<uint64_t>& recursiveSkips){
+ // Callers establish native pending-state guards while holding the VM.
+ Mutex* vm=a->getMemory<Mutex*>(c.efs+8);Mutex::AdmissionSnapshot meta;
+ if(!vm->tryAdmissionSnapshot(meta)||!meta.waiting)return 0;
+ // Never partially release recursive ownership; this opportunity is skipped.
+ if(meta.depth!=1){++recursiveSkips;return 0;}
+ // No guest reference crosses the boundary. Existing unlock retires graphics
+ // before releasing ownership; existing lock preserves FIFO readmission.
+ a->unlockContext(c);a->lockContext(c);
+ return meta.waiting;
+}
+}
+namespace barriers::detail {
+unsigned handoff(WinApplication* a,const x86::CPU& c){return handoffQueuedVm(a,c,barriers::recursiveSkips);}
+}
+extern "C" EMSCRIPTEN_KEEPALIVE const char* nfs_net2i_barrier_snapshot(){return barriers::snapshot();}
+void phase1Admission(WinApplication* a,const x86::CPU& c,U pc){
+ // Only the two confirmed pending paths; the original instruction follows us.
+ if(pc!=0x4a6ab0&&pc!=0x4a6b87)return;
+ if(!a->executionContextHeld(c))return;
+ if(U(a->getMemory<U>(0x55e71c))!=2||U(a->getMemory<U>(0x7a22e0))!=3||
+    uint16_t(a->getMemory<uint16_t>(0x7a22dc))!=0)return;
+ if(c.ebp<4||!MemMap::containsRange(c.ebp-4,4)||U(a->getMemory<U>(c.ebp-4))!=1)return;
+ const bool host=pc==0x4a6ab0;
+ if((uint16_t(a->getMemory<uint16_t>(0x7a22da))!=0)!=host)return;
+ if(host){
+  if(c.esi<1||c.esi>=8||c.esi>=uint16_t(a->getMemory<uint16_t>(0x7a2276)))return;
+  if(uint16_t(a->getMemory<uint16_t>(0x7a22ba+c.esi*2))==1||
+     uint16_t(a->getMemory<uint16_t>(0x7a22ca+c.esi*2))!=0)return;
+  const U connection=a->getMemory<U>(0x7a21f0+c.esi*4);
+  if(connection>0xffffffd7u||!MemMap::containsRange(connection,0x28)||
+     U(a->getMemory<U>(connection+0x24))==0)return;
+ }else if(uint16_t(a->getMemory<uint16_t>(0x7a229c))==1||U(a->getMemory<U>(0x7a230c))==0)return;
+ const unsigned queued=handoffQueuedVm(a,c,transition::phase1RecursiveSkips);if(!queued)return;
+ auto& count=transition::phase1Handoffs[host?0:1];const auto n=++count;
+ if(n<=4)std::fprintf(stderr,"[net2c-phase1-admission] pc=0x%x host=%d queued=%u handoffs=%llu; existing retirement/FIFO, no guest writes\n",pc,host,queued,(unsigned long long)n);
+}
+void hostAck15Admission(WinApplication* a,const x86::CPU& c,U pc){
+ // NET-2E is host-only and exactly barrier 15. Shared PCs do NOT authorize 16.
+ if(pc!=0x4a6ab0||!a->executionContextHeld(c))return;
+ if(uint16_t(a->getMemory<uint16_t>(0x7a22da))==0||
+    U(a->getMemory<U>(0x55e71c))!=2||U(a->getMemory<U>(0x7a22e0))!=3||
+    uint16_t(a->getMemory<uint16_t>(0x7a22dc))!=0)return;
+ if(c.ebp<4||!MemMap::containsRange(c.ebp-4,4)||U(a->getMemory<U>(c.ebp-4))!=15)return;
+ if(c.esi<1||c.esi>=8||c.esi>=uint16_t(a->getMemory<uint16_t>(0x7a2276)))return;
+ if(uint16_t(a->getMemory<uint16_t>(0x7a22ba+c.esi*2))==15||
+    uint16_t(a->getMemory<uint16_t>(0x7a22ca+c.esi*2))!=0)return;
+ const U connection=a->getMemory<U>(0x7a21f0+c.esi*4);
+ if(connection>0xffffffd7u||!MemMap::containsRange(connection,0x28)||
+    U(a->getMemory<U>(connection+0x24))==0)return;
+ const unsigned queued=handoffQueuedVm(a,c,transition::hostAck15RecursiveSkips);if(!queued)return;
+ const auto n=++transition::hostAck15Handoffs;
+ if(n<=4)std::fprintf(stderr,"[net2e-host-ack15-admission] pc=0x%x expected=15 queued=%u handoffs=%llu; existing retirement/FIFO, no guest writes\n",pc,queued,(unsigned long long)n);
+}
 static Transport transport;
 static std::atomic<EMSCRIPTEN_WEBSOCKET_T> websocket{0};
 static unsigned startups=0;
@@ -35,6 +94,86 @@ static WaitWitness* waitWitness(){
 }
 static std::atomic<U> joinLatch{0},joinPc{0},workerPc{0};
 static std::atomic<uint64_t> joinHandoffs{0};
+namespace {
+std::mutex lobbyPublication;
+std::deque<std::string> lobbyRecent;
+uint64_t lobbySequence=0;
+std::atomic<uint64_t> lobbyDrops{0},lobbyInvalid{0};
+std::atomic<bool> lobbyEnabled{false};
+std::string lobbyLatest,lobbyLatestState;
+std::array<std::atomic<uint64_t>,6> lobbyRecords{};
+void publishLobby(std::string body){
+ std::unique_lock<std::mutex> l(lobbyPublication,std::try_to_lock);
+ if(!l.owns_lock()){++lobbyDrops;return;}
+ std::ostringstream o;o.precision(15);o<<"{\"sequence\":"<<++lobbySequence<<",\"monotonicMs\":"<<emscripten_get_now()<<','<<body<<'}';
+ lobbyLatest=o.str();if(body.find("\"event\":\"native-state\"")==0)lobbyLatestState=lobbyLatest;
+ if(lobbyRecent.size()==32)lobbyRecent.pop_front();lobbyRecent.push_back(lobbyLatest);
+ // Keep startup evidence bounded; the cached recent ring remains live afterward.
+ if(lobbySequence<=128)std::fprintf(stderr,"[net2a-lobby] %s\n",lobbyLatest.c_str());
+}
+}
+const char* lobbySnapshot(){
+ static std::string result;
+ std::unique_lock<std::mutex> l(lobbyPublication,std::try_to_lock);
+ if(!l.owns_lock())return "{\"schema\":1,\"busy\":true}";
+ std::ostringstream o;o<<"{\"schema\":1,\"enabled\":"<<(lobbyEnabled.load()?"true":"false")
+   <<",\"events\":"<<lobbySequence<<",\"publicationDrops\":"<<lobbyDrops.load()<<",\"invalidObservations\":"<<lobbyInvalid.load()
+   <<",\"scope\":\"passive native lobby; UI text submission is not pixel verification\",\"latestState\":"
+   <<(lobbyLatestState.empty()?"null":lobbyLatestState)<<",\"recordCallsSendThenReceiveTags123\":[";
+ for(unsigned i=0;i<lobbyRecords.size();++i){if(i)o<<',';o<<lobbyRecords[i].load();}
+ o<<"],\"recent\":[";
+ bool first=true;for(const auto& row:lobbyRecent){if(!first)o<<',';first=false;o<<row;}o<<"]}";result=o.str();return result.c_str();
+}
+extern "C" EMSCRIPTEN_KEEPALIVE const char* nfs_net2a_lobby_snapshot(){return lobbySnapshot();}
+void lobbyCheckpoint(WinApplication* a,const x86::CPU& c,U pc){
+ // All guest reads occur at verified native boundaries with existing VM ownership.
+ // The browser export only sees copied host data and never waits for that VM.
+ if(!a->executionContextHeld(c)){++lobbyInvalid;return;}
+ lobbyEnabled=true;
+ auto readBytes=[&](U p,void* out,size_t n){if(!p||n>0xffffffffu||!MemMap::containsRange(p,U(n)))return false;
+  std::memcpy(out,&a->getMemory<uint8_t>(p),n);return true;};
+ auto prefix=[&](const char* event){return std::string("\"event\":\"")+event+"\",\"pc\":"+std::to_string(pc);};
+ if(pc==0x4a60e0||pc==0x4a68d0||pc==0x49b2b0||pc==0x49b310){
+  uint8_t tag=0;if(!readBytes(c.edx,&tag,1)){++lobbyInvalid;return;}
+  const unsigned size=tag==1?124:tag==2?40:tag==3?96:0;
+  if(!size)return; // Other protocol messages remain outside this audit.
+  ++lobbyRecords[(pc==0x4a60e0?0:3)+tag-1];
+  if(pc==0x4a60e0&&c.ebx!=size){++lobbyInvalid;return;}
+  std::array<uint8_t,124> bytes{};if(!readBytes(c.edx,bytes.data(),size)){++lobbyInvalid;return;}
+  // Coalesce repeated identical records, retaining counts for each message/slot.
+  struct Last{std::array<uint8_t,124> bytes{};unsigned size=0;uint64_t calls=0;};
+  static std::array<Last,20> last;
+  const unsigned slot=tag==3?lobby::le(bytes.data()+4,4):0;
+  if(tag==3&&slot>=8){++lobbyInvalid;return;}
+  const unsigned key=(pc==0x4a60e0?0:10)+(tag==3?2+slot:tag-1);auto& previous=last[key];++previous.calls;
+  if(previous.size==size&&previous.bytes==bytes)return;
+  previous.size=size;previous.bytes=bytes;
+  publishLobby(prefix(pc==0x4a60e0?"native-send-record":"native-receive-record")+
+    ",\"tag\":"+std::to_string(tag)+",\"calls\":"+std::to_string(previous.calls)+
+    ",\"recipientGuest\":"+std::to_string(pc==0x4a60e0?c.eax:0)+",\"bytes\":"+std::to_string(size)+
+    ",\"hash\":"+std::to_string(lobby::hash(bytes.data(),size))+",\"raw\":\""+lobby::hex(bytes.data(),size)+"\"");
+  return;
+ }
+ if(pc==0x49b0e5||pc==0x49af9e||pc==0x49afd5){
+  unsigned slot=8;std::string name="null";const char* state=pc==0x49b0e5?"name":pc==0x49af9e?"empty":"pending";
+  if(pc==0x49b0e5){if(c.eax>=lobby::Players+9&&(c.eax-lobby::Players-9)%96==0)slot=(c.eax-lobby::Players-9)/96;
+   uint8_t text[11];if(slot<8&&readBytes(c.eax,text,11))name=lobby::quoted(text,11);else{++lobbyInvalid;return;}}
+  else if(c.ebx%96==0)slot=c.ebx/96;
+  if(slot>=8){++lobbyInvalid;return;}
+  static std::array<std::string,8> prior;std::string body="\"event\":\"ui-row\",\"slot\":"+std::to_string(slot)+",\"state\":\""+state+"\",\"name\":"+name;
+  if(body!=prior[slot]){prior[slot]=body;publishLobby(body+",\"pc\":"+std::to_string(pc));}return;
+ }
+ // Poll at the end of the native lobby draw, not per draw/triangle. Event
+ // boundaries bypass the poll throttle but unchanged coherent states coalesce.
+ static double lastPoll=-1000;
+ if(pc==0x49b2a7){const double now=emscripten_get_now();if(now-lastPoll<1000)return;lastPoll=now;}
+ lobby::Snapshot snapshot;if(!lobby::capture(readBytes,snapshot)){++lobbyInvalid;return;}
+ static lobby::Snapshot previous;static bool valid=false;
+ // Dirty flags are observable but are not themselves a new lobby/config value.
+ auto stable=snapshot;stable.sessionDirty=stable.optionsDirty=stable.playersDirty=0;
+ if(valid&&stable==previous)return;previous=stable;valid=true;
+ publishLobby(prefix("native-state")+",\"state\":"+lobby::json(snapshot));
+}
 void joinAdmission(WinApplication* a,const x86::CPU& cpu){
  // Only the demonstrated native TCP join wait, not a global scheduler hook.
  if(U(a->getMemory<U>(0x55e71c))!=2 || U(a->getMemory<U>(0x7a22e0))!=3)return;
@@ -285,6 +424,7 @@ void install(WinApplication& app){
 #ifdef NFS_NET1_TEST
 namespace fixture {
 static std::deque<Message> emitted;
+void withLobbyLock(const std::function<void()>& callback){std::lock_guard<std::mutex> l(lobbyPublication);callback();}
 void withTransportLock(const std::function<void()>& callback){std::lock_guard<std::mutex> l(transport.mutex);callback();}
 void ready(){transport.wire=[](const Message& m){emitted.push_back(m);};transport.receive({Ready,0,0x0200000a,0,{}});}
 Message take(){NFS2_ASSERT(!emitted.empty());auto m=emitted.front();emitted.pop_front();return m;}

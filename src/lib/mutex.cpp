@@ -39,6 +39,17 @@ unsigned Mutex::waitingCount() const
     return unsigned(waiting);
 }
 
+bool Mutex::tryAdmissionSnapshot(AdmissionSnapshot& out) const
+{
+    if(!SDL_TryLockMutex(m_mutex))return false;
+    AdmissionSnapshot s;s.ownerHost=m_hostOwner.load();s.ownerEntry=m_ownerEntry;
+    s.depth=m_count;s.waiting=unsigned(m_admission?m_nextTicket-m_servingTicket-(m_count?1:0):0);
+#ifdef NFS_WEB_PERFORMANCE
+    if(m_count && m_name=="ExecutionContext")s.holdMs=webperf::now()-m_holdStart;
+#endif
+    SDL_UnlockMutex(m_mutex);out=s;return true;
+}
+
 void Mutex::lock()
 {
     const double began = webperf::now();

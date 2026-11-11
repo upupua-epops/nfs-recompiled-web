@@ -168,9 +168,12 @@ def main():
     p.add_argument('--common-barrier-admission', action='store_true', help='NET-2I audited startup call scopes; two pending PCs only')
     p.add_argument('--runtime8-admission', action='store_true', help='NET-2K opt-in 4c56c7 CALL (30,8) only')
     p.add_argument('--continue-admission', action='store_true', help='NET-2M four audited Continue CALLs (20,9)/(20,1) only')
-    p.add_argument('--finish7-admission', action='store_true', help='NET-2P HOST-only teardown CALL 4c556e (120,7)')
+    p.add_argument('--finish7-admission', action='store_true', help='NET-2R HOST/CLIENT teardown CALL 4c556e (120,7)')
+    p.add_argument('--summary33-admission', action='store_true', help='NET-2S HOST-only original exit CALL 44e4f4 (40,33)')
     p.add_argument('--verify', type=Path)
     a = p.parse_args()
+    if a.summary33_admission and not a.finish7_admission:
+        p.error('--summary33-admission requires --finish7-admission')
     if a.finish7_admission and not a.continue_admission:
         p.error('--finish7-admission requires --continue-admission')
     if a.continue_admission and not a.runtime8_admission:
@@ -234,6 +237,9 @@ def main():
             texts[name]=scope_calls(texts.get(name,(a.game/name).read_text()),part,a.runtime8_admission,a.continue_admission,a.finish7_admission)
         name='nfs3hp.27.cpp'
         texts[name]=pending_hooks(texts.get(name,(a.game/name).read_text()))
+        if a.summary33_admission:
+            from net2i_profile import summary_calls
+            name='nfs3hp.15.cpp';texts[name]=summary_calls((a.game/name).read_text())
     out.mkdir()
     for name, text in texts.items():
         (out / name).write_text(text)
@@ -254,7 +260,9 @@ def main():
             info.update(continueAdmission=True,continueCallsites=[hex(pc) for pc in CONTINUE_SITES],
                         continueArguments=[[20,9],[20,1]])
         if a.finish7_admission:
-            info.update(finish7Admission=True,finish7Callsite='0x4c556e',finish7Arguments=[120,7],finish7Role='HOST-only')
+            info.update(finish7Admission=True,finish7Callsite='0x4c556e',finish7Arguments=[120,7],finish7Role='HOST/CLIENT',barrierOutcomeSchema=5)
+        if a.summary33_admission:
+            info.update(summary33Admission=True,summary33Callsite='0x44e4f4',summary33Arguments=[40,33],summary33Role='HOST-only',barrierOutcomeSchema=6)
     (out / 'evidence.json').write_text(json.dumps(info, indent=2) + '\n')
     print(out)
 

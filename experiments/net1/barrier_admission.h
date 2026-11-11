@@ -14,7 +14,7 @@
 
 namespace net1::barriers {
 using U=uint32_t;
-enum class CallKind { Startup, Runtime8, Continue, Finish };
+enum class CallKind { Startup, Runtime8, Continue, Finish, Summary33 };
 struct Rule {U callsite,timeout,phase;int role;bool indexed;CallKind kind=CallKind::Startup;};
 // role: -1 either, 0 client, 1 host. Indexed phase is base+saved caller ECX.
 inline constexpr Rule rules[]={
@@ -29,15 +29,23 @@ inline constexpr Rule rules[]={
  {0x4c59f0,20,9,0,false,CallKind::Continue},
  {0x4c58af,20,1,1,false,CallKind::Continue},
  {0x4c5a0c,20,1,0,false,CallKind::Continue},
- {0x4c556e,120,7,1,false,CallKind::Finish},
+ {0x4c556e,120,7,-1,false,CallKind::Finish},
+ {0x44e4f4,40,33,1,false,CallKind::Summary33},
 };
 inline const Rule* lookup(U site){for(const auto& r:rules)if(r.callsite==site)return &r;return nullptr;}
 inline std::atomic<uint64_t> calls{0},exits{0},handoffs{0},recursiveSkips{0},drops{0};
 inline std::array<std::atomic<uint64_t>,std::size(rules)> perSite{};
-inline constexpr U phases[]={1,3,4,5,6,13,15,16,23,24,31,8,9,7};
+inline constexpr U phases[]={1,3,4,5,6,13,15,16,23,24,31,8,9,7,33};
 inline std::array<std::atomic<uint64_t>,std::size(phases)> callbacks{};
 inline std::array<std::atomic<uint64_t>,2> continueCalls{},continueExits{},continueReturns{};
 inline std::atomic<uint64_t> finishCalls{0},finishExits{0},finishReturns{0};
+inline std::atomic<uint64_t> clientFinishCalls{0},clientFinishExits{0},clientFinishReturns{0};
+inline std::array<std::atomic<uint64_t>,2> finishHandoffs{}; // HOST, CLIENT
+inline std::atomic<uint64_t> summaryCalls{0},summaryExits{0},summaryReturns{0},summaryHandoffs{0};
+inline std::array<std::atomic<unsigned>,4> summaryUiSamples{};
+inline std::atomic<uint64_t> ackMatches{0},timeoutExits{0},inactiveExits{0},cancelExits{0};
+inline thread_local const x86::CPU* ackCPU=nullptr;
+inline thread_local U ackFrame=0;
 inline thread_local bool continueReturned=false;
 inline thread_local U continueLastSite=0;
 inline thread_local unsigned continueMilestones=0;
@@ -62,7 +70,7 @@ inline const char* snapshot(){
  static thread_local std::string result;
  std::unique_lock<std::mutex> lock(publication,std::try_to_lock);
  if(!lock.owns_lock())return "{\"schema\":1,\"busy\":true}";
- std::ostringstream o;o<<"{\"schema\":4,\"policy\":\"audited-startup-runtime8-continue-host-finish7-v4\",\"calls\":"<<calls.load()
+ std::ostringstream o;o<<"{\"schema\":6,\"policy\":\"audited-startup-runtime8-continue-finish7-host-summary33-v6\",\"calls\":"<<calls.load()
   <<",\"scopeExits\":"<<exits.load()<<",\"handoffs\":"<<handoffs.load()
   <<",\"recursiveSkips\":"<<recursiveSkips.load()<<",\"drops\":"<<drops.load()<<",\"sites\":[";
  for(unsigned i=0;i<std::size(rules);++i){if(i)o<<',';o<<"{\"callsite\":"<<rules[i].callsite<<",\"handoffs\":"<<perSite[i].load()<<'}';}
@@ -74,7 +82,13 @@ inline const char* snapshot(){
   o<<"{\"phase\":"<<(i?1:9)<<",\"calls\":"<<continueCalls[i].load()<<",\"scopeExits\":"<<continueExits[i].load()
    <<",\"nativeReturns\":"<<continueReturns[i].load()<<'}';}o<<']';
  o<<",\"hostFinish7\":{\"calls\":"<<finishCalls.load()<<",\"scopeExits\":"<<finishExits.load()
-  <<",\"nativeReturns\":"<<finishReturns.load()<<",\"handoffs\":"<<perSite[17].load()<<'}';
+  <<",\"nativeReturns\":"<<finishReturns.load()<<",\"handoffs\":"<<finishHandoffs[0].load()<<'}';
+ o<<",\"clientFinish7\":{\"calls\":"<<clientFinishCalls.load()<<",\"scopeExits\":"<<clientFinishExits.load()
+  <<",\"nativeReturns\":"<<clientFinishReturns.load()<<",\"handoffs\":"<<finishHandoffs[1].load()<<'}';
+ o<<",\"waitOutcomes\":{\"ackConsumed\":"<<ackMatches.load()<<",\"timeoutBranches\":"<<timeoutExits.load()
+  <<",\"inactivePeerBranches\":"<<inactiveExits.load()<<",\"cancelBranches\":"<<cancelExits.load()<<'}';
+ o<<",\"hostSummary33\":{\"calls\":"<<summaryCalls.load()<<",\"scopeExits\":"<<summaryExits.load()
+  <<",\"nativeReturns\":"<<summaryReturns.load()<<",\"handoffs\":"<<summaryHandoffs.load()<<'}';
  o<<",\"recent\":[";bool first=true;for(const auto& row:recent){if(!first)o<<',';first=false;o<<row;}o<<"]}";
  result=o.str();return result.c_str();
 }
@@ -93,21 +107,22 @@ public:
     (site!=0x4c56c7||index!=0);
   if(valid&&app->executionContextHeld(cpu)){
    host=uint16_t(app->getMemory<uint16_t>(0x7a22da))!=0;
-   // The shared native caller also executes on CLIENT. It creates no valid
-   // finish scope there, and cannot inherit an outer admission context.
-   if(kind==CallKind::Finish&&!host){valid=false;return;}
+   // NET-2R also covers CLIENT entering this exact teardown before request7.
+   // The role-specific pending-PC/request/connection checks remain in admit().
    ++calls;reported=true;record("call",rule->callsite,phase,0,host);
    if(site==0x4c56c7){++runtimeCalls;runtimeTarget=index;runtimeSeen=true;runtimeMilestones=0;}
    if(kind==CallKind::Continue){++continueCalls[phase==9?0:1];
     if(phase==9){continueReturned=false;continueMilestones=0;}}
-   if(kind==CallKind::Finish)++finishCalls;
+   if(kind==CallKind::Finish)++(host?finishCalls:clientFinishCalls);
+   if(kind==CallKind::Summary33)++summaryCalls;
   }
  }
  ~CallScope(){
   NFS2_ASSERT(current==this);current=previous;
   if(reported){++exits;if(rule->callsite==0x4c56c7)++runtimeExits;
    if(rule->kind==CallKind::Continue)++continueExits[phase==9?0:1];
-   if(rule->kind==CallKind::Finish)++finishExits;
+   if(rule->kind==CallKind::Finish)++(host?finishExits:clientFinishExits);
+   if(rule->kind==CallKind::Summary33)++summaryExits;
    record("scope-exit",rule->callsite,phase,0,host);}
  }
  CallScope(const CallScope&)=delete;CallScope& operator=(const CallScope&)=delete;
@@ -150,6 +165,8 @@ inline bool admit(win32::WinApplication* app,const x86::CPU& cpu,U pc){
  if(!s->pendingReported){s->pendingReported=true;record("pending",s->rule->callsite,s->phase,pc,host);}
  const unsigned queued=detail::handoff(app,cpu);if(!queued)return false;
  ++handoffs;++perSite[s->rule-rules];
+ if(s->rule->kind==CallKind::Finish)++finishHandoffs[host?0:1];
+ if(s->rule->kind==CallKind::Summary33)++summaryHandoffs;
  if(s->reports++<2)record("handoff",s->rule->callsite,s->phase,pc,host,queued);
  return true;
 }
@@ -157,7 +174,9 @@ inline bool admit(win32::WinApplication* app,const x86::CPU& cpu,U pc){
 // These do not authorize admission or modify the native message/state.
 inline void checkpoint(win32::WinApplication* app,const x86::CPU& cpu,U pc){
  if(!app->executionContextHeld(cpu))return;
- U phase=0;const char* event=nullptr;
+ if(pc==0x4a6a10){ackCPU=nullptr;ackFrame=0;return;}
+ if(pc==0x4a6b60){ackCPU=&cpu;ackFrame=cpu.ebp;return;}
+ U phase=0;const char* event=nullptr;bool consumedAck=false;
  if(pc==0x4a6c40){
   if(!win32::MemMap::containsRange(cpu.edx,4)||uint8_t(app->getMemory<uint8_t>(cpu.edx))!=4)return;
   phase=app->getMemory<uint16_t>(cpu.edx+2);event="EA-type4-callback";
@@ -165,17 +184,25 @@ inline void checkpoint(win32::WinApplication* app,const x86::CPU& cpu,U pc){
   if(cpu.edx>=16)return;
   phase=app->getMemory<uint16_t>(0x7a22ba+cpu.edx);event="ACK-published";
  }else if(pc==0x4a6ccd){phase=app->getMemory<uint16_t>(0x7a229c);event="request-published";
- }else if(pc==0x4a6b67||pc==0x4a6c19||pc==0x4a6c38){
+ }else if(pc==0x4a6b67||pc==0x4a6c19||pc==0x4a6c38||pc==0x4a6b13||pc==0x4a6af9||pc==0x4a6ad8||pc==0x4a6bd5||pc==0x4a6bb2){
   if(cpu.ebp<4||!win32::MemMap::containsRange(cpu.ebp-4,4))return;
   phase=app->getMemory<U>(cpu.ebp-4);
-  event=pc==0x4a6c38?"native-return":pc==0x4a6b67?"ACK-consumed":"request-consumed";
+  if(pc==0x4a6b67){
+   consumedAck=ackCPU==&cpu&&ackFrame==cpu.ebp;
+   event=consumedAck?"ACK-consumed":"peer-wait-exit";
+   ackCPU=nullptr;ackFrame=0;
+   if(consumedAck)++ackMatches;
+  }else if(pc==0x4a6b13||pc==0x4a6bd5){event="native-timeout";++timeoutExits;}
+  else if(pc==0x4a6af9){event="peer-inactive";++inactiveExits;}
+  else if(pc==0x4a6ad8||pc==0x4a6bb2){event="native-cancel-or-closed";++cancelExits;}
+  else event=pc==0x4a6c38?"native-return":"request-consumed";
  }else return;
  for(unsigned i=0;i<std::size(phases);++i)if(phases[i]==phase){
   if(pc==0x4a6c40)++callbacks[i];
   if(phase==8){
    if(pc==0x4a6c8b)++runtimeAckPublished;
    else if(pc==0x4a6ccd)++runtimeRequestPublished;
-   else if(pc==0x4a6b67)++runtimeAckConsumed;
+   else if(pc==0x4a6b67&&consumedAck)++runtimeAckConsumed;
    else if(pc==0x4a6c19)++runtimeRequestConsumed;
    else if(pc==0x4a6c38)++runtimeReturns;
   }
@@ -188,7 +215,11 @@ inline void checkpoint(win32::WinApplication* app,const x86::CPU& cpu,U pc){
   }
   if(s&&s->valid&&s->rule->kind==CallKind::Finish&&s->application==app&&s->context==&cpu&&
      s->owner==SDL_GetCurrentThreadID()&&s->fs==cpu.efs&&s->frame==cpu.ebp&&phase==7){
-   site=s->rule->callsite;if(pc==0x4a6c38)++finishReturns;
+   site=s->rule->callsite;if(pc==0x4a6c38)++(s->host?finishReturns:clientFinishReturns);
+  }
+  if(s&&s->valid&&s->rule->kind==CallKind::Summary33&&s->application==app&&s->context==&cpu&&
+     s->owner==SDL_GetCurrentThreadID()&&s->fs==cpu.efs&&s->frame==cpu.ebp&&phase==33){
+   site=s->rule->callsite;if(pc==0x4a6c38)++summaryReturns;
   }
   // Only milestone history; callback counters remain exact even after history fills.
   record(event,site,phase,pc,uint16_t(app->getMemory<uint16_t>(0x7a22da))!=0);return;
@@ -221,6 +252,18 @@ inline void postFinish(win32::WinApplication* app,const x86::CPU& cpu,U pc){
   <<",\"nativeClock\":"<<U(app->getMemory<U>(0x79c1a4))
   <<",\"cancelled\":"<<uint16_t(app->getMemory<uint16_t>(0x7a22dc));
  record("post-finish7",0x4c556e,7,pc,uint16_t(app->getMemory<uint16_t>(0x7a22da))!=0,0,d.str());
+}
+// Passive original UI/helper milestones. Raw callback arguments are not labelled
+// as a particular physical click. Eight samples per PC, independent counters.
+inline void summaryCheckpoint(win32::WinApplication* app,const x86::CPU& cpu,U pc){
+ const unsigned slot=pc==0x44e510?0:pc==0x44e600?1:pc==0x44e4f9?2:pc==0x44e540?3:4;
+ if(slot==4||!app->executionContextHeld(cpu))return;
+ if(summaryUiSamples[slot].load()>=8||summaryUiSamples[slot].fetch_add(1)>=8)return;
+ std::ostringstream d;d<<",\"argumentEax\":"<<U(cpu.eax)<<",\"argumentEdx\":"<<U(cpu.edx)
+  <<",\"nativeClock\":"<<U(app->getMemory<U>(0x79c1a4))
+  <<",\"cancelled\":"<<uint16_t(app->getMemory<uint16_t>(0x7a22dc));
+ record(slot<2?"summary-ui-entry":"summary-helper-continued",0x44e4f4,33,pc,
+        uint16_t(app->getMemory<uint16_t>(0x7a22da))!=0,0,d.str());
 }
 } // namespace net1::barriers
 namespace net1 {

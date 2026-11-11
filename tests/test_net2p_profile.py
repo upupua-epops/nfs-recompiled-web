@@ -16,11 +16,11 @@ FIXTURE = ROOT / 'build/net2p-finish-fixture-production-v2'
 
 
 class FinishProfile(unittest.TestCase):
-    def test_exact_host_only_rule_and_no_other_barriers(self):
+    def test_exact_finish_rule_and_no_other_barriers(self):
         text = (ROOT / 'experiments/net1/barrier_admission.h').read_text()
-        self.assertEqual(re.findall(r'\{(0x[0-9a-f]+),([0-9]+),([0-9]+),([01]),false,CallKind::Finish\}', text),
-                         [('0x4c556e', '120', '7', '1')])
-        self.assertIn('kind==CallKind::Finish&&!host', text)
+        self.assertEqual(re.findall(r'\{(0x[0-9a-f]+),([0-9]+),([0-9]+),(-?1|0),false,CallKind::Finish\}', text),
+                         [('0x4c556e', '120', '7', '-1')])
+        self.assertNotIn('kind==CallKind::Finish&&!host', text)
         for site in ['0x4c7ed7', '0x4c7f77']:
             self.assertNotIn(site, text)
         for part in SITES:

@@ -10,7 +10,7 @@ SITES = {
 CONTINUE_SITES = [0x4c588d, 0x4c59f0, 0x4c58af, 0x4c5a0c]
 
 
-def scope_sites(text, sites, runtime8=False, continue_admission=False, finish_admission=False):
+def scope_sites(text, sites, runtime8=False, continue_admission=False, finish_admission=False, summary_admission=False):
     if 'NET-2I audited callsite' in text:
         raise ValueError('NET-2I call scopes already present')
     for pc in sites:
@@ -20,7 +20,8 @@ def scope_sites(text, sites, runtime8=False, continue_admission=False, finish_ad
                   '    if (cpu.terminate) return;')
         if text.count(anchor) != 1:
             raise ValueError(f'Changed audited NET-2I CALL {pc:x}')
-        kind = (',net1::barriers::CallKind::Finish' if finish_admission and pc==0x4c556e else
+        kind = (',net1::barriers::CallKind::Summary33' if summary_admission and pc==0x44e4f4 else
+                ',net1::barriers::CallKind::Finish' if finish_admission and pc==0x4c556e else
                 ',net1::barriers::CallKind::Continue' if continue_admission and pc in CONTINUE_SITES else
                 ',net1::barriers::CallKind::Runtime8' if runtime8 and pc==0x4c56c7 else '')
         text = text.replace(anchor,
@@ -28,6 +29,15 @@ def scope_sites(text, sites, runtime8=False, continue_admission=False, finish_ad
             f'    net1::BarrierCallScope net2i_scope(app,cpu,0x{pc:x}'+kind+');\n'
             + anchor + '\n    } // NET-2I audited callsite')
     return text
+
+
+def summary_calls(text):
+    text=scope_sites(text,[0x44e4f4],summary_admission=True)
+    for pc in [0x44e510,0x44e600,0x44e4f9,0x44e540]:
+        anchor=f'    // {pc:08x} '
+        if text.count(anchor)!=1:raise ValueError(f'Changed NET-2S UI milestone {pc:x}')
+        text=text.replace(anchor,f'    net1::barriers::summaryCheckpoint(app,cpu,0x{pc:x});\n'+anchor)
+    return '#include "guest.h"\n'+text
 
 
 def scope_calls(text, part, runtime8=False, continue_admission=False, finish_admission=False):
@@ -64,7 +74,8 @@ def pending_hooks(text):
         if text.count(anchor) != 1:
             raise ValueError(f'Changed NET-2I pending instruction {pc:x}')
         text = text.replace(anchor, f'    net1::barrierAdmission(app,cpu,0x{pc:x});\n'+anchor)
-    for pc in [0x4a6c40,0x4a6c8b,0x4a6ccd,0x4a6b67,0x4a6c19,0x4a6c38]:
+    for pc in [0x4a6a10,0x4a6c40,0x4a6c8b,0x4a6ccd,0x4a6b60,0x4a6b67,
+               0x4a6b13,0x4a6af9,0x4a6ad8,0x4a6bd5,0x4a6bb2,0x4a6c19,0x4a6c38]:
         anchor = f'    // {pc:08x} '
         if text.count(anchor)!=1:
             raise ValueError(f'Changed NET-2I milestone {pc:x}')

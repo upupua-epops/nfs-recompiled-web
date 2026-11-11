@@ -25,14 +25,16 @@ using U=uint32_t;
 static constexpr U blockedPhase=NET2H_BLOCKED_PHASE;
 #ifdef NET2I_PRODUCTION_ADMISSION
 static constexpr auto callKind=
-#ifdef NET2P_FINISH
+#ifdef NET2S_SUMMARY
+ net1::barriers::CallKind::Summary33;
+#elif defined(NET2P_FINISH)
  net1::barriers::CallKind::Finish;
 #else
  blockedPhase==9?net1::barriers::CallKind::Continue:
  blockedPhase==8?net1::barriers::CallKind::Runtime8:net1::barriers::CallKind::Startup;
 #endif
 #endif
-static constexpr U nativeTimeout=blockedPhase==7?120:blockedPhase==9?20:blockedPhase==8?30:60;
+static constexpr U nativeTimeout=blockedPhase==33?40:blockedPhase==7?120:blockedPhase==9?20:blockedPhase==8?30:60;
 static constexpr U fixtureTarget=2591;
 static void coordinationFixture(WinApplication* a){
  if(blockedPhase!=8)return;
@@ -47,8 +49,11 @@ static void wireOutput(const net1::Message& m){std::lock_guard<std::mutex> l(wir
 static std::condition_variable controlChanged;
 static std::atomic<bool> go{false},resume{false},cleanup{false};
 static bool host=false,negative=false;
+#ifdef NET2R_FINISH
+static bool inverse=false;
+#endif
 #ifdef NET2I_PRODUCTION_ADMISSION
-static U primarySite(){return blockedPhase==7?0x4c556e:blockedPhase==9?(host?0x4c588d:0x4c59f0):blockedPhase==8?0x4c56c7:host?0x49bb07:0x49bb83;}
+static U primarySite(){return blockedPhase==33?(host?0x44e4f4:0x4415d1):blockedPhase==7?0x4c556e:blockedPhase==9?(host?0x4c588d:0x4c59f0):blockedPhase==8?0x4c56c7:host?0x49bb07:0x49bb83;}
 #endif
 static unsigned messageCount=0;
 static SDL_Semaphore* queued=nullptr;
@@ -215,9 +220,23 @@ static void guardTests(WinApplication* a,x86::CPU& c,U pc){
   invalidFinish(0x4c556e,119,7,callKind);
   for(U site:{0x4c5573u,0x4c7ed7u,0x4c7f77u,0x4c56c7u})invalidFinish(site,120,7,callKind);
   const uint16_t role=a->getMemory<uint16_t>(0x7a22da);
-  a->getMemory<uint16_t>(0x7a22da)=0;
+  a->getMemory<uint16_t>(0x7a22da)=host?0:1;
   invalidFinish(0x4c556e,120,7,callKind);
   a->getMemory<uint16_t>(0x7a22da)=role;
+ }
+#endif
+#ifdef NET2S_SUMMARY
+ if(host){
+  auto invalidSummary=[&](U site,U timeout,U phase,net1::barriers::CallKind kind){
+   c.esp=before.ebp+24;c.eax=timeout;c.edx=phase;
+   {net1::BarrierCallScope invalid(a,c,site,kind);c=before;skip(pc);}
+   assert(net1::barriers::current==outer);
+  };
+  invalidSummary(0x4415d1,40,33,callKind);
+  invalidSummary(0x44e4f4,39,33,callKind);
+  for(U phase:{7u,8u,9u,34u,35u})invalidSummary(0x44e4f4,40,phase,callKind);
+  for(auto kind:{net1::barriers::CallKind::Startup,net1::barriers::CallKind::Runtime8,net1::barriers::CallKind::Continue,net1::barriers::CallKind::Finish})
+   invalidSummary(0x44e4f4,40,33,kind);
  }
 #endif
  if(blockedPhase==8){
@@ -297,11 +316,19 @@ void observe(WinApplication* a,x86::CPU& c,U pc){
 #endif
 #ifdef NET2I_PRODUCTION_ADMISSION
  net1::barrierCheckpoint(a,c,pc);
- if(pc==0x4a6c40)return;
+ if(pc==0x4a6c40||pc==0x4a6a10||pc==0x4a6b60||pc==0x4a6b13||pc==0x4a6af9||pc==0x4a6ad8||pc==0x4a6bd5||pc==0x4a6bb2)return;
 #endif
  if(pc==0x4a6ab0||pc==0x4a6b87){
   static thread_local bool tested=false,stalled=false;
   static thread_local unsigned pending=0,eligibleStart=0;
+#ifdef NET2R_FINISH
+  static thread_local bool announced=false;
+  if(inverse&&!host&&!announced){
+   announced=true;assert(pc==0x4a6b87&&callbacks==0);
+   assert(a->executionContextHeld(c)&&metadata(mutex(a,c)).depth==1);
+   std::puts("NET2R-WAITING client entered original pending7 before HOST send");std::fflush(stdout);
+  }
+#endif
 #ifdef NET2L_CONTINUE
   static thread_local U testedPhase=0;
   if(invocation&&testedPhase!=invocation->phase){tested=false;testedPhase=invocation->phase;}
@@ -311,7 +338,11 @@ void observe(WinApplication* a,x86::CPU& c,U pc){
   }
   if(negative&&!resume
 #ifdef NET2P_FINISH
-     &&host
+     &&(host
+#ifdef NET2R_FINISH
+        ||inverse
+#endif
+       )
 #endif
 #ifdef NET2L_CONTINUE
      &&(host||invocation->phase==1)
@@ -332,6 +363,23 @@ void observe(WinApplication* a,x86::CPU& c,U pc){
      if(!eligibleStart)eligibleStart=pending;
      if(pending-eligibleStart<512)return;
      assert(a->getMemory<uint16_t>(host?0x7a22bc:0x7a229c)==0&&callbacks==prior);
+#ifdef NET2S_SUMMARY
+     assert(host);
+     if(!net1::barriers::lookup(0x44e4f4)){
+      assert(!policy(a,c,pc));
+      std::printf("NET2S-POLICY missingScope=1 clock=%u callbacks=%u\n",U(a->getMemory<U>(0x79c1a4)),callbacks.load());
+     }
+#endif
+#ifdef NET2R_FINISH
+     if(inverse&&!host){
+      // Measure the actual old production predicate before any controller rescue.
+      // With NET-2P it must reject CLIENT; after NET-2R the controller still
+      // holds the test opportunity until this identical retained state is seen.
+      const bool oldHostOnly=net1::barriers::rules[17].role==1;
+      if(oldHostOnly)assert(!policy(a,c,pc));
+      std::printf("NET2R-POLICY oldHostOnly=%d clock=%u request=%u callbacks=%u\n",oldHostOnly,U(a->getMemory<U>(0x79c1a4)),unsigned(a->getMemory<uint16_t>(0x7a229c)),callbacks.load());
+     }
+#endif
 #if !defined(NET2L_CONTINUE) && !defined(NET2P_FINISH)
      assert(s->recvCalls==0);
      if(!host)assert(receiverEntries==0&&s->readChecks==0);
@@ -461,6 +509,9 @@ static void exercise(WinApplication* a,x86::CPU& c){
  a->getMemory<U>(0x7a21f4)=Connection;
  a->getMemory<U>(0x7a22e0)=3;a->getMemory<U>(0x7a22e4)=1;a->getMemory<U>(0x55e71c)=2;
  coordinationFixture(a);
+#ifdef NET2S_SUMMARY
+ a->getMemory<U>(0x6fd3b0)=4; // Declared established original multiplayer mode.
+#endif
  // Isolated native early-cancellation case, before any paired barrier traffic.
  a->getMemory<uint16_t>(0x7a22dc)=1;c.eax=nativeTimeout;c.edx=blockedPhase;c.esp-=4;
  const auto callbacksBefore=callbacks.load();Methods::sub_4a6a10(a,c);
@@ -481,7 +532,11 @@ static void exercise(WinApplication* a,x86::CPU& c){
   c=before;invocation=nullptr;callerPC=0;
  }
 #ifdef NET2I_PRODUCTION_ADMISSION
- if(blockedPhase!=7||host)
+ if((blockedPhase!=7||host
+#ifdef NET2R_FINISH
+    ||net1::barriers::rules[17].role==-1
+#endif
+   )&&(blockedPhase!=33||(host&&net1::barriers::lookup(0x44e4f4))))
  {
   // Real contender changes cancellation during admission, not a fabricated ACK.
   // This component fixture precedes all paired EA traffic.
@@ -514,13 +569,17 @@ static void exercise(WinApplication* a,x86::CPU& c){
  auto worker=std::make_unique<win32::Thread>(a,0x600001,0,0);
  assert(SDL_WaitSemaphoreTimeout(queued,5000));
  assert(metadata(mutex(a,c)).waiting>0);
-#ifdef NET2P_FINISH
- if(!host){
+#if defined(NET2P_FINISH) || defined(NET2S_SUMMARY)
+ if(!host
+#ifdef NET2R_FINISH
+    &&!inverse
+#endif
+   ){
   // Explicit event synchronization: original request callback runs before
   // CLIENT enters teardown, matching Safari. No guest request/ACK is injected.
   a->unlockContext(c);assert(SDL_WaitSemaphoreTimeout(receiverDone,5000));
   SDL_SignalSemaphore(receiverDone);a->lockContext(c);
-  assert(callbacks==1&&a->getMemory<uint16_t>(0x7a229c)==7);
+  assert(callbacks==1&&a->getMemory<uint16_t>(0x7a229c)==blockedPhase);
  }
 #endif
  unsigned ordinal=0;
@@ -557,7 +616,13 @@ static void exercise(WinApplication* a,x86::CPU& c){
  assert(criticalEnters==criticalLeaves);
 #ifdef NET2P_FINISH
  assert(teardownMarkers==2);
- if(!host)assert(handoffs==0); // No CLIENT admission, even for this callsite.
+ if(!host){
+#ifdef NET2R_FINISH
+  assert(inverse?handoffs>handoffsBeforePair:handoffs==handoffsBeforePair);
+#else
+  assert(handoffs==0); // Historical HOST-only NET-2P component.
+#endif
+ }
 #endif
  {
   std::lock_guard<std::mutex> l(net1::transport.mutex);
@@ -606,6 +671,10 @@ EMSCRIPTEN_KEEPALIVE void net2h_control(unsigned command){
 
 int main(int argc,char** argv){
  assert(argc==3);net2h::host=std::strcmp(argv[1],"host")==0;net2h::negative=std::strncmp(argv[2],"retention",9)==0;
+#ifdef NET2R_FINISH
+ net2h::inverse=std::strcmp(argv[2],"inverse7")==0;
+ net2h::negative=net2h::negative||net2h::inverse;
+#endif
  assert(net2h::host||std::strcmp(argv[1],"client")==0);
  net2h::messageCount=
 #ifdef NET2L_CONTINUE

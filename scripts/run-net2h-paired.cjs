@@ -9,6 +9,7 @@ const js=path.resolve(process.argv[2]||'');
 const inverseMode=process.argv.includes('--inverse');
 const expectClientBlocked=process.argv.includes('--expect-client-blocked');
 const expectHostBlocked=process.argv.includes('--expect-host-blocked');
+const automaticRoles=process.argv.includes('--automatic-roles');
 if(process.argv[3]==='--child'){
  const [role,scenario,port,fixture]=process.argv.slice(4);
  assert(['host','client'].includes(role));
@@ -31,13 +32,20 @@ if(process.argv[3]==='--child'){
   runtime.FS.writeFile('/guest-image.bin',fs.readFileSync(path.join(fixture,'guest-image.bin')));
   runtime._net2h_init();
   socket=new WebSocket('ws://127.0.0.1:'+port+'/net1');socket.binaryType='arraybuffer';
-  socket.onopen=()=>socket.send(pack(OP.HELLO,0,role==='host'?1:2));
+  socket.onopen=()=>socket.send(pack(OP.HELLO,0,automaticRoles?0:role==='host'?1:2));
   socket.onmessage=e=>{
    if(finished)return;
    const data=Buffer.from(e.data),m=unpack(data),p=runtime._malloc(data.length);
    process.send({event:'incoming',role,envelope:data.toString('base64')});
+   if(automaticRoles&&m.op===OP.ROLE_READY){
+    assert.equal(m.a,role==='host'?1:2);assert.equal(m.b,1);
+    runtime._free(p);process.send({event:'transportReady',role,pid:process.pid});return;
+   }
    runtime.HEAPU8.set(data,p);runtime._net2h_receive(p,data.length);runtime._free(p);
-   if(m.op===OP.READY)process.send({event:'transportReady',role,pid:process.pid});
+   if(m.op===OP.READY){
+    if(automaticRoles)socket.send(pack(OP.ROLE,0,role==='host'?1:2,1));
+    else process.send({event:'transportReady',role,pid:process.pid});
+   }
    if(m.op===OP.LISTENING)process.send({event:'listening',role});
    if(m.op===OP.FAILURE)throw Error('Relay failure '+m.a);
   };
@@ -66,7 +74,8 @@ if(process.argv[3]==='--child'){
  const continueChain=manifest.continueChain===true;
  const finish=manifest.finishBarrier===true;
  const summary=manifest.summary33Barrier===true;
- const blockedPhase=summary?33:finish?7:continueChain?9:manifest.runtimeBarrierPhase===8?8:16;
+ const earlyQuit=manifest.earlyQuitChain===true;
+ const blockedPhase=earlyQuit?32:summary?33:finish?7:continueChain?9:manifest.runtimeBarrierPhase===8?8:16;
  if(finish){
   assert.equal(manifest.calls.length,2);
   for(const c of manifest.calls){assert.equal(c.phase,7);assert.equal(c.callsite,'0x4c556e');}
@@ -99,12 +108,12 @@ if(process.argv[3]==='--child'){
   const port=await relay.listen();let timer;
   try{
    await new Promise((resolve,reject)=>{
-    let hostStarted=false,clientStarted=false,finished=0,oldStopReady=false;
+    let hostStarted=false,clientStarted=false,finished=0,oldStopReady=false,clientWaitingSeven=false;
     const ready=new Set();
     timer=setTimeout(()=>reject(Error('NET2H watchdog: original native sequence did not complete')),30000);
     for(const role of ['host','client']){
      rows[role]={text:'',records:[],pid:null};
-     const child=fork(__filename,[js,'--child',role,scenario,String(port),fixture],{stdio:['ignore','pipe','pipe','ipc']});children[role]=child;
+     const child=fork(__filename,[js,'--child',role,scenario,String(port),fixture,...(automaticRoles?['--automatic-roles']:[])],{stdio:['ignore','pipe','pipe','ipc']});children[role]=child;
      let stdout='';
      child.stdout.on('data',data=>{
       rows[role].text+=data;assert(rows[role].text.length<2*1024*1024,'Bounded log exceeded');
@@ -117,6 +126,10 @@ if(process.argv[3]==='--child'){
        }
        const match=/^(NET2H-[A-Z]+) (\{.*\})$/.exec(line);if(!match)continue;
        const value=JSON.parse(match[2]);rows[role].records.push({event:match[1],...value});
+       if(match[1]==='NET2H-EARLYWAIT'&&earlyQuit){
+        assert.equal(role,'client');assert.equal(value.phase,7);assert.equal(value.callbacks,1);assert.equal(value.request,0);
+        clientWaitingSeven=true;if(expectHostBlocked&&oldStopReady)resolve();
+       }
        if(match[1]==='NET2H-READY'){
         prepared.add(role);
         if(prepared.size===2){
@@ -128,7 +141,7 @@ if(process.argv[3]==='--child'){
         assert([blockedScenario,'inverse7'].includes(scenario));blocked.push(role);
         assert.equal(value.phase,continueChain?(role==='host'?9:1):blockedPhase);
         assert(value.pendingWithBytes>=512);
-        const order=scenario==='inverse7'?['client','host']:finish||summary?['host']:continueChain?['host','client']:['client','host'];
+        const order=scenario==='inverse7'?['client','host']:finish||summary||earlyQuit?['host']:continueChain?['host','client']:['client','host'];
         assert.deepEqual(blocked,order.slice(0,blocked.length));
         if(expectClientBlocked&&scenario==='inverse7'&&role==='client'){
          assert.equal(value.queued,6);assert.equal(value.consumed,0);
@@ -136,11 +149,11 @@ if(process.argv[3]==='--child'){
          assert(rows.client.text.includes('NET2R-POLICY oldHostOnly=1 clock=0 request=0 callbacks=0'));
          resolve();continue;
         }
-        if(expectHostBlocked&&summary&&role==='host'){
+        if(expectHostBlocked&&(summary||earlyQuit)&&role==='host'){
          assert.equal(value.queued,6);assert.equal(value.consumed,0);
-         assert(rows.host.text.includes('NET2S-POLICY missingScope=1 clock=0 callbacks=0'));
+         assert(rows.host.text.includes((earlyQuit?'NET3A':'NET2S')+'-POLICY missingScope=1 clock=0 callbacks=0'));
          oldStopReady=true;
-         if(drained.has('client'))resolve();
+         if(earlyQuit?clientWaitingSeven:drained.has('client'))resolve();
          continue;
         }
         // Admit the client first. Its ORIGINAL reply must reach the still-held
@@ -188,12 +201,18 @@ if(process.argv[3]==='--child'){
     assert(rows.client.records.some(x=>x.event==='NET2H-COMPLETE'&&x.phase===33));
     return {scenario,iteration,expectedBlocked:true,roles:Object.fromEntries(Object.entries(rows).map(([k,v])=>[k,{pid:v.pid,records:v.records}])),wire,relayEvents};
    }
+   if(expectHostBlocked&&earlyQuit){
+    assert.deepEqual(blocked,['host']);assert.deepEqual(wire.map(x=>[x.role,x.phase]),[['host',32],['client',32]]);
+    assert(rows.client.records.some(x=>x.event==='NET2H-COMPLETE'&&x.phase===32));
+    assert(rows.client.records.some(x=>x.event==='NET2H-EARLYWAIT'&&x.phase===7));
+    return {scenario,iteration,expectedBlocked:true,roles:Object.fromEntries(Object.entries(rows).map(([k,v])=>[k,{pid:v.pid,records:v.records}])),wire,relayEvents};
+   }
    if(expectClientBlocked&&scenario==='inverse7'){
     assert.deepEqual(blocked,['client']);assert.equal(wire.length,1);
     assert.equal(wire[0].role,'host');assert.equal(wire[0].phase,7);
     return {scenario,iteration,expectedBlocked:true,roles:Object.fromEntries(Object.entries(rows).map(([k,v])=>[k,{pid:v.pid,records:v.records}])),wire,relayEvents};
    }
-   const expected=(scenario===blockedScenario||scenario==='inverse7')&&!continueChain?[blockedPhase]:manifest.calls.filter(c=>c.role==='host').map(c=>c.phase);
+   const expected=(scenario===blockedScenario||scenario==='inverse7')&&!continueChain&&!earlyQuit?[blockedPhase]:manifest.calls.filter(c=>c.role==='host').map(c=>c.phase);
    assert.notEqual(rows.host.pid,rows.client.pid);
    for(const role of ['host','client']){
     const r=rows[role].records;
@@ -210,14 +229,26 @@ if(process.argv[3]==='--child'){
     if(inverseMode){
      const policyLine=rows[role].text.split('\n').find(x=>x.startsWith('NET2I-POLICY '));
      const policy=JSON.parse(policyLine.slice('NET2I-POLICY '.length));
-     assert([5,6].includes(policy.schema));assert.equal(policy.callbacks.find(x=>x.phase===7).count,1);
+     assert([5,6,7].includes(policy.schema));assert.equal(policy.callbacks.find(x=>x.phase===7).count,1);
      assert.equal(policy.waitOutcomes.ackConsumed,role==='host'?1:0);
      assert.equal(policy.waitOutcomes.timeoutBranches,0);assert.equal(policy.waitOutcomes.inactivePeerBranches,0);
      assert.equal(policy[role==='host'?'hostFinish7':'clientFinish7'].nativeReturns,1);
     }
+    if(earlyQuit){
+     const policy=JSON.parse(rows[role].text.split('\n').find(x=>x.startsWith('NET2I-POLICY ')).slice('NET2I-POLICY '.length));
+     assert.equal(policy.schema,7);
+     for(const phase of [32,7])assert.equal(policy.callbacks.find(x=>x.phase===phase).count,1);
+     assert.equal(policy.waitOutcomes.ackConsumed,role==='host'?2:0);
+     assert.equal(policy.waitOutcomes.timeoutBranches,0);assert.equal(policy.waitOutcomes.inactivePeerBranches,0);
+     assert.equal(policy.hostEarlyQuit32.nativeReturns,role==='host'?1:0);
+     assert.equal(policy.hostEarlyQuit32.calls,role==='host'?policy.hostEarlyQuit32.scopeExits:0);
+     assert.equal(policy[role==='host'?'hostFinish7':'clientFinish7'].nativeReturns,1);
+     assert.equal(r.filter(x=>x.event==='NET2H-QUITCONTROL').length,1);
+     assert.deepEqual(r.filter(x=>x.event==='NET2H-TEARDOWN').map(x=>[x.pc,x.inputEnabled]),[['0x4c5573',1],['0x4c559d',0]]);
+    }
     if(summary){
      const policy=JSON.parse(rows[role].text.split('\n').find(x=>x.startsWith('NET2I-POLICY ')).slice('NET2I-POLICY '.length));
-     assert.equal(policy.schema,6);assert.equal(policy.callbacks.find(x=>x.phase===33).count,1);
+     assert([6,7].includes(policy.schema));assert.equal(policy.callbacks.find(x=>x.phase===33).count,1);
      assert.equal(policy.waitOutcomes.ackConsumed,role==='host'?1:0);
      assert.equal(policy.waitOutcomes.timeoutBranches,0);assert.equal(policy.waitOutcomes.inactivePeerBranches,0);
      assert.equal(policy.hostSummary33.nativeReturns,role==='host'?1:0);
@@ -225,8 +256,8 @@ if(process.argv[3]==='--child'){
     }
    }
    if(scenario===blockedScenario||scenario==='inverse7'){
-    assert.deepEqual(blocked,scenario==='inverse7'?['client','host']:finish||summary?['host']:continueChain?['host','client']:['client','host']);
-    for(const role of ['host','client'])assert.equal(rows[role].records.filter(x=>x.event==='NET2H-BLOCKED').length,(finish||summary)&&scenario!=='inverse7'&&role==='client'?0:1);
+    assert.deepEqual(blocked,scenario==='inverse7'?['client','host']:finish||summary||earlyQuit?['host']:continueChain?['host','client']:['client','host']);
+    for(const role of ['host','client'])assert.equal(rows[role].records.filter(x=>x.event==='NET2H-BLOCKED').length,(finish||summary||earlyQuit)&&scenario!=='inverse7'&&role==='client'?0:1);
    }
    return {scenario,iteration,roles:Object.fromEntries(Object.entries(rows).map(([k,v])=>[k,{pid:v.pid,code:v.code,records:v.records}])),wire,relayEvents};
   }finally{

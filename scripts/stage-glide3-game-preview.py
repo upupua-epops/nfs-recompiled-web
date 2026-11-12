@@ -22,6 +22,7 @@ def main():
     assert cache['NFS_GLIDE3_GAME_PREVIEW']=='ON'
     persistent=cache.get('NFS_GLIDE3_PERSISTENT_STORAGE')=='ON'
     net1=cache.get('NFS_NET1')=='ON'
+    net3=cache.get('NFS_NET3_AUTOMATIC_ROLE')=='ON'
     if net1:
         assert not persistent,'NET-1 must not mount user databases'
     game=Path(cache['NFS3_MODERN_DISASSEMBLY_DIR']);driver=Path(cache['NFS_GLIDE3_GENERATED_DIR'])
@@ -62,6 +63,15 @@ def main():
         result['net1']={'scope':'Original TCP lobby experiment only; not an authoritative simulation server',
             'relay':'ws://127.0.0.1:8002/net1','virtualHost':'10.0.0.1','roleQuery':'netRole=host or netRole=client',
             'storage':'private temporary MEMFS; never IDBFS','pending':'Real handshake/roster/readiness require evidence'}
+        if net3:
+            result['net1'].update(relay='ws://127.0.0.1:8003/net1',roleQuery='optional diagnostic override; default native Create/Join selection')
+            result['net3']={'scope':'Automatic transport role selection; native lobby/race acceptance pending Safari',
+                'neutralRegistration':True,'nativeRolePCs':['0x49e6e8','0x49e800','0x49ef95'],
+                'roleOverrides':['host','client'],'virtualHostAlias':'10.0.0.1'}
+        if cache.get('NFS_NET3A_EARLY_QUIT')=='ON':
+            assert net3
+            result['net3a']={'scope':'HOST original early Quit32 admission; Safari acceptance pending',
+                'callsite':'0x4c590c','arguments':[20,32],'role':'HOST','barrierOutcomeSchema':7}
         if cache.get('NFS_NET1_ADDRESS_TRACE_SOURCE'):
             trace=Path(cache['NFS_NET1_ADDRESS_TRACE_SOURCE'])
             evidence=json.loads((trace.parent/'evidence.json').read_text())

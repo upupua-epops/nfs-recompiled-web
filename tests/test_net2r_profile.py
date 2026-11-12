@@ -16,7 +16,7 @@ class ClientTeardown(unittest.TestCase):
         body=lambda s:s.split('inline bool admit(',1)[1].split(' ++handoffs;',1)[0]
         self.assertEqual(body(old),body(new))
         rules=lambda s:re.findall(r'\{0x[^\n]+CallKind::[^\n]+\}',s)
-        current=[r for r in rules(new) if 'Summary33' not in r]
+        current=[r for r in rules(new) if 'Summary33' not in r and 'EarlyQuit32' not in r]
         self.assertEqual(rules(old)[:-1],current[:-1])
         self.assertEqual(current[-1],'{0x4c556e,120,7,-1,false,CallKind::Finish}')
         self.assertIn('ackCPU==&cpu&&ackFrame==cpu.ebp',new)

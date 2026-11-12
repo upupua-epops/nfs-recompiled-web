@@ -13,7 +13,8 @@
 namespace net1 {
 constexpr uint32_t Magic=0x3154454e, Window=65536, Chunk=16384;
 enum Op:uint32_t {Hello=1,Listen=2,Connect=3,Data=4,Credit=5,Fin=6,Close=7,
-                  Ready=8,Listening=9,Connected=10,Accepted=11,Failure=12,Reset=13};
+                  Ready=8,Listening=9,Connected=10,Accepted=11,Failure=12,Reset=13,
+                  Role=14,RoleReady=15}; // NET-3 transport control, never EA payloads.
 struct Message {
     uint32_t op=0,id=0,a=0,b=0;std::vector<uint8_t> bytes;
     std::vector<uint8_t> encode()const {
@@ -25,7 +26,7 @@ struct Message {
     static bool decode(const uint8_t* p,size_t n,Message& m){
         if(n<24 || n>24+Chunk)return false;
         uint32_t w[6]{};for(unsigned i=0;i<6;++i)for(unsigned j=0;j<4;++j)w[i]|=uint32_t(p[i*4+j])<<(8*j);
-        if(w[0]!=Magic || w[5]!=n-24 || w[1]<Hello || w[1]>Reset)return false;
+        if(w[0]!=Magic || w[5]!=n-24 || w[1]<Hello || w[1]>RoleReady)return false;
         m={w[1],w[2],w[3],w[4],{p+24,p+n}};return true;
     }
 };

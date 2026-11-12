@@ -1,5 +1,6 @@
 #include "guest.h"
 #include "stream.h"
+#include "role_selection.h"
 #include "lobby_audit.h"
 #include <winapi/wsock32.h>
 #include <lib/file.h>
@@ -22,6 +23,13 @@
 namespace net1 {
 using namespace win32;
 using U=uint32_t;using I=int32_t;using P=Packed<void>;
+#ifdef NFS_NET3_AUTOMATIC_ROLE
+namespace {
+RoleSelection roleSelection;
+std::atomic<unsigned> desiredRole{0};
+std::atomic<int> roleOverride{0};
+}
+#endif
 void transitionCheckpoint(WinApplication* a,const x86::CPU& c,uint32_t pc){transition::checkpoint(a,c,pc);}
 extern "C" EMSCRIPTEN_KEEPALIVE const char* nfs_net2b_transition_snapshot(){return transition::snapshot();}
 namespace {
@@ -264,15 +272,68 @@ static void wait(WinApplication* a,x86::CPU& cpu,uint64_t revision,std::chrono::
  if(held)a->lockContext(cpu);
  if(witness){++witness->resumed;witness->stage=4;}
 }
+#ifdef NFS_NET3_AUTOMATIC_ROLE
+static void emit(const Message&);
+static int roleFailure(){std::lock_guard<std::mutex> l(transport.mutex);return roleSelection.error;}
+static void selectNativeRole(WinApplication* a,x86::CPU& cpu,unsigned wanted){
+ desiredRole=wanted;
+ if(roleOverride.load()!=0)return; // Explicit URL overrides retain legacy identity.
+ U serial;
+ {std::lock_guard<std::mutex> l(transport.mutex);
+  if(!transport.ready||transport.dead)return; // Startup will apply the intent.
+  if(!roleSelection.pending&&!roleSelection.error&&roleSelection.confirmed==wanted)return;
+  Mutex* vm=a->getMemory<Mutex*>(cpu.efs+8);Mutex::AdmissionSnapshot ownership;
+  if(!vm->tryAdmissionSnapshot(ownership)||ownership.depth!=1){roleSelection.error=10045;return;}
+  if(!roleSelection.begin(wanted)){roleSelection.error=10037;return;}
+  serial=roleSelection.serial;
+ }
+ transport.emit({Role,0,wanted,serial,{}});
+ const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(10);
+ for(;;){uint64_t rev;
+  {std::lock_guard<std::mutex> l(transport.mutex);
+   if(transport.dead){roleSelection.disconnected();break;}
+   if(!roleSelection.pending)break;
+   if(std::chrono::steady_clock::now()>=deadline){roleSelection.error=10060;break;}
+   rev=transport.revision;
+  }
+  wait(a,cpu,rev,std::chrono::seconds(1));
+ }
+ std::lock_guard<std::mutex> l(transport.mutex);
+ std::fprintf(stderr,"[net3-role] requested=%u confirmed=%u error=%d pending=%d serial=%u; relay control only, no EA state writes\n",
+ wanted,roleSelection.confirmed,roleSelection.error,roleSelection.pending,serial);
+}
+#endif
 static bool openCallback(int,const EmscriptenWebSocketOpenEvent* e,void*){
  if(e->socket!=websocket)return true;
+#ifdef NFS_NET3_AUTOMATIC_ROLE
+ const int selected=EM_ASM_INT({const p=new URLSearchParams(location.search);if(!p.has('netRole'))return 0;const v=p.get('netRole');return v==='host'?1:v==='client'?2:-1;});
+ roleOverride=selected;
+ std::fprintf(stderr,"[net3-registration] override=%d; 0 is neutral, not CLIENT\n",selected);
+ if(selected<0){std::fputs("[net3-role] invalid explicit netRole; registration rejected\n",stderr);transport.disconnected();return true;}
+ Message hello{Hello,0,U(selected),0,{}};
+#else
  const int role=EM_ASM_INT({return new URLSearchParams(location.search).get('netRole')==='host'?1:2;});
  Message hello{Hello,0,U(role),0,{}};
+#endif
  auto bytes=hello.encode();emscripten_websocket_send_binary(websocket,bytes.data(),bytes.size());return true;
 }
+#ifdef NFS_NET3_AUTOMATIC_ROLE
+static bool roleControl(const Message& m){
+ if(m.id!=0||(m.op!=RoleReady&&m.op!=Failure))return false;
+ std::lock_guard<std::mutex> l(transport.mutex);
+ if(!roleSelection.acknowledge(m.b,m.a,m.op==Failure?int(m.a):0)){
+  std::fprintf(stderr,"[net3-role] unmatched control response op=%u error=%u serial=%u; transport rejected\n",m.op,m.a,m.b);
+  roleSelection.disconnected();transport.dead=true;transport.ready=false;
+ }
+ ++transport.revision;transport.changed.notify_all();return true;
+}
+#endif
 static bool messageCallback(int,const EmscriptenWebSocketMessageEvent* e,void*){
  if(e->socket!=websocket)return true;
  Message m;if(e->isText || !Message::decode(static_cast<uint8_t*>(e->data),e->numBytes,m)){transport.disconnected();return true;}
+#ifdef NFS_NET3_AUTOMATIC_ROLE
+ if(roleControl(m))return true;
+#endif
  transport.receive(m);
  static unsigned dataReports=0;if(m.op==Data&&dataReports++<16)std::fprintf(stderr,"[net1-rx-queue] socket=%u bytes=%zu payloadHash=%u snapshot=%s\n",m.id,m.bytes.size(),byteHash(2166136261u,m.bytes.data(),m.bytes.size()),receiveSnapshot());
  // Four bounded browser-runtime observations after the first actual bytes.
@@ -292,7 +353,13 @@ static int startup(WinApplication* a,x86::CPU& cpu,U version,P output){
  if(version!=0x101)return 10092;if(!range(output,sizeof(wsock32::WSADATA)))return 10014;
  if(!websocket){
   if(!emscripten_websocket_is_supported())return 10091;
-  EmscriptenWebSocketCreateAttributes attrs{};attrs.url="ws://127.0.0.1:8002/net1";attrs.createOnMainThread=true;
+  EmscriptenWebSocketCreateAttributes attrs{};
+#ifdef NFS_NET3_AUTOMATIC_ROLE
+  attrs.url="ws://127.0.0.1:8003/net1"; // Separate experimental relay; 8002 remains intact.
+#else
+  attrs.url="ws://127.0.0.1:8002/net1";
+#endif
+  attrs.createOnMainThread=true;
   websocket=emscripten_websocket_new(&attrs);if(websocket<=0)return 10091;
   const auto main=EM_CALLBACK_THREAD_CONTEXT_MAIN_RUNTIME_THREAD;
   emscripten_websocket_set_onopen_callback_on_thread(websocket,nullptr,openCallback,main);
@@ -303,6 +370,9 @@ static int startup(WinApplication* a,x86::CPU& cpu,U version,P output){
  const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(10);
  for(;;){uint64_t rev;{std::lock_guard<std::mutex> lock(transport.mutex);if(transport.ready)break;if(transport.dead)return 10091;rev=transport.revision;}
   if(std::chrono::steady_clock::now()>=deadline){std::fputs("[net1-error] relay startup timeout; no Winsock success\n",stderr);return 10091;}wait(a,cpu,rev,std::chrono::seconds(1));}
+#ifdef NFS_NET3_AUTOMATIC_ROLE
+ selectNativeRole(a,cpu,desiredRole.load());if(const int e=roleFailure())return e;
+#endif
  if(!range(output,sizeof(wsock32::WSADATA)))return 10014;
  wsock32::WSADATA data{0x101,0x101,64,0,Packed<char>(),{}, {}};
  std::memcpy(&a->getMemory<char>(output),&data,sizeof(data));++startups;audit(a,"WSAStartup",0);return 0;
@@ -310,8 +380,15 @@ static int startup(WinApplication* a,x86::CPU& cpu,U version,P output){
 static int cleanup(WinApplication*,x86::CPU&){if(!startups)return fail(10093);if(--startups)return 0;
  std::vector<std::shared_ptr<Stream>> all;{std::lock_guard<std::mutex> l(transport.mutex);for(auto& p:transport.streams)all.push_back(p.second);}for(auto& s:all)transport.close(s);
  const auto old=websocket.exchange(0);if(old){emscripten_websocket_close(old,1000,"NET-1 WSACleanup");emscripten_websocket_delete(old);}
- {std::lock_guard<std::mutex> l(transport.mutex);transport.ready=false;transport.dead=false;}return 0;}
+ {std::lock_guard<std::mutex> l(transport.mutex);transport.ready=false;transport.dead=false;
+#ifdef NFS_NET3_AUTOMATIC_ROLE
+ roleSelection=RoleSelection{};desiredRole=0;
+#endif
+ }return 0;}
 static U socket(WinApplication* a,x86::CPU&,I af,I type,I protocol){
+#ifdef NFS_NET3_AUTOMATIC_ROLE
+ if(const int e=roleFailure()){fail(e);return ~U(0);}
+#endif
  if(af!=2||type!=1||(protocol!=0&&protocol!=6)){fail(10047);std::fprintf(stderr,"[net1-unsupported] socket af=%d type=%d protocol=%d; only virtual AF_INET/TCP\n",af,type,protocol);return ~U(0);}
  {std::lock_guard<std::mutex> l(transport.mutex);if(!transport.ready){fail(10093);return ~U(0);}}
  auto s=transport.create();if(!s){fail(10055);return ~U(0);}U h=a->allocateResource(new Resource(s));audit(a,"socket",h);return h;
@@ -329,11 +406,17 @@ static int bind(WinApplication* a,x86::CPU&,U h,P p,I n){auto s=find(a,h);if(!s)
  static unsigned observations=0;if(observations++<24)std::fprintf(stderr,"[net1-bind] handle=0x%x ip=0x%x requestedPort=%u appliedPort=%u result=%d error=%d\n",h,ip,unsigned(port),unsigned(applied),result? -1:0,result?-result:0);
  return result?fail(-result):0;}
 static int listen(WinApplication* a,x86::CPU& cpu,U h,I backlog){auto s=find(a,h);if(!s)return -1;if(backlog<1)return fail(10022);
+#ifdef NFS_NET3_AUTOMATIC_ROLE
+ if(const int e=roleFailure())return fail(e);
+#endif
  {std::lock_guard<std::mutex> l(transport.mutex);if(s->state!=Bound)return fail(10022);s->state=WaitingListen;}
  transport.emit({Listen,s->id,s->port,0,{}});
  for(;;){uint64_t rev;{std::lock_guard<std::mutex> l(transport.mutex);if(s->error)return fail(s->error);if(s->state==Listener){audit(a,"listen",0);return 0;}rev=transport.revision;}wait(a,cpu,rev,std::chrono::seconds(30));}
 }
 static int connect(WinApplication* a,x86::CPU& cpu,U h,P p,I n){auto s=find(a,h);if(!s)return -1;U ip;uint16_t port;if(!address(a,p,n,ip,port))return -1;
+#ifdef NFS_NET3_AUTOMATIC_ROLE
+ if(const int e=roleFailure())return fail(e);
+#endif
  bool nonblocking;Message request;const int result=transport.beginConnect(s,ip,port,request,nonblocking);if(result)return fail(-result);
  static unsigned observations=0;if(observations++<24)std::fprintf(stderr,"[net1-connect] handle=0x%x socket=%u remoteIP=0x%x remotePort=%u localPort=%u nonblocking=%d; completion requires relay event\n",h,s->id,ip,unsigned(port),unsigned(request.bytes[0]|uint16_t(request.bytes[1])<<8),nonblocking);
  transport.emit(request);if(nonblocking)return fail(10035);
@@ -419,8 +502,22 @@ void install(WinApplication& app){
  &Wrapper<decltype(&startup),&startup>::stdcall};
  for(unsigned i=0;i<25;++i)app.replaceMethod(0x400a83+i,{"NET-1 virtual Winsock",methods[i]});
  originalMetrics=app.replaceMethod(0x400ab5,{"NET-1 SM_NETWORK; delegate all other metrics",metrics});
+#ifdef NFS_NET3_AUTOMATIC_ROLE
+ std::fputs("[net3-profile] automatic native Create/Join role; relay loopback8003; optional explicit netRole override; temporary MEMFS\n",stderr);
+#else
  std::fputs("[net1-profile] isolated virtual AF_INET/TCP; relay loopback8002; temporary MEMFS; no EA/physics/clock replacements\n",stderr);
+#endif
 }
+#ifdef NFS_NET3_AUTOMATIC_ROLE
+void nativeRoleCheckpoint(WinApplication* a,x86::CPU& cpu,U pc){
+ if(!a->executionContextHeld(cpu))return;
+ // After original provider cleanup, before the Create provider is opened.
+ if(pc==0x49e6e8&&cpu.ebp>=8&&MemMap::containsRange(cpu.ebp-8,4)&&
+    U(a->getMemory<U>(cpu.ebp-8))==2)selectNativeRole(a,cpu,1);
+ else if(pc==0x49e800&&U(a->getMemory<U>(0x55e71c))==2)selectNativeRole(a,cpu,2);
+ else if(pc==0x49ef95&&desiredRole.load()!=0)selectNativeRole(a,cpu,0);
+}
+#endif
 #ifdef NFS_NET1_TEST
 namespace fixture {
 static std::deque<Message> emitted;
@@ -429,6 +526,15 @@ void withTransportLock(const std::function<void()>& callback){std::lock_guard<st
 void ready(){transport.wire=[](const Message& m){emitted.push_back(m);};transport.receive({Ready,0,0x0200000a,0,{}});}
 Message take(){NFS2_ASSERT(!emitted.empty());auto m=emitted.front();emitted.pop_front();return m;}
 void event(const Message& m){transport.receive(m);}
+#ifdef NFS_NET3_AUTOMATIC_ROLE
+void roleSetup(const std::function<void(const Message&)>& wire,int fixed){
+ std::lock_guard<std::mutex> l(transport.mutex);
+ transport.wire=wire;transport.ready=true;transport.dead=false;
+ roleSelection=RoleSelection{};desiredRole=0;roleOverride=fixed;
+}
+void roleEvent(const Message& m){NFS2_ASSERT(roleControl(m));}
+RoleSelection roleState(){std::lock_guard<std::mutex> l(transport.mutex);return roleSelection;}
+#endif
 }
 #endif
 }

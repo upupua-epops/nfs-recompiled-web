@@ -25,7 +25,9 @@ using U=uint32_t;
 static constexpr U blockedPhase=NET2H_BLOCKED_PHASE;
 #ifdef NET2I_PRODUCTION_ADMISSION
 static constexpr auto callKind=
-#ifdef NET2S_SUMMARY
+#ifdef NET3A_EARLY_QUIT
+ net1::barriers::CallKind::EarlyQuit32;
+#elif defined(NET2S_SUMMARY)
  net1::barriers::CallKind::Summary33;
 #elif defined(NET2P_FINISH)
  net1::barriers::CallKind::Finish;
@@ -34,7 +36,7 @@ static constexpr auto callKind=
  blockedPhase==8?net1::barriers::CallKind::Runtime8:net1::barriers::CallKind::Startup;
 #endif
 #endif
-static constexpr U nativeTimeout=blockedPhase==33?40:blockedPhase==7?120:blockedPhase==9?20:blockedPhase==8?30:60;
+static constexpr U nativeTimeout=blockedPhase==32?20:blockedPhase==33?40:blockedPhase==7?120:blockedPhase==9?20:blockedPhase==8?30:60;
 static constexpr U fixtureTarget=2591;
 static void coordinationFixture(WinApplication* a){
  if(blockedPhase!=8)return;
@@ -53,11 +55,14 @@ static bool host=false,negative=false;
 static bool inverse=false;
 #endif
 #ifdef NET2I_PRODUCTION_ADMISSION
-static U primarySite(){return blockedPhase==33?(host?0x44e4f4:0x4415d1):blockedPhase==7?0x4c556e:blockedPhase==9?(host?0x4c588d:0x4c59f0):blockedPhase==8?0x4c56c7:host?0x49bb07:0x49bb83;}
+static U primarySite(){return blockedPhase==32?0x4c590c:blockedPhase==33?(host?0x44e4f4:0x4415d1):blockedPhase==7?0x4c556e:blockedPhase==9?(host?0x4c588d:0x4c59f0):blockedPhase==8?0x4c56c7:host?0x49bb07:0x49bb83;}
 #endif
 static unsigned messageCount=0;
 static SDL_Semaphore* queued=nullptr;
 static SDL_Semaphore* receiverDone=nullptr;
+#ifdef NET3A_EARLY_QUIT
+static SDL_Semaphore* firstMessage=nullptr;
+#endif
 static std::atomic<unsigned> retirements{0},callbacks{0},consumed{0};
 static std::atomic<unsigned> receiverEntries{0},criticalEnters{0},criticalLeaves{0};
 static unsigned handoffs=0,guards=0,returns=0;
@@ -225,6 +230,29 @@ static void guardTests(WinApplication* a,x86::CPU& c,U pc){
   a->getMemory<uint16_t>(0x7a22da)=role;
  }
 #endif
+#ifdef NET3A_EARLY_QUIT
+ if(invocation->phase==32){
+  const U mode=a->getMemory<U>(0x6fd3b0),input=a->getMemory<U>(0x6fd3a0);
+  const uint16_t role=a->getMemory<uint16_t>(0x7a22da);
+  auto invalidQuit=[&](U site,U timeout,U phase,U action,U nativeMode,U inputMode,uint16_t nativeRole,net1::barriers::CallKind kind){
+   c.esp=before.ebp+24;c.eax=timeout;c.edx=phase;c.esi=action;
+   a->getMemory<U>(0x6fd3b0)=nativeMode;a->getMemory<U>(0x6fd3a0)=inputMode;a->getMemory<uint16_t>(0x7a22da)=nativeRole;
+   {net1::BarrierCallScope invalid(a,c,site,kind);c=before;skip(pc);}
+   a->getMemory<U>(0x6fd3b0)=mode;a->getMemory<U>(0x6fd3a0)=input;a->getMemory<uint16_t>(0x7a22da)=role;
+   assert(net1::barriers::current==outer);
+  };
+  const auto kind=net1::barriers::CallKind::EarlyQuit32;
+  invalidQuit(0x4c5911,20,32,4,mode,input,role,kind);
+  invalidQuit(0x4c590c,19,32,4,mode,input,role,kind);
+  for(U phase:{7u,8u,9u,31u,33u,34u,35u})invalidQuit(0x4c590c,20,phase,4,mode,input,role,kind);
+  for(U action:{0u,1u,2u,3u,5u})invalidQuit(0x4c590c,20,32,action,mode,input,role,kind);
+  for(U nativeMode:{0u,1u})invalidQuit(0x4c590c,20,32,4,nativeMode,input,role,kind);
+  invalidQuit(0x4c590c,20,32,4,mode,2,role,kind);
+  invalidQuit(0x4c590c,20,32,4,mode,input,0,kind);
+  for(auto wrong:{net1::barriers::CallKind::Startup,net1::barriers::CallKind::Runtime8,net1::barriers::CallKind::Continue,net1::barriers::CallKind::Finish,net1::barriers::CallKind::Summary33})
+   invalidQuit(0x4c590c,20,32,4,mode,input,role,wrong);
+ }
+#endif
 #ifdef NET2S_SUMMARY
  if(host){
   auto invalidSummary=[&](U site,U timeout,U phase,net1::barriers::CallKind kind){
@@ -300,7 +328,13 @@ static void guardTests(WinApplication* a,x86::CPU& c,U pc){
 void observe(WinApplication* a,x86::CPU& c,U pc){
 #ifdef NET2P_FINISH
  if(pc==0x4c5573||pc==0x4c559d){
-  assert(a->executionContextHeld(c)&&returns==1);
+  assert(a->executionContextHeld(c)&&returns==
+#ifdef NET3A_EARLY_QUIT
+   2
+#else
+   1
+#endif
+  );
   if(pc==0x4c5573){
    assert(teardownMarkers++==0&&U(a->getMemory<U>(0x560100))==1);
    assert(static_cast<win32::Mutex*>(a->getMemory<win32::Mutex*>(InputCritical)));
@@ -329,9 +363,16 @@ void observe(WinApplication* a,x86::CPU& c,U pc){
    std::puts("NET2R-WAITING client entered original pending7 before HOST send");std::fflush(stdout);
   }
 #endif
-#ifdef NET2L_CONTINUE
+#if defined(NET2L_CONTINUE) || defined(NET3A_EARLY_QUIT)
   static thread_local U testedPhase=0;
   if(invocation&&testedPhase!=invocation->phase){tested=false;testedPhase=invocation->phase;}
+#endif
+#ifdef NET3A_EARLY_QUIT
+  static thread_local bool waitingSeven=false;
+  if(!host&&invocation&&invocation->phase==7&&!waitingSeven){
+   assert(callbacks==1&&a->getMemory<uint16_t>(0x7a229c)==0);
+   waitingSeven=true;std::puts("NET2H-EARLYWAIT {\"phase\":7,\"callbacks\":1,\"request\":0}");std::fflush(stdout);
+  }
 #endif
   if(!tested&&invocation&&mutex(a,c)->waitingCount()){
    guardTests(a,c,pc);tested=true;
@@ -368,6 +409,13 @@ void observe(WinApplication* a,x86::CPU& c,U pc){
      if(!net1::barriers::lookup(0x44e4f4)){
       assert(!policy(a,c,pc));
       std::printf("NET2S-POLICY missingScope=1 clock=%u callbacks=%u\n",U(a->getMemory<U>(0x79c1a4)),callbacks.load());
+     }
+#endif
+#ifdef NET3A_EARLY_QUIT
+     assert(host&&invocation->phase==32);
+     if(!net1::barriers::lookup(0x4c590c)){
+      assert(!policy(a,c,pc));
+      std::printf("NET3A-POLICY missingScope=1 clock=%u callbacks=%u\n",U(a->getMemory<U>(0x79c1a4)),callbacks.load());
      }
 #endif
 #ifdef NET2R_FINISH
@@ -437,6 +485,9 @@ static void receiver(WinApplication* a,x86::CPU& c){
   const U sp=c.esp;c.eax=Context;c.edx=Connection;c.esp-=4;
   Methods::sub_4f6640(a,c);assert(c.esp==sp&&c.eax==0);
   ++consumed;
+#ifdef NET3A_EARLY_QUIT
+  if(i==0)SDL_SignalSemaphore(firstMessage);
+#endif
  }
  SDL_SignalSemaphore(receiverDone);
 }
@@ -477,13 +528,22 @@ static void exercise(WinApplication* a,x86::CPU& c){
  for(U left:{BarrierCritical,SocketCritical,ListCritical})for(U right:{BarrierCritical,SocketCritical,ListCritical})
   if(left!=right)assert(static_cast<win32::Mutex*>(a->getMemory<win32::Mutex*>(left))!=static_cast<win32::Mutex*>(a->getMemory<win32::Mutex*>(right)));
  a->getMemory<U>(0x55ecb8)=BarrierCritical;a->getMemory<U>(0x564480)=SocketCritical;
-#ifdef NET2L_CONTINUE
+#if defined(NET2L_CONTINUE) || defined(NET3A_EARLY_QUIT)
  // Real native reset functions run on explicitly empty valid lists. Nonempty
  // callbacks/heap paths remain fatal boundaries, not successful doubles.
  a->getMemory<U>(0x554f04)=0x807000;a->getMemory<U>(0x807008)=0;
  a->getMemory<U>(0x5537a0)=0x807100;a->getMemory<U>(0x807100)=ListCritical;
  a->getMemory<U>(0x807104)=0;
  a->getMemory<U>(0x56010c)=1;a->getMemory<U>(0x7d36c4)=1;
+#endif
+#ifdef NET3A_EARLY_QUIT
+ win32::kernel32::InitializeCriticalSection(a,c,&a->getMemory<win32::Mutex*>(0x803300));
+ a->getMemory<U>(0x7f7478)=0x803300;
+ a->getMemory<U>(0x7f7474)=a->getMemory<U>(0x7f747c)=0; // Valid empty native key queue.
+ a->getMemory<U>(0x6fd3b0)=4;a->getMemory<U>(0x6fd3a0)=0;a->getMemory<U>(0x6fd514)=2;
+ a->getMemory<U>(0x7d36c4)=0;
+ a->getMemory<U>(0x5efda4)=2;
+ for(unsigned i=0;i<2;++i){a->getMemory<U>(0x5efa48+i*4)=0x809000+i*0x1000;a->getMemory<U>(0x8092c4+i*0x1000)=3+i;}
 #endif
  a->getMemory<U>(List+24)=ListCritical; // initialized empty native event list
  socketHandle=call(a,c,23,{2,1,6});assert(socketHandle!=0xffffffffu);
@@ -526,6 +586,9 @@ static void exercise(WinApplication* a,x86::CPU& c){
   assert(metadata(mutex(a,c)).waiting==0);const auto n=retirements.load();
 #ifdef NET2I_PRODUCTION_ADMISSION
   const auto inside=c;c.esp=c.ebp+24;c.eax=nativeTimeout;c.edx=blockedPhase;c.ecx=invocation->index;
+#ifdef NET3A_EARLY_QUIT
+  c.esi=4;
+#endif
   net1::BarrierCallScope scoped(a,c,callerPC,callKind);c=inside;
 #endif
   assert(!policy(a,c,host?0x4a6ab0:0x4a6b87)&&retirements==n);++guards;
@@ -536,13 +599,17 @@ static void exercise(WinApplication* a,x86::CPU& c){
 #ifdef NET2R_FINISH
     ||net1::barriers::rules[17].role==-1
 #endif
-   )&&(blockedPhase!=33||(host&&net1::barriers::lookup(0x44e4f4))))
+   )&&(blockedPhase!=33||(host&&net1::barriers::lookup(0x44e4f4)))&&
+      (blockedPhase!=32||(host&&net1::barriers::lookup(0x4c590c))))
  {
   // Real contender changes cancellation during admission, not a fabricated ACK.
   // This component fixture precedes all paired EA traffic.
   const auto before=c;
   c.ebp=0x806000;c.esi=1;a->getMemory<U>(c.ebp-4)=blockedPhase;a->getMemory<U>(c.ebp+12)=blockedPhase==8?fixtureTarget:1;
   const auto inside=c;c.esp=c.ebp+24;c.eax=nativeTimeout;c.edx=blockedPhase;c.ecx=blockedPhase==8?fixtureTarget:blockedPhase==9?0:1;
+#ifdef NET3A_EARLY_QUIT
+  c.esi=4;
+#endif
   {
    net1::BarrierCallScope scoped(a,c,primarySite(),callKind);c=inside;
    while(SDL_TryWaitSemaphore(queued)){}
@@ -577,15 +644,20 @@ static void exercise(WinApplication* a,x86::CPU& c){
    ){
   // Explicit event synchronization: original request callback runs before
   // CLIENT enters teardown, matching Safari. No guest request/ACK is injected.
-  a->unlockContext(c);assert(SDL_WaitSemaphoreTimeout(receiverDone,5000));
-  SDL_SignalSemaphore(receiverDone);a->lockContext(c);
+  a->unlockContext(c);
+#ifdef NET3A_EARLY_QUIT
+  assert(SDL_WaitSemaphoreTimeout(firstMessage,5000));
+#else
+  assert(SDL_WaitSemaphoreTimeout(receiverDone,5000));SDL_SignalSemaphore(receiverDone);
+#endif
+  a->lockContext(c);
   assert(callbacks==1&&a->getMemory<uint16_t>(0x7a229c)==blockedPhase);
  }
 #endif
  unsigned ordinal=0;
  for(const auto& item:sequence){
   if(negative&&item.phase!=blockedPhase
-#ifdef NET2L_CONTINUE
+#if defined(NET2L_CONTINUE) || defined(NET3A_EARLY_QUIT)
      &&false
 #endif
     )continue;
@@ -602,6 +674,12 @@ static void exercise(WinApplication* a,x86::CPU& c){
   assert(c.esp==before.esp&&c.ebp==before.ebp&&c.edi==before.edi&&c.esi==before.esi&&c.ecx==before.ecx&&c.ebx==before.ebx);
   assert(a->getMemory<uint16_t>(0x7a22dc)==0);
   assert(a->getMemory<uint16_t>(host?0x7a22bc:0x7a229c)==0);
+#ifdef NET3A_EARLY_QUIT
+  if(item.phase==32){
+   assert(c.eax==4&&a->getMemory<U>(0x8092c4)==1&&a->getMemory<U>(0x80a2c4)==1);
+   std::printf("NET2H-QUITCONTROL {\"role\":\"%s\",\"action\":4,\"nativeCarsReset\":2}\n",host?"host":"client");
+  }
+#endif
 #ifdef NET2L_CONTINUE
   if(item.phase==1){assert(c.ecx==0); // EDX is a volatile native result register.
    assert(a->getMemory<U>(0x56010c)==0);
@@ -616,7 +694,11 @@ static void exercise(WinApplication* a,x86::CPU& c){
  assert(criticalEnters==criticalLeaves);
 #ifdef NET2P_FINISH
  assert(teardownMarkers==2);
- if(!host){
+ if(!host
+#ifdef NET3A_EARLY_QUIT
+    &&false
+#endif
+   ){
 #ifdef NET2R_FINISH
   assert(inverse?handoffs>handoffsBeforePair:handoffs==handoffsBeforePair);
 #else
@@ -637,6 +719,9 @@ static void exercise(WinApplication* a,x86::CPU& c){
  a->unlockContext(c);{std::unique_lock<std::mutex> l(controlMutex);controlChanged.wait(l,[]{return cleanup.load();});}a->lockContext(c);
  assert(call(a,c,22,{socketHandle})==0);
  for(U p:{BarrierCritical,SocketCritical,ListCritical})win32::kernel32::DeleteCriticalSection(a,c,&a->getMemory<win32::Mutex*>(p));
+#ifdef NET3A_EARLY_QUIT
+ win32::kernel32::DeleteCriticalSection(a,c,&a->getMemory<win32::Mutex*>(0x803300));
+#endif
 #ifdef NET2I_PRODUCTION_ADMISSION
  assert(net1::barriers::calls==net1::barriers::exits&&net1::barriers::handoffs==handoffs);
  uint64_t callbackTotal=0;for(const auto& count:net1::barriers::callbacks)callbackTotal+=count.load();
@@ -677,12 +762,15 @@ int main(int argc,char** argv){
 #endif
  assert(net2h::host||std::strcmp(argv[1],"client")==0);
  net2h::messageCount=
-#ifdef NET2L_CONTINUE
+#if defined(NET2L_CONTINUE) || defined(NET3A_EARLY_QUIT)
  std::size(net2h::sequence);
 #else
  net2h::negative?1:std::size(net2h::sequence);
 #endif
  assert(SDL_Init(SDL_INIT_EVENTS));net2h::queued=SDL_CreateSemaphore(0);net2h::receiverDone=SDL_CreateSemaphore(0);
+#ifdef NET3A_EARLY_QUIT
+ net2h::firstMessage=SDL_CreateSemaphore(0);
+#endif
  {
   auto* m=SDL_CreateMutex();assert(m);SDL_LockMutex(m);
   bool foreignAcquired=false;

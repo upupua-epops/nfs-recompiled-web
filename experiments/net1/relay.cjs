@@ -2,7 +2,7 @@
 // Loopback-only NET-1 byte relay. No game state, physics, public rooms or TCP proxy.
 const http=require('node:http'),crypto=require('node:crypto');
 const MAGIC=0x3154454e,WINDOW=65536,CHUNK=16384;
-const OP={HELLO:1,LISTEN:2,CONNECT:3,DATA:4,CREDIT:5,FIN:6,CLOSE:7,READY:8,LISTENING:9,CONNECTED:10,ACCEPTED:11,FAILURE:12,RESET:13};
+const OP={HELLO:1,LISTEN:2,CONNECT:3,DATA:4,CREDIT:5,FIN:6,CLOSE:7,READY:8,LISTENING:9,CONNECTED:10,ACCEPTED:11,FAILURE:12,RESET:13,ROLE:14,ROLE_READY:15};
 function pack(op,id=0,a=0,b=0,data=Buffer.alloc(0)){
  const p=Buffer.alloc(24+data.length);[MAGIC,op,id,a,b,data.length].forEach((v,i)=>p.writeUInt32LE(v>>>0,4*i));data.copy(p,24);return p;
 }
@@ -15,12 +15,26 @@ function createRelay({port=8002,origins=['http://127.0.0.1:8001'],log=console.lo
  function fail(c,id,error){output(c,pack(OP.FAILURE,id,error));}
  function detach(c){if(!clients.delete(c))return;if(roles.get(c.role)===c)roles.delete(c.role);for(const [port,l]of listeners)if(l.c===c)listeners.delete(port);
   for(const [id,l]of c.links){l.other.links.delete(l.otherId);output(l.other,pack(OP.RESET,l.otherId,10054));}c.links.clear();log('[net1-relay] disconnected '+(c.role||'unregistered'));}
- const ipOf=c=>c.role===1?0x0100000a:0x0200000a;
+ const ipOf=c=>c.address;
  const endpoint=(ip,port)=>ip+':'+port;
  function message(c,p){const m=unpack(p);if(m.op!==OP.DATA&&m.op!==OP.CONNECT&&m.data.length)throw Error('Unexpected payload');
-  if(!c.role){if(m.op!==OP.HELLO||![1,2].includes(m.a)||m.id)throw Error('Expected role');if(roles.has(m.a)){fail(c,0,10048);c.socket.end();return;}c.role=m.a;roles.set(c.role,c);output(c,pack(OP.READY,0,c.role===1?0x0100000a:0x0200000a));log('[net1-relay] ready '+c.role);return;}
+  if(!c.registered){if(m.op!==OP.HELLO||![0,1,2].includes(m.a)||m.id)throw Error('Expected registration');if(m.a&&roles.has(m.a)){fail(c,0,10048);c.socket.end();return;}
+   c.registered=true;c.automatic=m.a===0;c.role=m.a;
+   // Neutral addresses identify endpoints, not HOST/CLIENT or opening order.
+   c.address=m.a?(m.a===1?0x0100000a:0x0200000a):([0x0300000a,0x0400000a].find(ip=>![...clients].some(p=>p!==c&&p.address===ip)));
+   if(!c.address)throw Error('No endpoint address');if(c.role)roles.set(c.role,c);
+   output(c,pack(OP.READY,0,c.address));log('[net1-relay] ready '+c.role);return;}
+  if(m.op===OP.ROLE){
+   if(!c.automatic||m.id||m.a>2||!m.b)throw Error('Invalid role claim');
+   const error=(c.role!==m.a&&c.links.size)?10056:(m.a&&roles.has(m.a)&&roles.get(m.a)!==c)?10048:0;
+   if(error){output(c,pack(OP.FAILURE,0,error,m.b));return;}
+   if(roles.get(c.role)===c)roles.delete(c.role);c.role=m.a;if(c.role)roles.set(c.role,c);
+   output(c,pack(OP.ROLE_READY,0,c.role,m.b));log('[net3-relay] role '+c.role);return;
+  }
   if(m.op===OP.LISTEN){const key=endpoint(ipOf(c),m.a);if(!m.id||!m.a||m.a>65535||listeners.has(key)||c.links.has(m.id)){fail(c,m.id,10048);return;}listeners.set(key,{c,id:m.id});output(c,pack(OP.LISTENING,m.id));return;}
-  if(m.op===OP.CONNECT){if(m.data.length!==0&&m.data.length!==2)throw Error('Invalid connect source endpoint');const l=listeners.get(endpoint(m.b,m.a));if(!m.id||c.links.has(m.id)||!l||l.c===c){fail(c,m.id,10061);return;}
+  if(m.op===OP.CONNECT){if(m.data.length!==0&&m.data.length!==2)throw Error('Invalid connect source endpoint');
+   const destination=m.b===0x0100000a?(roles.get(1)?.address||m.b):m.b;
+   const l=listeners.get(endpoint(destination,m.a));if(!m.id||c.links.has(m.id)||!l||l.c===c|| (c.automatic&&(c.role!==2||l.c.role!==1))){fail(c,m.id,10061);return;}
    if(c.links.size>=7||l.c.links.size>=7){fail(c,m.id,10055);return;}
    // A bound client must retain its assigned port. Empty payload remains
    // compatible with preserved NET-1B previews, whose relay chose that port.
@@ -29,7 +43,7 @@ function createRelay({port=8002,origins=['http://127.0.0.1:8001'],log=console.lo
    for(const link of c.links.values())if(link.sourcePort===sourcePort&&link.remoteIP===m.b&&link.remotePort===m.a){fail(c,m.id,10048);return;}
    const peer=nextAccepted++,source=Buffer.alloc(2);source.writeUInt16LE(sourcePort);
    c.links.set(m.id,{other:l.c,otherId:peer,outstanding:0,fin:false,sourcePort,remoteIP:m.b,remotePort:m.a});l.c.links.set(peer,{other:c,otherId:m.id,outstanding:0,fin:false});
-   output(l.c,pack(OP.ACCEPTED,l.id,peer,c.role===1?0x0100000a:0x0200000a,source));output(c,pack(OP.CONNECTED,m.id,sourcePort));log('[net1-relay] connected virtual stream '+m.id+' / '+peer);return;}
+   output(l.c,pack(OP.ACCEPTED,l.id,peer,ipOf(c),source));output(c,pack(OP.CONNECTED,m.id,sourcePort));log('[net1-relay] connected virtual stream '+m.id+' / '+peer);return;}
   const l=c.links.get(m.id);if(!l){if(m.op===OP.CLOSE){for(const [port,v]of listeners)if(v.c===c&&v.id===m.id)listeners.delete(port);return;}fail(c,m.id,10038);return;}
   if(m.op===OP.DATA){if(l.fin||m.data.length===0||l.outstanding+m.data.length>WINDOW)throw Error('Flow control violation');l.outstanding+=m.data.length;output(l.other,pack(OP.DATA,l.otherId,0,0,m.data));return;}
   if(m.op===OP.CREDIT){if(l.otherClosed)return;const reverse=l.other.links.get(l.otherId);if(!reverse||!m.a||m.a>reverse.outstanding)throw Error('Credit violation');reverse.outstanding-=m.a;output(l.other,pack(OP.CREDIT,l.otherId,m.a));return;}

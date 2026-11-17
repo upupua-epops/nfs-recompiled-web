@@ -1,3 +1,4 @@
+#include <lib/nativewaitaudit.h>
 #include <lib/webperformance.h>
 #include <lib/pauseaudit.h>
 #include <lib/winapp.h>
@@ -332,6 +333,7 @@ int WinApplication::runThread(x86::CPU& cpu, x86::reg32 entryPoint, x86::reg32 p
             ~Retirement() { if(callback) callback(app,cpu,false); }
         } retirement{*this,cpu,m_threadLifecycle};
         if(m_threadLifecycle) m_threadLifecycle(*this,cpu,true);
+        if(threadLock&&entryPoint==0x48ed30)nativewaitaudit::cpu(this,cpu,entryPoint);
         dynamic_call(entryPoint, cpu);
         return int(cpu.eax);
     }

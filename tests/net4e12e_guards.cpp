@@ -1,0 +1,56 @@
+#ifdef NDEBUG
+#undef NDEBUG
+#endif
+#include <cassert>
+#include "../experiments/net4e12c/observe.h"
+using I=net4e4::retirement::Input;
+using U=uint32_t;
+// Independent old connection reference for scalar test records, not guest state.
+bool oldConnection(const I& i){
+ if(i.count<=2||i.count>8||!i.current||i.current>=i.count||i.arenaLive+1!=i.count)return false;
+ for(U j=1;j<i.count;++j){const auto& p=i.peers[j];
+  if(p.pointer<0x7a22e8||p.pointer-0x7a22e8>=7*108||(p.pointer-0x7a22e8)%108||!p.mapped||!p.status)return false;
+  for(U k=1;k<j;++k)if(i.peers[k].pointer==p.pointer)return false;}
+ return true;
+}
+I active(U n,U current){I i;i.count=n;i.current=current;i.arenaLive=n-1;for(U j=1;j<n&&j<8;++j)i.peers[j]={0x7a22e8+108*(j-1),1,0,true};return i;}
+bool decision(const I& i,net4d3::Guards g){g.connection=oldConnection(i)||net4e4::retirement::completed(i);return net4d3::rejection(g)==0;}
+int main(){
+ using net4e4::retirement::completed;unsigned checks=0,differences=0;
+ const net4d3::Guards all{true,true,true,true,true,true,true,true,true,true,true};
+ auto exact=active(3,2);exact.peers[1].status=0;exact.peers[1].gate=1;exact.arenaLive=1;
+ assert(!oldConnection(exact)&&completed(exact)&&decision(exact,all));++checks;
+ auto noWait=all;noWait.contenders=false;assert(!decision(exact,noWait));++checks;
+ auto satisfied=all;satisfied.pending=net4e4::pending(0,9);assert(!decision(exact,satisfied));++checks;
+ for(U survivor:{1u,2u}){
+  auto i=active(3,survivor);assert(oldConnection(i)&&!completed(i)&&decision(i,all));++checks;
+  const U d=survivor==1?2:1;i.peers[d].status=0;i.peers[d].gate=1;i.arenaLive=1;
+  assert(completed(i)&&decision(i,all));++checks;
+  for(U gate:{0u,2u,3u,0xffffu}){auto bad=i;bad.peers[d].gate=gate;assert(!completed(bad)&&!decision(bad,all));++checks;}
+  for(U addr:{0u,0x7a22e9u,0x7a22e8u+7*108,0xfffffff0u}){auto bad=i;bad.peers[survivor].pointer=addr;assert(!completed(bad)&&!decision(bad,all));++checks;}
+  auto bad=i;bad.peers[survivor].mapped=false;assert(!decision(bad,all));++checks;
+  bad=i;bad.peers[d].mapped=false;assert(!decision(bad,all));++checks;
+  bad=i;bad.peers[d].pointer=bad.peers[survivor].pointer;assert(!decision(bad,all));++checks;
+  bad=i;bad.peers[survivor].status=0;bad.arenaLive=0;assert(!decision(bad,all));++checks;
+  bad=i;bad.peers[survivor].gate=1;assert(!decision(bad,all));++checks;
+  bad=i;bad.hostGate=1;assert(!decision(bad,all));++checks;
+  bad=i;bad.arenaLive=2;assert(!decision(bad,all));++checks;
+  for(unsigned j=0;j<11;++j){auto g=all;bool* guards[]={&g.context,&g.caller,&g.role,&g.session,&g.membership,&g.connection,&g.order,&g.pending,&g.owner,&g.depth,&g.contenders};
+   if(j==5)continue;*guards[j]=false;assert(!decision(i,g));++checks;}
+ }
+ for(U n:{2u,4u,8u})for(U k=1;k<n;++k){auto i=active(n,k);assert(!completed(i));++checks;
+  for(U d=1;d<n;++d){auto bad=i;bad.peers[d].status=0;bad.peers[d].gate=1;--bad.arenaLive;assert(!completed(bad));assert((oldConnection(bad)||completed(bad))==oldConnection(bad));checks+=2;}}
+ // Exhaustive A/B over scalar native-status/gate combinations. No VM, packet,
+ // callback or participant is fabricated; this is not a racing reproduction.
+ for(U n:{2u,3u,4u,8u})for(U k=0;k<=n;++k)for(U live=0;live<8;++live)
+ for(U h=0;h<3;++h)for(U g1=0;g1<4;++g1)for(U g2=0;g2<4;++g2)
+ for(U l1=0;l1<2;++l1)for(U l2=0;l2<2;++l2){
+  auto i=active(n,k);i.hostGate=h;i.arenaLive=live;i.peers[1].gate=g1;i.peers[1].status=l1;i.peers[2].gate=g2;i.peers[2].status=l2;
+  const bool a=oldConnection(i),e=completed(i),b=a||e;assert(!a||b);
+  if(a!=b){++differences;assert(n==3&&h==0&&(k==1||k==2)&&live==1);const U d=k==1?2:1;assert(i.peers[k].gate==0&&i.peers[k].status&&i.peers[d].gate==1&&!i.peers[d].status);}
+  if(n!=3||!e)assert(a==b);++checks;
+ }
+ assert(differences>0);assert(!net4e4::handoffs&&net4e4::rejected[6]==0);
+ for(U j=0;j<8;++j)assert(net4e4::ackPublished9[j]==0&&net4e4::ackConsumed9[j]==0);
+ std::printf("NET4E12E-GUARDS PASS checks=%u; newly-permitted scalar cases=%u; exact N3 exception only; no native departure/ACK/handoff execution\n",checks,differences);
+}

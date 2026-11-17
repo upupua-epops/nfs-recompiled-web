@@ -1,3 +1,6 @@
+#ifdef NFS_NET4E12P_PASSIVE
+#include "net4e12p/observe.h"
+#endif
 // First combined NFS/Modern THRASH preview. Session-only files, not the main route.
 #include <SDL3/SDL_main.h>
 #include <lib/file.h>
@@ -12,6 +15,9 @@
 #include <lib/pauseaudit.h>
 #ifdef NFS_NET1
 #include "guest.h"
+#endif
+#ifdef NFS_NET4D3_READINESS
+#include "net4d3/admission.h"
 #endif
 
 std::vector<win32::Section> glide3GameSections(std::vector<win32::Section> original) {
@@ -79,7 +85,11 @@ static void entryWithAttach(win32::WinApplication* base,x86::CPU& cpu) {
     std::fprintf(stderr,"[glide3-game-load] DllMain PROCESS_ATTACH module=0x%x entry=0x1004342\n",moduleHandle);
     guestCall(*base,cpu,0x1004342,{moduleHandle,1,0});NFS2_ASSERT(cpu.eax==1);
     std::fputs("[glide3-game-load] DllMain returned1; entering real NFS entry 0x4f7fa0\n",stderr);
-    cpu=saved;originalEntry(base,cpu);
+    cpu=saved;
+#ifdef NFS_NET4D3_READINESS
+    NFS2_ASSERT(net4d3::activate(base,cpu));
+#endif
+    originalEntry(base,cpu);
 }
 void prepareGameGraphics(DriverApp& app,x86::CPU& cpu) {
     if(app.graphics && app.graphics->verified())return;
@@ -118,6 +128,9 @@ int main(int argc,char** argv) {
     graphics.startupImageTrace=driver_glide3::diagnostics::imageDetail;
     {
         NFS2_ASSERT(measuredGameCatalog);driver_probe::DriverApp app(*measuredGameCatalog);app.graphics=&graphics;glide3.registerSymbols(&app);
+#ifdef NFS_NET4E12P_PASSIVE
+        net4e12p::Session net4e12p_diagnostics(&app);
+#endif
         // Preserve recursive execution and pre-unlock graphics retirement.
         // Queued input/timer entrants precede the pause renderer's next turn.
         app.enableFairExecutionAdmission();win32::pauseaudit::enable();

@@ -1,0 +1,30 @@
+cmake_minimum_required(VERSION 3.20)
+project(net4d1_start LANGUAGES C CXX)
+if(NOT EMSCRIPTEN)
+ message(FATAL_ERROR "NET-4D1 requires Node/WASM")
+endif()
+get_filename_component(NFS_ROOT "${CMAKE_CURRENT_LIST_DIR}/../.." ABSOLUTE)
+set(NET4D1_CORE "" CACHE FILEPATH "Existing unchanged nfs_core archive")
+set(NET4D1_FIXTURE "" CACHE PATH "Pinned ignored original-function fixture")
+if(NOT EXISTS "${NET4D1_FIXTURE}/net2h_fixture.h" OR NOT EXISTS "${NET4D1_CORE}")
+ message(FATAL_ERROR "Generate fixture and supply existing core")
+endif()
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+ "${NET4D1_FIXTURE}/net2h_fixture.h" "${NET4D1_CORE}")
+file(SHA256 "${NET4D1_FIXTURE}/net2h_fixture.h" FIXTURE_SHA)
+file(SHA256 "${NET4D1_CORE}" CORE_SHA)
+file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/net4d1-inputs.json"
+ "{\"fixtureSHA256\":\"${FIXTURE_SHA}\",\"coreSHA256\":\"${CORE_SHA}\"}\n")
+add_executable(net4d1_start "${NFS_ROOT}/tests/net4d1_start.cpp")
+target_compile_features(net4d1_start PRIVATE cxx_std_17)
+target_include_directories(net4d1_start PRIVATE "${NFS_ROOT}/include" "${NFS_ROOT}/experiments/net1" "${NET4D1_FIXTURE}")
+target_compile_definitions(net4d1_start PRIVATE NFS_NET1_TEST=1 NFS_NET3_AUTOMATIC_ROLE=1 NFS_NET4B_THREE_LOBBY=1 NFS_WEB_PERFORMANCE=1 WITH_MMX)
+target_compile_options(net4d1_start PRIVATE -O2 -g2 -Wall -Wextra -Werror -pthread -msimd128 -msse2 -sUSE_SDL=3)
+target_link_libraries(net4d1_start PRIVATE "${NET4D1_CORE}")
+target_link_options(net4d1_start PRIVATE -O2 -g2 -pthread -msimd128 -msse2 -sUSE_SDL=3 -lwebsocket.js -lidbfs.js
+ -sPROXY_TO_PTHREAD=1 -sPTHREAD_POOL_SIZE=4 -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=268435456
+ -sSTACK_SIZE=4194304 -sDEFAULT_PTHREAD_STACK_SIZE=4194304 -sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2
+ -sGL_ENABLE_GET_PROC_ADDRESS=1 -sOFFSCREEN_FRAMEBUFFER=1 -sASSERTIONS=1 -sINVOKE_RUN=0 -sEXIT_RUNTIME=1
+ "-sEXPORTED_FUNCTIONS=_main,_malloc,_free,_net4d1_command" "-sEXPORTED_RUNTIME_METHODS=callMain,FS,HEAPU8,HEAPU32"
+ -Wl,--wrap=emscripten_wait_for_call_v -Wl,--wrap=emscripten_async_run_in_main_thread)
+set_target_properties(net4d1_start PROPERTIES SUFFIX ".js")

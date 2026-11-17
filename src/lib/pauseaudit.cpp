@@ -1,3 +1,4 @@
+#include <lib/nativewaitaudit.h>
 #include <lib/pauseaudit.h>
 #include <lib/webperformance.h>
 #include <SDL3/SDL.h>
@@ -40,6 +41,7 @@ void phase(unsigned value){
     if(old!=value)event(1,old,value);
 }
 void key(unsigned stage,unsigned message,unsigned value){
+    nativewaitaudit::key(stage,message,value);
     if(active() && (message==256 || message==257) && (value==0x26 || value==0x28 || value==13 || value==27))event(stage,message,value);
 }
 void sleep(unsigned ms){if(active()){if(ms)++positiveSleep;else ++zeroSleep;}}
@@ -84,3 +86,5 @@ extern "C" EMSCRIPTEN_KEEPALIVE const char* nfs_pause_snapshot(){
         o<<"{\"host\":"<<s.host.load()<<",\"entry\":"<<s.entry.load()<<",\"holds\":"<<s.calls.exchange(0)<<",\"holdMs\":"<<s.us.exchange(0)/1000.<<",\"maxHoldMs\":"<<s.maxUs.exchange(0)/1000.<<'}';}
     o<<"],\"ownerSnapshotSemantics\":\"atomic approximate live owner; ownerWindows identify completed outer holds; cross-thread times overlap other scopes\"}";result=o.str();return result.c_str();
 }
+
+extern "C" EMSCRIPTEN_KEEPALIVE unsigned nfs_passive_keys_active(){return win32::nativewaitaudit::keyHook.load(std::memory_order_relaxed)!=nullptr;}

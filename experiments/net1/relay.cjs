@@ -8,7 +8,12 @@ function pack(op,id=0,a=0,b=0,data=Buffer.alloc(0)){
 }
 function unpack(p){if(p.length<24||p.length>24+CHUNK||p.readUInt32LE(0)!==MAGIC||p.readUInt32LE(20)!==p.length-24)throw Error('Invalid envelope');return {op:p.readUInt32LE(4),id:p.readUInt32LE(8),a:p.readUInt32LE(12),b:p.readUInt32LE(16),data:p.subarray(24)};}
 function frame(p,opcode=2){const header=Buffer.alloc(p.length<126?2:4);header[0]=0x80|opcode;if(p.length<126)header[1]=p.length;else{header[1]=126;header.writeUInt16BE(p.length,2);}return Buffer.concat([header,p]);}
-function createRelay({port=8002,origins=['http://127.0.0.1:8001'],log=console.log}={}){
+function createRelay({port=8002,origins=['http://127.0.0.1:8001'],log=console.log,maxEndpoints=2}={}){
+ // Explicit transport-only NET-4A profile. Historical callers retain two peers.
+ if(maxEndpoints!==2&&maxEndpoints!==3)throw Error('Only audited endpoint capacities 2/3 are available');
+ const multipeer=maxEndpoints===3;
+ const roleTaken=(role,c)=>role!==0&&!(multipeer&&role===2)&&roles.has(role)&&roles.get(role)!==c;
+ const trackRole=c=>{if(c.role&&!(multipeer&&c.role===2))roles.set(c.role,c);};
  const clients=new Set(),roles=new Map(),listeners=new Map();let nextAccepted=0x10000;
  const server=http.createServer((q,r)=>{r.writeHead(404);r.end();});
  function output(c,p){if(c.socket.destroyed)return;if(c.socket.writableLength>2*WINDOW){c.socket.destroy();return;}c.socket.write(frame(p));}
@@ -18,17 +23,19 @@ function createRelay({port=8002,origins=['http://127.0.0.1:8001'],log=console.lo
  const ipOf=c=>c.address;
  const endpoint=(ip,port)=>ip+':'+port;
  function message(c,p){const m=unpack(p);if(m.op!==OP.DATA&&m.op!==OP.CONNECT&&m.data.length)throw Error('Unexpected payload');
-  if(!c.registered){if(m.op!==OP.HELLO||![0,1,2].includes(m.a)||m.id)throw Error('Expected registration');if(m.a&&roles.has(m.a)){fail(c,0,10048);c.socket.end();return;}
+  if(!c.registered){if(m.op!==OP.HELLO||![0,1,2].includes(m.a)||m.id)throw Error('Expected registration');if(roleTaken(m.a,c)){fail(c,0,10048);c.socket.end();return;}
    c.registered=true;c.automatic=m.a===0;c.role=m.a;
    // Neutral addresses identify endpoints, not HOST/CLIENT or opening order.
-   c.address=m.a?(m.a===1?0x0100000a:0x0200000a):([0x0300000a,0x0400000a].find(ip=>![...clients].some(p=>p!==c&&p.address===ip)));
-   if(!c.address)throw Error('No endpoint address');if(c.role)roles.set(c.role,c);
+   const neutral=multipeer?[0x0300000a,0x0400000a,0x0500000a]:[0x0300000a,0x0400000a];
+   const addresses=m.a===1?[0x0100000a]:m.a===2?(multipeer?[0x0200000a,...neutral]:[0x0200000a]):neutral;
+   c.address=addresses.find(ip=>![...clients].some(p=>p!==c&&p.address===ip));
+   if(!c.address)throw Error('No endpoint address');trackRole(c);
    output(c,pack(OP.READY,0,c.address));log('[net1-relay] ready '+c.role);return;}
   if(m.op===OP.ROLE){
    if(!c.automatic||m.id||m.a>2||!m.b)throw Error('Invalid role claim');
-   const error=(c.role!==m.a&&c.links.size)?10056:(m.a&&roles.has(m.a)&&roles.get(m.a)!==c)?10048:0;
+   const error=(c.role!==m.a&&c.links.size)?10056:roleTaken(m.a,c)?10048:0;
    if(error){output(c,pack(OP.FAILURE,0,error,m.b));return;}
-   if(roles.get(c.role)===c)roles.delete(c.role);c.role=m.a;if(c.role)roles.set(c.role,c);
+   if(roles.get(c.role)===c)roles.delete(c.role);c.role=m.a;trackRole(c);
    output(c,pack(OP.ROLE_READY,0,c.role,m.b));log('[net3-relay] role '+c.role);return;
   }
   if(m.op===OP.LISTEN){const key=endpoint(ipOf(c),m.a);if(!m.id||!m.a||m.a>65535||listeners.has(key)||c.links.has(m.id)){fail(c,m.id,10048);return;}listeners.set(key,{c,id:m.id});output(c,pack(OP.LISTENING,m.id));return;}
@@ -53,7 +60,7 @@ function createRelay({port=8002,origins=['http://127.0.0.1:8001'],log=console.lo
  }
  server.on('upgrade',(req,socket,head)=>{
   if(req.url!=='/net1'||!origins.includes(req.headers.origin)||req.headers['sec-websocket-version']!=='13'||! /^[A-Za-z0-9+/]{22}==$/.test(req.headers['sec-websocket-key']||'')){socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');return;}
-  if(clients.size>=2){socket.end('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n');return;}
+  if(clients.size>=maxEndpoints){socket.end('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n');return;}
   const accept=crypto.createHash('sha1').update(req.headers['sec-websocket-key']+'258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
   socket.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: '+accept+'\r\n\r\n');
   const c={socket,role:0,links:new Map(),buffer:Buffer.alloc(0),parts:[],partBytes:0};clients.add(c);

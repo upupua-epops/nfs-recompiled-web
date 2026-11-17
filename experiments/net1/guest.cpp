@@ -1,5 +1,33 @@
 #include "guest.h"
+#if defined(NFS_NET4S2_HOST_MENU)
+#include "net4s2/observe.h"
+#elif defined(NFS_NET4E12R_FINISH7)
+#include "net4e12r/observe.h"
+#elif defined(NFS_NET4E12P_PASSIVE)
+#include "net4e12p/observe.h"
+#elif defined(NFS_NET4E12N_HOST_MENU)
+#include "net4e12n/observe.h"
+#elif defined(NFS_NET4E12C_DIAGNOSTICS)
+#include "net4e12c/observe.h"
+#elif defined(NFS_NET4E13B_HOST11)
+#include "net4e13b/observe.h"
+#elif defined(NFS_NET4E8_HOST1)
+#include "net4e8/observe.h"
+#elif defined(NFS_NET4E6_CLIENT1)
+#include "net4e6/observe.h"
+#elif defined(NFS_NET4E4_HOST9)
+#include "net4e4/observe.h"
+#elif defined(NFS_NET4E2B_RUNTIME8)
+#include "net4e2b/observe.h"
+#elif defined(NFS_NET4D5B_LOADING)
+#include "net4d5b/milestones.h"
+#elif defined(NFS_NET4D4B_LOADING)
+#include "net4d4b/admission.h"
+#elif defined(NFS_NET4D3_READINESS)
+#include "net4d3/admission.h"
+#endif
 #include "stream.h"
+#include "websocket_init.h"
 #include "role_selection.h"
 #include "lobby_audit.h"
 #include <winapi/wsock32.h>
@@ -48,7 +76,37 @@ unsigned handoffQueuedVm(WinApplication* a,const x86::CPU& c,std::atomic<uint64_
 namespace barriers::detail {
 unsigned handoff(WinApplication* a,const x86::CPU& c){return handoffQueuedVm(a,c,barriers::recursiveSkips);}
 }
-extern "C" EMSCRIPTEN_KEEPALIVE const char* nfs_net2i_barrier_snapshot(){return barriers::snapshot();}
+extern "C" EMSCRIPTEN_KEEPALIVE const char* nfs_net2i_barrier_snapshot(){
+#if defined(NFS_NET4S2_HOST_MENU)
+ return net4s2::diagnosticSnapshot();
+#elif defined(NFS_NET4E12R_FINISH7)
+ return net4e12r::diagnosticSnapshot();
+#elif defined(NFS_NET4E12P_PASSIVE)
+ return net4e12p::diagnosticSnapshot();
+#elif defined(NFS_NET4E12N_HOST_MENU)
+ return net4e12n::diagnosticSnapshot();
+#elif defined(NFS_NET4E12C_DIAGNOSTICS)
+ return net4e12c::diagnosticSnapshot();
+#elif defined(NFS_NET4E13B_HOST11)
+ return net4e13b::diagnosticSnapshot();
+#elif defined(NFS_NET4E8_HOST1)
+ return net4e8::diagnosticSnapshot();
+#elif defined(NFS_NET4E6_CLIENT1)
+ return net4e6::diagnosticSnapshot();
+#elif defined(NFS_NET4E4_HOST9)
+ return net4e4::diagnosticSnapshot();
+#elif defined(NFS_NET4E2B_RUNTIME8)
+ return net4e2b::diagnosticSnapshot();
+#elif defined(NFS_NET4D5B_LOADING)
+ return net4d5b::diagnosticSnapshot();
+#elif defined(NFS_NET4D4B_LOADING)
+ return net4d4b::combinedSnapshot();
+#elif defined(NFS_NET4D3_READINESS)
+ return net4d3::combinedSnapshot();
+#else
+ return barriers::snapshot();
+#endif
+}
 void phase1Admission(WinApplication* a,const x86::CPU& c,U pc){
  // Only the two confirmed pending paths; the original instruction follows us.
  if(pc!=0x4a6ab0&&pc!=0x4a6b87)return;
@@ -354,18 +412,16 @@ static int startup(WinApplication* a,x86::CPU& cpu,U version,P output){
  if(!websocket){
   if(!emscripten_websocket_is_supported())return 10091;
   EmscriptenWebSocketCreateAttributes attrs{};
-#ifdef NFS_NET3_AUTOMATIC_ROLE
+#if defined(NFS_NET4B_THREE_LOBBY)
+  attrs.url="ws://127.0.0.1:8004/net1"; // Explicit isolated three-endpoint lobby profile.
+#elif defined(NFS_NET3_AUTOMATIC_ROLE)
   attrs.url="ws://127.0.0.1:8003/net1"; // Separate experimental relay; 8002 remains intact.
 #else
   attrs.url="ws://127.0.0.1:8002/net1";
 #endif
   attrs.createOnMainThread=true;
-  websocket=emscripten_websocket_new(&attrs);if(websocket<=0)return 10091;
-  const auto main=EM_CALLBACK_THREAD_CONTEXT_MAIN_RUNTIME_THREAD;
-  emscripten_websocket_set_onopen_callback_on_thread(websocket,nullptr,openCallback,main);
-  emscripten_websocket_set_onmessage_callback_on_thread(websocket,nullptr,messageCallback,main);
-  emscripten_websocket_set_onclose_callback_on_thread(websocket,nullptr,closeCallback,main);
-  emscripten_websocket_set_onerror_callback_on_thread(websocket,nullptr,errorCallback,main);
+  const int setup=socketinit::initialize(websocket,attrs,{openCallback,messageCallback,closeCallback,errorCallback});
+  if(setup!=EMSCRIPTEN_RESULT_SUCCESS)return 10091;
  }
  const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(10);
  for(;;){uint64_t rev;{std::lock_guard<std::mutex> lock(transport.mutex);if(transport.ready)break;if(transport.dead)return 10091;rev=transport.revision;}
@@ -502,7 +558,26 @@ void install(WinApplication& app){
  &Wrapper<decltype(&startup),&startup>::stdcall};
  for(unsigned i=0;i<25;++i)app.replaceMethod(0x400a83+i,{"NET-1 virtual Winsock",methods[i]});
  originalMetrics=app.replaceMethod(0x400ab5,{"NET-1 SM_NETWORK; delegate all other metrics",metrics});
-#ifdef NFS_NET3_AUTOMATIC_ROLE
+#if defined(NFS_NET4E13B_HOST11)
+ std::fputs("[NET-4E13B] HOST action3 N=2 call4c594c(20,11) only; MEMFS; Race Results pending Safari\n",stderr);
+#elif defined(NFS_NET4E8_HOST1)
+ std::fputs("[NET-4E8] HOST1-only N>2 admission; original HOST9/reset context required; MEMFS; Continue pending Safari\n",stderr);
+#elif defined(NFS_NET4E6_CLIENT1)
+ std::fputs("[NET-4E6] CLIENT1-only N>2 admission; HOST1 unchanged; original CLIENT9/reset context required; MEMFS; Continue pending Safari\n",stderr);
+#endif
+#if defined(NFS_NET4E4_HOST9)
+ std::fputs("[NET-4E4] HOST9-only N>2 admission; phase1 observation only; relay8004; MEMFS; Continue pending Safari\n",stderr);
+#elif defined(NFS_NET4E2B_RUNTIME8)
+ std::fputs("[NET-4E2B] temporary Runtime8-only N>2 admission; Continue observation only; relay8004; MEMFS; three-Safari validation pending\n",stderr);
+#elif defined(NFS_NET4D5B_LOADING)
+ std::fputs("[net4d5b-profile] Ten authenticated Loading callsites; stable N2/readiness/15-16 retained; relay8004; MEMFS; Safari pending\n",stderr);
+#elif defined(NFS_NET4D4B_LOADING)
+ std::fputs("[net4d4b-profile] Loading15/16 only; readiness retained; relay8004; MEMFS; phase17+ unchanged\n",stderr);
+#elif defined(NFS_NET4D3_READINESS)
+ std::fputs("[net4d3-profile] explicit readiness-only profile; relay8004; MEMFS; later N barriers not enabled\n",stderr);
+#elif defined(NFS_NET4B_THREE_LOBBY)
+ std::fputs("[net4b-profile] automatic roles; relay loopback8004; temporary MEMFS; lobby only; three-machine race admission NOT enabled\n",stderr);
+#elif defined(NFS_NET3_AUTOMATIC_ROLE)
  std::fputs("[net3-profile] automatic native Create/Join role; relay loopback8003; optional explicit netRole override; temporary MEMFS\n",stderr);
 #else
  std::fputs("[net1-profile] isolated virtual AF_INET/TCP; relay loopback8002; temporary MEMFS; no EA/physics/clock replacements\n",stderr);

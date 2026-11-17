@@ -122,7 +122,7 @@ function collectDiagnostics(){
 setInterval(collectDiagnostics,5000);
 // Observe only pause navigation. Do not consume or synthesize game input.
 for(const type of ['keydown','keyup'])window.addEventListener(type,event=>{
- if(!diagnosticsReady || !Module._nfs_pause_active?.())return;
+ if(!diagnosticsReady || (!Module._nfs_pause_active?.() && !Module._nfs_passive_keys_active?.()))return;
  const key={ArrowUp:38,ArrowDown:40,Enter:13,Escape:27}[event.key];
  if(key)Module._nfs_pause_browser_key?.(type==='keydown'?256:257,key);
 },true);

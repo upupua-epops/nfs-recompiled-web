@@ -1,0 +1,78 @@
+{
+  "schema": 1,
+  "profiles": {
+    "sessions": {
+      "name": "NET-4D1 native session/preflight; historical pre-E10 binary",
+      "runner": "scripts/run-net4d1-start.cjs",
+      "binary": "build/net4d1-harness-v1/net4d1_start.js",
+      "fixture": "build/net4d1-start-fixture-v1",
+      "sha256": {
+        "experiments/net1/relay.cjs": "d9b4c942eeaa1d17fa58c5297a24edc4b50b894c100613ed81a5a8e8adfffdea",
+        "experiments/net4d1/relay.cjs": "163ef3dc9e891b3e93adeac1ebfe0f7b8aeea16fbc102a9fce28690c76a88275",
+        "scripts/run-net4d1-start.cjs": "184b8da54cbea12023d0f85f8ee2df3c901a73e1e35fc4b1743ff56ffd477b63",
+        "build/net4d1-harness-v1/net4d1_start.js": "a340f0e6652b6e917ee30a0988c35157e01a62c84e883493f0b3cb56b3156311",
+        "build/net4d1-harness-v1/net4d1_start.wasm": "bedb616daef738065e6d22c371bf259144cd996879e670c7e77b52583e8b042a",
+        "build/net4d1-start-fixture-v1/evidence.json": "93990a0a861e896bb1b40b201dabe24ec0f73d755fc4dfd4497d6934f1c213ce",
+        "build/net4d1-start-fixture-v1/net2h_fixture.h": "df244521667e77d72df0e1ba0684e54559ad147ab895385063b8484abfba796c",
+        "build/net4d1-start-fixture-v1/guest-image.bin": "27934f814c398fcfdee17dda32113bff8343d20bb6f68bca1600b7b7bc276dc7",
+        "build/net4d1-harness-v1/net4d1-inputs.json": "f34d04f433d1bb111e2f43fb981111461a56332331f2eed8a9160951481dcf28"
+      }
+    },
+    "transport": {
+      "name": "NET-4A three-endpoint transport; opaque non-EA payloads",
+      "runner": "scripts/run-net4a-transport.cjs",
+      "binary": "build/net4a-transport-v1/net4a_transport.js",
+      "sha256": {
+        "experiments/net1/relay.cjs": "d9b4c942eeaa1d17fa58c5297a24edc4b50b894c100613ed81a5a8e8adfffdea",
+        "experiments/net4d1/relay.cjs": "163ef3dc9e891b3e93adeac1ebfe0f7b8aeea16fbc102a9fce28690c76a88275",
+        "scripts/run-net4a-transport.cjs": "c139c62018d3a9f959208b8bc93d115724add5f87b84759177c3568566451827",
+        "build/net4a-transport-v1/net4a_transport.js": "47c67c5058f7f79d5d526b7285414198b882a575b3c1e2d45327c06494d1ef13",
+        "build/net4a-transport-v1/net4a_transport.wasm": "50c4fc12aa5d3c0e523ea6fab198851d57a9d8ac9110c103616e14d3e0511374"
+      }
+    },
+    "readiness": {
+      "name": "NET-4E10 atomic Ready rebuild of NET-4D2B, mode C",
+      "runner": "scripts/run-net4d2b-race.cjs",
+      "binary": "build/net4e10-matrix-net4d2b-harness-v3/net4d2b_race.js",
+      "fixture": "build/net4d2b-frontend-fixture-v3",
+      "assets": "local/web-data-glide3-five-fog-v1",
+      "sha256": {
+        "experiments/net1/relay.cjs": "d9b4c942eeaa1d17fa58c5297a24edc4b50b894c100613ed81a5a8e8adfffdea",
+        "experiments/net4d1/relay.cjs": "163ef3dc9e891b3e93adeac1ebfe0f7b8aeea16fbc102a9fce28690c76a88275",
+        "scripts/run-net4d2b-race.cjs": "ec15e41dd85014db7b338769053300686f87c01da1aa730b33a4be28094805a1",
+        "build/net4e10-matrix-net4d2b-harness-v3/net4d2b_race.js": "611198f4ab9b1205c6766cf09b17c1b9050d7e588ca79cbbfcbfcdbe4ea04d19",
+        "build/net4e10-matrix-net4d2b-harness-v3/net4d2b_race.wasm": "d1c93a5a36a0b03a4fda6af78f547d14a01f9bc565858c88091612313d0fc0db",
+        "build/net4d2b-frontend-fixture-v3/evidence.json": "2a6dcd8f0ee828e41c56bf303f13ffe4cdd44151d8a44e86126e325e942116cf",
+        "build/net4d2b-frontend-fixture-v3/net2h_fixture.h": "7461695234fce25e3d36b136c2885c7184c3c65b90484f39934cd0f6a293f1c0",
+        "build/net4d2b-frontend-fixture-v3/guest-image.bin": "27934f814c398fcfdee17dda32113bff8343d20bb6f68bca1600b7b7bc276dc7",
+        "build/net4e10-matrix-net4d2b-harness-v3/net4d1-inputs.json": "0de43d95ed54b1816a87305028bf3e978d992f07a1530673ed6c04cc03865a74",
+        "experiments/net4d1b/resources.cjs": "576c1a62b72af230b7f623c38a73a8d5d682a1d9d5912a7d1fa523a09521da85",
+        "experiments/net4d2/admission.h": "df7406bc96e486e11fcad053d3e9a8bfd5aab1d9e0c80769262292c7aa053f85",
+        "experiments/net4d2b/admission.h": "50311a7e7e6eaa58130b724dc1813de2c886dc85f6c229d795e0988d8e270d7e"
+      }
+    },
+    "loading": {
+      "name": "NET-4D5B independent components, mode C; historical pre-E10 binary",
+      "runner": "scripts/run-net4d5b-loading.cjs",
+      "binary": "build/net4d5b-harness-v2/net4d5b_loading.js",
+      "fixture": "build/net4d5b-fixture-v2",
+      "assets": "local/web-data-glide3-five-fog-v1",
+      "sha256": {
+        "experiments/net1/relay.cjs": "d9b4c942eeaa1d17fa58c5297a24edc4b50b894c100613ed81a5a8e8adfffdea",
+        "experiments/net4d1/relay.cjs": "163ef3dc9e891b3e93adeac1ebfe0f7b8aeea16fbc102a9fce28690c76a88275",
+        "scripts/run-net4d5b-loading.cjs": "d7b592db923459cc2185690d686e9d227089450058b86e7d7c79391084ab1005",
+        "build/net4d5b-harness-v2/net4d5b_loading.js": "df43513f1cb744ebe5297a6d45ead695702f3346ac3a2447be22c2c1a4ae5822",
+        "build/net4d5b-harness-v2/net4d5b_loading.wasm": "09558e6509ccb704ef2e651832aa7648fa892d41fca073feea0d4e641caa3047",
+        "build/net4d5b-fixture-v2/evidence.json": "a5ea6a6aa1db26e73846d13910e4563711d4c8d156fc5807e2d6020075d7e600",
+        "build/net4d5b-fixture-v2/net2h_fixture.h": "6a29b399a79a75096cf0899f520aa369fc2912918bfea344c6cb383fa20cd33c",
+        "build/net4d5b-fixture-v2/guest-image.bin": "27934f814c398fcfdee17dda32113bff8343d20bb6f68bca1600b7b7bc276dc7",
+        "build/net4d5b-harness-v2/net4d1-inputs.json": "cac73932bcfc38fb875207f80174b4f8a85243e58827a6c2fa4216b07dcee078",
+        "experiments/net4d1b/resources.cjs": "576c1a62b72af230b7f623c38a73a8d5d682a1d9d5912a7d1fa523a09521da85",
+        "experiments/net4d3/admission.h": "5aa2fceb401934354cb593d5769038c68be5f34f84045c279158ed5c0cd57f44",
+        "experiments/net4d4b/admission.h": "ae1783c67567d70a41c63454faf8a8a53fb6083f2e654802308bf8d991e0c627",
+        "experiments/net4d5b/admission.h": "6a2ce8be9ff41462ce5e689fa646adb21746a45c4a5ebc16836009f9405507c2",
+        "build/net4d5b-fixture-v2/net4d4a_control.h": "cb67d67bb7e992499d43ff5b4b76eee1681e7efce96a8ffd474e8ab41378c686"
+      }
+    }
+  }
+}

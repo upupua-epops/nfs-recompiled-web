@@ -1,3 +1,4 @@
+#include <lib/nativewaitaudit.h>
 #include <lib/webperformance.h>
 #include <lib/mutex.h>
 #include <lib/thread.h>
@@ -61,6 +62,7 @@ void Mutex::lock()
     {
         const auto ticket = m_nextTicket++;
         if(m_count && m_queuedObserver)SDL_SignalSemaphore(m_queuedObserver);
+        nativewaitaudit::mutex(this,true,m_hostOwner.load(),m_ownerEntry,m_count,unsigned(m_nextTicket-m_servingTicket-(m_count?1:0)));
         // Wait releases ONLY the admission metadata lock. The graphics lease
         // has already retired at the existing pre-VM-unlock hook. No guest
         // memory or graphics state is touched while waiting.
@@ -87,6 +89,7 @@ void Mutex::lock()
     {
         m_count++;
     }
+    nativewaitaudit::mutex(this,m_admission!=nullptr,m_hostOwner.load(),m_ownerEntry,m_count,unsigned(m_admission?m_nextTicket-m_servingTicket-(m_count?1:0):0));
     if (m_admission) SDL_UnlockMutex(m_mutex);
 }
 
@@ -113,6 +116,7 @@ void Mutex::unlock()
             SDL_BroadcastCondition(m_admission);
         }
     }
+    nativewaitaudit::mutex(this,m_admission!=nullptr,m_hostOwner.load(),m_ownerEntry,m_count,unsigned(m_admission?m_nextTicket-m_servingTicket-(m_count?1:0):0));
     SDL_UnlockMutex(m_mutex);
 }
 

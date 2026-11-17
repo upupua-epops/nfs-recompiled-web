@@ -1,0 +1,12 @@
+'use strict';
+const assert=require('node:assert/strict'),fs=require('node:fs'),crypto=require('node:crypto');
+const production=require('../experiments/net1/relay.cjs');
+const {createRelay,capacityOverlay,sourcePath}=require('../experiments/net4d1/relay.cjs');
+const digest=()=>crypto.createHash('sha256').update(fs.readFileSync(sourcePath)).digest('hex');
+const before=digest();
+for(const n of [4,8])assert.throws(()=>production.createRelay({maxEndpoints:n}),/Only audited/);
+for(const n of [1,9,2.5,NaN])assert.throws(()=>createRelay({maxEndpoints:n}),/Test capacity/);
+for(const n of [2,3,4,8])assert(createRelay({maxEndpoints:n,port:0}).server);
+assert.equal(capacityOverlay.length,3);
+assert.equal(before,digest());
+console.log('NET4D1-RELAY-PROFILE-PASS: test-only capacity overlay, guards and unchanged production relay');

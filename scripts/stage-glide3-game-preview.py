@@ -58,6 +58,61 @@ def main():
         'compiledHeaderDependencies':sorted(str(path.relative_to(ROOT)) for path in dependencies if path.suffix=='.h'),
         'configuration':{'variant':'modern','profile':'glide3-game-preview','buildType':cache['CMAKE_BUILD_TYPE'],'proxyToPthread':True,'persistentStorageEnabled':persistent},
         'limits':['16MiB virtual TMU and texture edge256 provisional','Unsupported contracts remain fatal','No Windows visual parity or audible validation']}
+    if cache.get('NFS_NET4E12C_DIAGNOSTICS')=='ON':
+        from importlib.util import spec_from_file_location,module_from_spec
+        spec=spec_from_file_location('net4e12c_profile',ROOT/'scripts/prepare-net4e12c-profile.py')
+        module=module_from_spec(spec);spec.loader.exec_module(module)
+        result['net4e12c']={'passiveOnly':True,'profile':module.verify(Path(cache['NFS_NET1_ADDRESS_PROFILE_DIR']))}
+        for source in (ROOT/'experiments/net4e12c').glob('*.h'):sources[str(source.relative_to(ROOT))]=fingerprint(source)
+    if cache.get('NFS_NET4E12E_HOST9_RETIREMENT')=='ON':
+        from importlib.util import spec_from_file_location,module_from_spec
+        spec=spec_from_file_location('net4e12e_profile',ROOT/'scripts/prepare-net4e12e-profile.py')
+        module=module_from_spec(spec);spec.loader.exec_module(module)
+        result['net4e12e']={'scope':'HOST9 N3 completed native retirement only','profile':module.verify(Path(cache['NFS_NET1_ADDRESS_PROFILE_DIR']))}
+        for source in (ROOT/'experiments/net4e12e').glob('*.h'):sources[str(source.relative_to(ROOT))]=fingerprint(source)
+    if cache.get('NFS_NET4E12G_HOST1_RETIREMENT')=='ON':
+        from importlib.util import spec_from_file_location,module_from_spec
+        spec=spec_from_file_location('net4e12g_profile',ROOT/'scripts/prepare-net4e12g-profile.py')
+        module=module_from_spec(spec);spec.loader.exec_module(module)
+        result['net4e12g']={'scope':'HOST1 N3 completed native retirement only','profile':module.verify(Path(cache['NFS_NET1_ADDRESS_PROFILE_DIR']))}
+        for source in (ROOT/'experiments/net4e12g').glob('*.h'):sources[str(source.relative_to(ROOT))]=fingerprint(source)
+    if cache.get('NFS_NET4E12J_DIAGNOSTICS')=='ON':
+        from importlib.util import spec_from_file_location,module_from_spec
+        spec=spec_from_file_location('net4e12j_profile',ROOT/'scripts/prepare-net4e12j-profile.py')
+        module=module_from_spec(spec);spec.loader.exec_module(module)
+        result['net4e12j']={'passiveOnly':True,'profile':module.verify(Path(cache['NFS_NET1_ADDRESS_PROFILE_DIR']))}
+        for source in (ROOT/'experiments/net4e12j').glob('*.h'):sources[str(source.relative_to(ROOT))]=fingerprint(source)
+    if cache.get('NFS_NET4E12L_RUNTIME8_RETIREMENT')=='ON':
+        from importlib.util import spec_from_file_location,module_from_spec
+        spec=spec_from_file_location('net4e12l_profile',ROOT/'scripts/prepare-net4e12l-profile.py')
+        module=module_from_spec(spec);spec.loader.exec_module(module)
+        result['net4e12l']={'scope':'HOST Runtime8 N3 one completed native retirement only','profile':module.verify(Path(cache['NFS_NET1_ADDRESS_PROFILE_DIR']))}
+        for source in (ROOT/'experiments/net4e12l').glob('*.h'):sources[str(source.relative_to(ROOT))]=fingerprint(source)
+    if cache.get('NFS_NET4E12N_HOST_MENU')=='ON':
+        from importlib.util import spec_from_file_location,module_from_spec
+        spec=spec_from_file_location('net4e12n_profile',ROOT/'scripts/prepare-net4e12n-profile.py')
+        module=module_from_spec(spec);spec.loader.exec_module(module)
+        result['net4e12n']={'scope':'HOST N3 actions3/11 and2/10 only','profile':module.verify(Path(cache['NFS_NET1_ADDRESS_PROFILE_DIR']))}
+        for source in (ROOT/'experiments/net4e12n').glob('*.h'):sources[str(source.relative_to(ROOT))]=fingerprint(source)
+    if cache.get('NFS_NET4E12P_PASSIVE')=='ON':
+        from importlib.util import spec_from_file_location,module_from_spec
+        spec=spec_from_file_location('net4e12p_profile',ROOT/'scripts/prepare-net4e12p-profile.py')
+        module=module_from_spec(spec);spec.loader.exec_module(module)
+        result['net4e12p']={'passiveOnly':True,'profile':module.verify(Path(cache['NFS_NET1_ADDRESS_PROFILE_DIR']))}
+        for source in (ROOT/'experiments/net4e12p').glob('*.h'):sources[str(source.relative_to(ROOT))]=fingerprint(source)
+        sources['include/lib/nativewaitaudit.h']=fingerprint(ROOT/'include/lib/nativewaitaudit.h')
+    if cache.get('NFS_NET4E12R_FINISH7')=='ON':
+        from importlib.util import spec_from_file_location,module_from_spec
+        spec=spec_from_file_location('net4e12r_profile',ROOT/'scripts/prepare-net4e12r-profile.py')
+        module=module_from_spec(spec);spec.loader.exec_module(module)
+        result['net4e12r']={'scope':'Bilateral all-active N3 Finish7 only','profile':module.verify(Path(cache['NFS_NET1_ADDRESS_PROFILE_DIR']))}
+        for source in (ROOT/'experiments/net4e12r').glob('*.h'):sources[str(source.relative_to(ROOT))]=fingerprint(source)
+    if cache.get('NFS_NET4S2_HOST_MENU')=='ON':
+        from importlib.util import spec_from_file_location,module_from_spec
+        spec=spec_from_file_location('net4s2_profile',ROOT/'scripts/prepare-net4s2-profile.py')
+        module=module_from_spec(spec);spec.loader.exec_module(module)
+        result['net4s2']={'scope':'All-active HOST N3 Summary33 / action4 EarlyQuit32 only','profile':module.verify(Path(cache['NFS_NET1_ADDRESS_PROFILE_DIR']))}
+        for source in (ROOT/'experiments/net4s2').glob('*.h'):sources[str(source.relative_to(ROOT))]=fingerprint(source)
     destination=server/'glide3-game-preview'/bid;destination.mkdir(parents=True,exist_ok=False)
     if net1:
         result['net1']={'scope':'Original TCP lobby experiment only; not an authoritative simulation server',
@@ -72,6 +127,65 @@ def main():
             assert net3
             result['net3a']={'scope':'HOST original early Quit32 admission; Safari acceptance pending',
                 'callsite':'0x4c590c','arguments':[20,32],'role':'HOST','barrierOutcomeSchema':7}
+        if cache.get('NFS_NET4B_THREE_LOBBY')=='ON':
+            assert net3 and not persistent
+            result['net1']['relay']='ws://127.0.0.1:8004/net1'
+            result['net4b']={'scope':'Three-endpoint native lobby; Safari acceptance pending; no three-machine race admission',
+                'maxEndpoints':3,'temporaryMEMFS':True,'raceAdmissionUnchanged':True}
+        if cache.get('NFS_NET4D3_READINESS')=='ON':
+            assert net3 and not persistent and cache.get('NFS_NET4B_THREE_LOBBY')=='ON'
+            from importlib.util import spec_from_file_location,module_from_spec
+            spec=spec_from_file_location('net4d3_profile',ROOT/'scripts/prepare-net4d3-profile.py')
+            module=module_from_spec(spec);spec.loader.exec_module(module)
+            result['net4d3']={'scope':'Experimental readiness only; three-Safari acceptance pending','callsites':['0x49acb1','0x49acc0'],'hostArguments':[[60,1],[30,1]],'clientArguments':[[30,1]],'mainEntry':'0x4f7fa0','laterNAdmission':False,'profile':module.verify(Path(cache['NFS_NET1_ADDRESS_PROFILE_DIR']))}
+            result['net4b']['raceAdmissionUnchanged']=False
+            for source in (ROOT/'experiments/net4d3').glob('*.h'):sources[str(source.relative_to(ROOT))]=fingerprint(source)
+        if cache.get('NFS_NET4D4B_LOADING')=='ON':
+            assert cache.get('NFS_NET4D3_READINESS')=='ON' and not persistent
+            spec=spec_from_file_location('net4d4b_profile',ROOT/'scripts/prepare-net4d4b-profile.py')
+            module=module_from_spec(spec);spec.loader.exec_module(module)
+            result['net4d4b']={'scope':'Loading15/16 only; Safari acceptance pending','phases':[15,16],'callsites':['0x49bb07','0x49bb83'],'laterNAdmission':False,'profile':module.verify(Path(cache['NFS_NET1_ADDRESS_PROFILE_DIR']))}
+            for source in (ROOT/'experiments/net4d4b').glob('*.h'):sources[str(source.relative_to(ROOT))]=fingerprint(source)
+        if cache.get('NFS_NET4D5B_LOADING')=='ON':
+            assert cache.get('NFS_NET4D4B_LOADING')=='ON' and not persistent
+            spec=spec_from_file_location('net4d5b_profile',ROOT/'scripts/prepare-net4d5b-profile.py')
+            module=module_from_spec(spec);spec.loader.exec_module(module)
+            result['net4d5b']={'scope':'Ten authenticated Loading sites; Safari acceptance pending','temporaryMEMFS':True,'profile':module.verify(Path(cache['NFS_NET1_ADDRESS_PROFILE_DIR']))}
+            result['net4d4b']['laterNAdmission']=True
+            for source in (ROOT/'experiments/net4d5b').glob('*.h'):sources[str(source.relative_to(ROOT))]=fingerprint(source)
+        if cache.get('NFS_NET4E2B_RUNTIME8')=='ON':
+            assert cache.get('NFS_NET4D5B_LOADING')=='ON' and not persistent
+            spec=spec_from_file_location('net4e2b_profile',ROOT/'scripts/prepare-net4e2b-profile.py')
+            module=module_from_spec(spec);spec.loader.exec_module(module)
+            result['net4e2b']={'scope':'Runtime8 N>2 only; Continue observation only; Safari acceptance pending','temporaryMEMFS':True,'profile':module.verify(Path(cache['NFS_NET1_ADDRESS_PROFILE_DIR']))}
+            for source in (ROOT/'experiments/net4e2b').glob('*.h'):sources[str(source.relative_to(ROOT))]=fingerprint(source)
+
+        if cache.get('NFS_NET4E4_HOST9')=='ON':
+            assert cache.get('NFS_NET4E2B_RUNTIME8')=='ON' and not persistent
+            spec=spec_from_file_location('net4e4_profile',ROOT/'scripts/prepare-net4e4-profile.py')
+            module=module_from_spec(spec);spec.loader.exec_module(module)
+            result['net4e4']={'scope':'HOST9 N>2 only; phase1 observation only; Continue pending Safari','temporaryMEMFS':True,'profile':module.verify(Path(cache['NFS_NET1_ADDRESS_PROFILE_DIR']))}
+            for source in (ROOT/'experiments/net4e4').glob('*.h'):sources[str(source.relative_to(ROOT))]=fingerprint(source)
+
+        if cache.get('NFS_NET4E8_HOST1')=='ON':
+            from importlib.util import spec_from_file_location,module_from_spec
+            spec=spec_from_file_location('net4e8_profile',ROOT/'scripts/prepare-net4e8-profile.py')
+            module=module_from_spec(spec);spec.loader.exec_module(module)
+            result['net4e8']={'scope':'HOST1 N>2 only; original HOST9/reset required; Continue pending Safari','temporaryMEMFS':True,'profile':module.verify(Path(cache['NFS_NET1_ADDRESS_PROFILE_DIR']))}
+            for source in (ROOT/'experiments/net4e8').glob('*.h'):sources[str(source.relative_to(ROOT))]=fingerprint(source)
+        if cache.get('NFS_NET4E6_CLIENT1')=='ON':
+            assert cache.get('NFS_NET4E4_HOST9')=='ON' and not persistent
+            spec=spec_from_file_location('net4e6_profile',ROOT/'scripts/prepare-net4e6-profile.py')
+            module=module_from_spec(spec);spec.loader.exec_module(module)
+            result['net4e6']={'scope':'CLIENT1 N>2 only; HOST1 unchanged; Continue pending Safari','temporaryMEMFS':True,'profile':module.verify(Path(cache['NFS_NET1_ADDRESS_PROFILE_DIR']))}
+            for source in (ROOT/'experiments/net4e6').glob('*.h'):sources[str(source.relative_to(ROOT))]=fingerprint(source)
+
+        if cache.get('NFS_NET4E13B_HOST11')=='ON':
+            assert cache.get('NFS_NET4E8_HOST1')=='ON' and not persistent
+            spec=spec_from_file_location('net4e13b_profile',ROOT/'scripts/prepare-net4e13b-profile.py')
+            module=module_from_spec(spec);spec.loader.exec_module(module)
+            result['net4e13b']={'scope':'HOST action3 N2 call4c594c(20,11) only; Safari pending','temporaryMEMFS':True,'profile':module.verify(Path(cache['NFS_NET1_ADDRESS_PROFILE_DIR']))}
+            for source in (ROOT/'experiments/net4e13b').glob('*.h'):sources[str(source.relative_to(ROOT))]=fingerprint(source)
         if cache.get('NFS_NET1_ADDRESS_TRACE_SOURCE'):
             trace=Path(cache['NFS_NET1_ADDRESS_TRACE_SOURCE'])
             evidence=json.loads((trace.parent/'evidence.json').read_text())

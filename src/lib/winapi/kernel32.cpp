@@ -1,3 +1,4 @@
+#include <lib/nativewaitaudit.h>
 #include <winapi/kernel32.h>
 #include <x86.h>
 #include <lib/memmap.h>
@@ -181,6 +182,7 @@ void DeleteCriticalSection(WinApplication* app, x86::CPU& cpu,
 {
     NFS2_USE(app);
     NFS2_USE(cpu);
+    nativewaitaudit::cs(app,cpu,8,lpCriticalSection,*lpCriticalSection);
     app->freeResource((*lpCriticalSection)->getResourceIndex());
 }
 
@@ -213,9 +215,14 @@ void EnterCriticalSection(WinApplication* app, x86::CPU& cpu,
 {
     NFS2_USE(app);
     NFS2_USE(cpu);
+    nativewaitaudit::cs(app,cpu,1,lpCriticalSection,*lpCriticalSection);
     app->unlockContext(cpu);
+    nativewaitaudit::cs(app,cpu,2,lpCriticalSection,nullptr);
     (*lpCriticalSection)->lock();
+    nativewaitaudit::cs(app,cpu,3,lpCriticalSection,nullptr);
+    nativewaitaudit::cs(app,cpu,4,lpCriticalSection,nullptr);
     app->lockContext(cpu);
+    nativewaitaudit::cs(app,cpu,5,lpCriticalSection,*lpCriticalSection);
 }
 
 BOOL EscapeCommFunction(WinApplication* app, x86::CPU& cpu,
@@ -835,9 +842,13 @@ void LeaveCriticalSection(WinApplication* app, x86::CPU& cpu,
 {
     NFS2_USE(app);
     NFS2_USE(cpu);
+    nativewaitaudit::cs(app,cpu,6,lpCriticalSection,*lpCriticalSection);
     (*lpCriticalSection)->unlock();
+    nativewaitaudit::cs(app,cpu,7,lpCriticalSection,*lpCriticalSection);
     app->unlockContext(cpu);
+    nativewaitaudit::cs(app,cpu,9,lpCriticalSection,nullptr);
     app->lockContext(cpu);
+    nativewaitaudit::cs(app,cpu,10,lpCriticalSection,*lpCriticalSection);
 }
 
 HMODULE LoadLibraryA(WinApplication* app, x86::CPU& cpu,

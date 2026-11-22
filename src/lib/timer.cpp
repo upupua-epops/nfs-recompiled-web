@@ -113,7 +113,7 @@ private:
                 webperf::add(webperf::TimerDispatches);
                 const double lateness = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now()-timer->deadline).count();
                 webperf::sample(webperf::TimerLate, lateness);
-                webperf::timerDue(webperf::now()-lateness);
+                webperf::timerDue(webperf::now(),lateness);
                 x86::CPU cpu{};
 #ifdef NFS_WEB_DIAGNOSTICS
                 if (reports++ < 12) SDL_Log("[timer] pthread callback address=0x%08x thread=%llu",

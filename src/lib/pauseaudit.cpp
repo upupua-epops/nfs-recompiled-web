@@ -2,6 +2,7 @@
 #include <lib/pauseaudit.h>
 #include <lib/webperformance.h>
 #include <SDL3/SDL.h>
+#include <algorithm>
 #include <atomic>
 #include <array>
 #include <sstream>
@@ -13,6 +14,7 @@
 
 namespace win32::pauseaudit {
 static std::atomic<bool> enabled{false};
+static std::atomic<bool> driving{false};
 static std::atomic<unsigned> reason{1};
 static thread_local uint32_t threadEntry=0;
 static std::atomic<uint64_t> ownerHost{0};
@@ -40,9 +42,21 @@ void phase(unsigned value){
     const auto old=reason.exchange(value,std::memory_order_relaxed);
     if(old!=value)event(1,old,value);
 }
-void key(unsigned stage,unsigned message,unsigned value){
+bool drivingInput(){return driving.load(std::memory_order_relaxed);}
+void ipxInputSample(unsigned stage, unsigned slot, uint32_t frame, uint32_t input, uint32_t consumer){
+    // Native IPX witnesses record changes in axes only. The full word is evidence.
+    static std::atomic<uint32_t> last[5][8]{};
+    const unsigned index = stage == 37 ? 4 : stage - 31;
+    if(slot<8 && index<5 && (stage<=34 || stage==37) &&
+       last[index][slot].exchange(input&0xffffff,std::memory_order_relaxed)!=(input&0xffffff))
+        event(stage,slot,frame,(uint64_t(consumer)<<32)|input);
+}
+void key(unsigned stage,unsigned message,unsigned value,uint64_t queueAgeNs){
     nativewaitaudit::key(stage,message,value);
-    if(active() && (message==256 || message==257) && (value==0x26 || value==0x28 || value==13 || value==27))event(stage,message,value);
+    if(message!=256 && message!=257)return;
+    const bool drivingKey=stage>=11 && value>=0x25 && value<=0x28 && drivingInput();
+    if(drivingKey || (active() && (value==0x26 || value==0x28 || value==13 || value==27)))
+        event(stage,message,value,queueAgeNs);
 }
 void sleep(unsigned ms){if(active()){if(ms)++positiveSleep;else ++zeroSleep;}}
 void owner(uint64_t host,uint32_t entry){
@@ -67,6 +81,12 @@ void hold(uint64_t host,uint32_t entry,double elapsed){
 }
 extern "C" EMSCRIPTEN_KEEPALIVE unsigned nfs_pause_active(){return win32::pauseaudit::active();}
 extern "C" EMSCRIPTEN_KEEPALIVE void nfs_pause_browser_key(unsigned message,unsigned key){win32::pauseaudit::key(10,message,key);}
+extern "C" EMSCRIPTEN_KEEPALIVE void nfs_driving_input_audit(unsigned enabled){win32::pauseaudit::driving.store(enabled!=0,std::memory_order_relaxed);}
+extern "C" EMSCRIPTEN_KEEPALIVE void nfs_driving_input_browser(unsigned message,unsigned key,unsigned flags,double ageMs){
+    using namespace win32::pauseaudit;
+    if(drivingInput() && (message==256 || message==257) && key>=0x25 && key<=0x28)
+        event(21,message,key,(uint64_t(flags)<<32)|uint64_t(std::min(std::max(0.,ageMs),1000000.)*1000));
+}
 extern "C" EMSCRIPTEN_KEEPALIVE const char* nfs_pause_snapshot(){
     using namespace win32::pauseaudit;
     // Never wait for the guest/VM or for an in-progress diagnostic writer.

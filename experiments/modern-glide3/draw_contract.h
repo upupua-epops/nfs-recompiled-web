@@ -19,9 +19,21 @@ static_assert(sizeof(DriverVertex)==32 && offsetof(DriverVertex,argb)==16 && off
 struct GPUVertex {float x,y,z,q,r,g,b,a,s,t;};
 
 struct DrawState {
+private:
+    std::array<std::optional<int32_t>,5> offsets;
+    uint32_t vertexExtent=0;
+
+    uint32_t validateVertexExtent() const {
+        uint32_t result=0;constexpr uint32_t sizes[]={8,4,4,4,8};
+        for(unsigned i=0;i<5;++i) {if(!offsets[i])return 0;result=std::max(result,uint32_t(*offsets[i])+sizes[i]);}
+        for(unsigned i=0;i<5;++i)for(unsigned j=i+1;j<5;++j)
+            if(*offsets[i]<*offsets[j]+int32_t(sizes[j]) && *offsets[j]<*offsets[i]+int32_t(sizes[i]))return 0;
+        return result;
+    }
+
+public:
     // No invented initialization defaults: require the relevant setters before
     // drawing. Disabled features are explicit states, not silently ignored calls.
-    std::array<std::optional<int32_t>,5> offsets;
     std::optional<int32_t> coordinate,renderBuffer,colorCombine,alphaCombine;
     std::optional<int32_t> filter,clampS,clampT,mipmap,depthMode,depthFunc,cull,alphaFunc,alphaRef;
     std::optional<int32_t> fog,chroma,dither,bias;
@@ -52,15 +64,12 @@ struct DrawState {
     bool layout(uint32_t parameter,uint32_t offset,uint32_t enabled) {
         const int index=parameterIndex(parameter);
         if(index<0 || enabled>1 || offset%4 || offset>224)return false;
-        offsets[index]=enabled?std::optional<int32_t>(int32_t(offset)):std::nullopt;++revision;return true;
+        offsets[index]=enabled?std::optional<int32_t>(int32_t(offset)):std::nullopt;
+        vertexExtent=validateVertexExtent();
+        ++revision;
+        return true;
     }
-    uint32_t vertexBytes() const {
-        uint32_t result=0;constexpr uint32_t sizes[]={8,4,4,4,8};
-        for(unsigned i=0;i<5;++i) {if(!offsets[i])return 0;result=std::max(result,uint32_t(*offsets[i])+sizes[i]);}
-        for(unsigned i=0;i<5;++i)for(unsigned j=i+1;j<5;++j)
-            if(*offsets[i]<*offsets[j]+int32_t(sizes[j]) && *offsets[j]<*offsets[i]+int32_t(sizes[i]))return 0;
-        return result;
-    }
+    uint32_t vertexBytes() const {return vertexExtent;}
     bool set(const std::string& name,const std::vector<uint32_t>& p) {
         auto scalar=[&](std::optional<int32_t>& field,int maximum) {if(p.size()!=1 || p[0]>uint32_t(maximum))return false;field=int32_t(p[0]);return true;};
         bool accepted=false;

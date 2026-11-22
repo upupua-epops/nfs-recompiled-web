@@ -31,6 +31,10 @@ void draw_grFogTable(win32::WinApplication* base,x86::CPU& cpu,win32::Packed<con
 }
 void draw_guGammaCorrectionRGB(win32::WinApplication* base,x86::CPU& cpu,float r,float g,float b) {applyDrawState(base,cpu,"guGammaCorrectionRGB",{floatBits(r),floatBits(g),floatBits(b)});}
 void draw_grBufferSwap(win32::WinApplication* base,x86::CPU& cpu,x86::reg32 interval) {
+#ifdef NFS_GLIDE3_GAME_PREVIEW
+    win32::webperf::OwnerScope ownerWork(win32::webperf::OwnerWork::Swap,glide3_race::activeRace());
+    glide3_race::beginSwap();
+#endif
     checkPendingDraw(base,cpu,"grBufferSwap");
     auto& app=*static_cast<DriverApp*>(base);
     if(app.lfb && app.lfb->active())unsupportedDraw("grBufferSwap",base,cpu,"active LFB lock; no swap performed");
@@ -133,7 +137,12 @@ void draw_grDrawTriangle(win32::WinApplication* base,x86::CPU& cpu,win32::Packed
     if(grouped){
         driver_glide3::cost::Sample attributed(driver_glide3::cost::Ranges);
         const std::array<x86::reg32,3> addresses={a,b,c};
-        mapped=win32::MemMap::containsRanges(addresses.data(),3,app.drawState.vertexBytes());
+        auto timing=win32::MemMap::RangeLockTiming::Always;
+#ifdef NFS_GLIDE3_HOST_RANGE_TIMING
+        if(!cpu.terminate && glide3_race::sampleHostRangeTiming(app))
+            timing=win32::MemMap::RangeLockTiming::Sampled;
+#endif
+        mapped=win32::MemMap::containsRanges(addresses.data(),3,app.drawState.vertexBytes(),timing);
     }
     for(auto pointer:{a,b,c}) {
         if(!grouped){

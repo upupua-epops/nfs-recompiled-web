@@ -4,12 +4,14 @@ void DriverApp::beginRenderEpoch(const x86::CPU& cpu){
     NFS2_ASSERT(executionOwnerHeld(cpu) && graphics && graphics->borrowed());
     const auto host=SDL_GetCurrentThreadID();
     if(renderOwner.load()==host){NFS2_ASSERT(renderFS==cpu.efs && graphics->onOwnerThread());return;}
+    win32::webperf::OwnerScope work(win32::webperf::OwnerWork::GlideAcquire);
     lockGraphicsGate();NFS2_ASSERT(!renderOwner.load());
     NFS2_ASSERT(graphics->acquireSerializedSDL());renderFS=cpu.efs;renderCPU=&cpu;renderOwner=host;
     pipeline().beginSerializedLease();driver_glide3::diagnostics::add(driver_glide3::diagnostics::RenderEpochs);
 }
 void DriverApp::endRenderEpoch(){
     if(!renderOwner.load())return;
+    win32::webperf::OwnerScope work(win32::webperf::OwnerWork::GlideRelease);
     NFS2_ASSERT(renderOwner.load()==SDL_GetCurrentThreadID());
     x86::CPU owner{};owner.efs=renderFS;NFS2_ASSERT(executionContextHeld(owner));
     // Validate queued errors before a host renderer can query the shared GL

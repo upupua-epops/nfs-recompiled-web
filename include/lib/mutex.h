@@ -15,8 +15,13 @@ public:
     ~Mutex();
 
     void lock();
+    // Same blocking SDL acquisition, timed only by an active sampled observer.
+    // Resource mutexes only. ExecutionContext always uses lock().
+    void lockSampledResource();
     void unlock();
     bool heldByCurrentThread() const;
+    // Nonrecursive try for Win32 resource locks. VM admission has no try path.
+    bool tryLockUncontendedResource();
     // Opt-in before any guest threads start. Other Win32/resource mutexes
     // retain their existing SDL semantics.
     void enableFairAdmission(SDL_Semaphore* queuedObserver = nullptr);
@@ -28,6 +33,7 @@ public:
     x86::reg32 getResourceIndex() const { return m_resourceIndex; }
 
 private:
+    template<bool alwaysMeasure> void lockImpl();
     SDL_Mutex*  m_mutex;
     std::string m_name;
     x86::reg32  m_owner;

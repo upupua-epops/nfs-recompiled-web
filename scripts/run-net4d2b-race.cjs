@@ -5,6 +5,7 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
 const {fork}=require('node:child_process');
 const {createRelay,unpack}=require('../experiments/net4d1/relay.cjs');
 const stageResources=require('../experiments/net4d1b/resources.cjs');
+const {completeTransportSnapshot}=require('./net4d2b-transport-snapshot.cjs');
 if(process.argv[2]==='--child'){
  const [js,fixture,assets,role,name,port,mode]=process.argv.slice(3);global.location={search:''};
  assert.equal(typeof global.indexedDB,'undefined');
@@ -115,6 +116,22 @@ if(process.argv[2]==='--child'){
    const snapshots=await Promise.all(peers.map(p=>p.snapshot()));
    result={pass:false,n,mode,fullStartComplete:Object.keys(startResults).length===n,scope:'Original frontend preparation and first two readiness barriers only; no resource loading/race execution',fixtureSHA256:built.fixtureSHA256,
     prepared,bootstrap:peers.map(p=>({name:p.name,...p.bootstrap})),startResults,firstSnapshots,snapshots};
+   // Fill only transport observations consumed by the assertions below.
+   // Preserve the original native, barrier and VM samples.
+   const transportPeers=mode==='C'||(n>2&&mode==='B')?peers:n>2&&mode==='A'?[host]:[];
+   for(const p of transportPeers){
+    const snapshot=snapshots[p.index];
+    const initial=snapshot.transition.transport;
+    const transport=await completeTransportSnapshot(initial,async()=>{
+     const retries=result.transportSnapshotRetries??={};
+     const attempts=retries[p.name]??=[initial];
+     await delay(10);
+     const next=(await p.snapshot()).transition.transport;
+     attempts.push(next);
+     return next;
+    },p.name);
+    if(transport!==initial)snapshots[p.index]={...snapshot,transition:{...snapshot.transition,transport}};
+   }
    if(n===2||mode==='C'){assert.equal(Object.keys(startResults).length,n);assert(snapshots.every(s=>s.barriers.calls===2&&s.barriers.scopeExits===2));}
    else if(mode==='A'){
     assert.equal(Object.keys(startResults).length,0);

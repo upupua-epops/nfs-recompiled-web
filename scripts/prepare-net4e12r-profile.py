@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exact N3 bilateral Finish7 scope on the verified P profile; no native edits."""
+"""Exact bilateral Finish7 scope on the verified P profile; no native edits."""
 from pathlib import Path
 import argparse,importlib.util,json,shutil
 from modern_inputs import fingerprint,require_ignored_destination
@@ -13,7 +13,7 @@ def adapt(s,part):
   assert s.count('net4e12n::pendingAdmission(app,cpu,')==2
   s=s.replace('net4e12n::pendingAdmission(app,cpu,','net4e12r::pendingAdmission(app,cpu,')
  return '#include "net4e12r/observe.h"\n'+s.replace('net4e12p::priorCheckpoint(app,cpu,','net4e12r::checkpoint(app,cpu,')
-def inputs():return {n:fingerprint(ROOT/n) for n in ['scripts/prepare-net4e12r-profile.py','experiments/net4e12r/admission.h','experiments/net4e12r/observe.h']}
+def inputs():return {n:fingerprint(ROOT/n) for n in ['scripts/prepare-net4e12r-profile.py','experiments/net4e12r/admission.h','experiments/net4e12r/observe.h','experiments/net1/barrier_vm_handoff.h']}
 def verify(p):
  info=base.verify(p)
  if info.get('net4e12rInputs')!=inputs():raise ValueError('Changed Finish7 profile; generate a new directory')
@@ -26,5 +26,5 @@ if __name__=='__main__':
   info=base.verify(a.source);out=require_ignored_destination(a.output);shutil.copytree(a.source,out)
   for part in [27,30,42]:
    name=f'nfs3hp.{part}.cpp';(out/name).write_text(adapt((a.source/name).read_text(),part));info['files'][name]=fingerprint(out/name)
-  info.update(net4e12rInputs=inputs(),net4e12rCallsite='0x4c556e',net4e12rScope='All-active N3 HOST/CLIENT Finish7(120,7) only')
+  info.update(net4e12rInputs=inputs(),net4e12rCallsite='0x4c556e',net4e12rScope='Client-Server HOST/CLIENT Finish7(120,7) only; N2 delegated')
   (out/'evidence.json').write_text(json.dumps(info,indent=2)+'\n');verify(out);print(out)

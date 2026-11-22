@@ -23,7 +23,7 @@ def adapt(s,part):
   s=s.replace('net4e12r::pendingAdmission(app,cpu,','net4s2::pendingAdmission(app,cpu,')
  return '#include "net4s2/observe.h"\n'+s.replace('net4e12r::checkpoint(app,cpu,','net4s2::checkpoint(app,cpu,')
 def inputs():
- return {n:fingerprint(ROOT/n) for n in ['scripts/prepare-net4s2-profile.py','experiments/net4s2/admission.h','experiments/net4s2/observe.h']}
+ return {n:fingerprint(ROOT/n) for n in ['scripts/prepare-net4s2-profile.py','experiments/net4s2/admission.h','experiments/net4s2/observe.h','experiments/net1/barrier_vm_handoff.h']}
 def verify(p):
  info=base.verify(p)
  if info.get('net4s2Inputs')!=inputs():raise ValueError('Changed NET-4S2 inputs: use a new profile directory')
@@ -36,5 +36,5 @@ if __name__=='__main__':
   info=base.verify(a.source);out=require_ignored_destination(a.output);shutil.copytree(a.source,out)
   for part in [15,27,30,42]:
    name=f'nfs3hp.{part}.cpp';(out/name).write_text(adapt((a.source/name).read_text(),part));info['files'][name]=fingerprint(out/name)
-  info.update(net4s2Inputs=inputs(),net4s2Sites=['0x44e4f4','0x4c590c'],net4s2Scope='All-active HOST N3 Summary33 / action4 EarlyQuit32 only')
+  info.update(net4s2Inputs=inputs(),net4s2Sites=['0x44e4f4','0x4c590c'],net4s2Scope='All-active HOST N=3..8 Summary33 / action4 EarlyQuit32 only')
   (out/'evidence.json').write_text(json.dumps(info,indent=2)+'\n');verify(out);print(out)

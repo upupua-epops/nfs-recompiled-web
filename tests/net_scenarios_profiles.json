@@ -7,7 +7,7 @@
       "binary": "build/net4d1-harness-v1/net4d1_start.js",
       "fixture": "build/net4d1-start-fixture-v1",
       "sha256": {
-        "experiments/net1/relay.cjs": "d9b4c942eeaa1d17fa58c5297a24edc4b50b894c100613ed81a5a8e8adfffdea",
+        "experiments/net1/relay.cjs": "57714bfbdfc2b5034b18437e5964e504fa3a7160219c7ab949b5b5c03950bc19",
         "experiments/net4d1/relay.cjs": "163ef3dc9e891b3e93adeac1ebfe0f7b8aeea16fbc102a9fce28690c76a88275",
         "scripts/run-net4d1-start.cjs": "184b8da54cbea12023d0f85f8ee2df3c901a73e1e35fc4b1743ff56ffd477b63",
         "build/net4d1-harness-v1/net4d1_start.js": "a340f0e6652b6e917ee30a0988c35157e01a62c84e883493f0b3cb56b3156311",
@@ -23,7 +23,7 @@
       "runner": "scripts/run-net4a-transport.cjs",
       "binary": "build/net4a-transport-v1/net4a_transport.js",
       "sha256": {
-        "experiments/net1/relay.cjs": "d9b4c942eeaa1d17fa58c5297a24edc4b50b894c100613ed81a5a8e8adfffdea",
+        "experiments/net1/relay.cjs": "57714bfbdfc2b5034b18437e5964e504fa3a7160219c7ab949b5b5c03950bc19",
         "experiments/net4d1/relay.cjs": "163ef3dc9e891b3e93adeac1ebfe0f7b8aeea16fbc102a9fce28690c76a88275",
         "scripts/run-net4a-transport.cjs": "c139c62018d3a9f959208b8bc93d115724add5f87b84759177c3568566451827",
         "build/net4a-transport-v1/net4a_transport.js": "47c67c5058f7f79d5d526b7285414198b882a575b3c1e2d45327c06494d1ef13",
@@ -37,7 +37,7 @@
       "fixture": "build/net4d2b-frontend-fixture-v3",
       "assets": "local/web-data-glide3-five-fog-v1",
       "sha256": {
-        "experiments/net1/relay.cjs": "d9b4c942eeaa1d17fa58c5297a24edc4b50b894c100613ed81a5a8e8adfffdea",
+        "experiments/net1/relay.cjs": "57714bfbdfc2b5034b18437e5964e504fa3a7160219c7ab949b5b5c03950bc19",
         "experiments/net4d1/relay.cjs": "163ef3dc9e891b3e93adeac1ebfe0f7b8aeea16fbc102a9fce28690c76a88275",
         "scripts/run-net4d2b-race.cjs": "ec15e41dd85014db7b338769053300686f87c01da1aa730b33a4be28094805a1",
         "build/net4e10-matrix-net4d2b-harness-v3/net4d2b_race.js": "611198f4ab9b1205c6766cf09b17c1b9050d7e588ca79cbbfcbfcdbe4ea04d19",
@@ -58,7 +58,7 @@
       "fixture": "build/net4d5b-fixture-v2",
       "assets": "local/web-data-glide3-five-fog-v1",
       "sha256": {
-        "experiments/net1/relay.cjs": "d9b4c942eeaa1d17fa58c5297a24edc4b50b894c100613ed81a5a8e8adfffdea",
+        "experiments/net1/relay.cjs": "57714bfbdfc2b5034b18437e5964e504fa3a7160219c7ab949b5b5c03950bc19",
         "experiments/net4d1/relay.cjs": "163ef3dc9e891b3e93adeac1ebfe0f7b8aeea16fbc102a9fce28690c76a88275",
         "scripts/run-net4d5b-loading.cjs": "d7b592db923459cc2185690d686e9d227089450058b86e7d7c79391084ab1005",
         "build/net4d5b-harness-v2/net4d5b_loading.js": "df43513f1cb744ebe5297a6d45ead695702f3346ac3a2447be22c2c1a4ae5822",

@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Fingerprint and stage a NEW opt-in preview beneath the functional server."""
+"""Fingerprint a Glide3 build and optionally stage a new opt-in preview."""
 import argparse
 import json
 from pathlib import Path
+import re
 import shlex
 import shutil
 import subprocess
@@ -13,6 +14,7 @@ ROOT=Path(__file__).resolve().parents[1]
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--storage-probe',action='store_true',help='Stage isolated synthetic IDBFS tests under this new preview')
+    p.add_argument('--main-manifest',action='store_true',help='Write the main FullHD + IPX manifest without copying build artifacts')
     p.add_argument('--build',type=Path,required=True);p.add_argument('--served-directory',type=Path,required=True)
     a=p.parse_args();build=a.build.resolve();server=a.served_directory.resolve()
     if not build.is_relative_to(ROOT/'build') or not server.is_relative_to(ROOT/'build'):p.error('Ignored build directories only')
@@ -21,8 +23,14 @@ def main():
     cache={line.split(':')[0]:line.split('=',1)[1] for line in (build/'CMakeCache.txt').read_text().splitlines() if ':' in line and '=' in line and not line.startswith('//')}
     assert cache['NFS_GLIDE3_GAME_PREVIEW']=='ON'
     persistent=cache.get('NFS_GLIDE3_PERSISTENT_STORAGE')=='ON'
+    unified_ipx=cache.get('NFS_GLIDE3_IPX')=='ON'
     net1=cache.get('NFS_NET1')=='ON'
     net3=cache.get('NFS_NET3_AUTOMATIC_ROLE')=='ON'
+    net4g6b=cache.get('NFS_NET4G6B_RELAY')=='ON'
+    if a.main_manifest and (a.storage_probe or not persistent or not unified_ipx or net1
+                            or cache['NFS_WEB_FLAVOR']!='glide3-fullhd-ipx-main'
+                            or build.is_relative_to(server) or server.is_relative_to(build)):
+        p.error('The main manifest requires a separate, persistent FullHD + IPX build')
     if net1:
         assert not persistent,'NET-1 must not mount user databases'
     game=Path(cache['NFS3_MODERN_DISASSEMBLY_DIR']);driver=Path(cache['NFS_GLIDE3_GENERATED_DIR'])
@@ -52,11 +60,11 @@ def main():
     for name in ('experiments/modern-glide3/game_preview.html','experiments/modern-glide3/frame_capture.js','experiments/modern-glide3/log_download.js','experiments/modern-glide3/storage_profile.js'):
         assert (ROOT/name).stat().st_mtime_ns<=(build/'nfs3hp.html').stat().st_mtime_ns,'Launcher source newer than built HTML: '+name
     artifacts={name:fingerprint(build/name) for name in ('nfs3hp.html','nfs3hp.js','nfs3hp.wasm','nfs3hp.data','nfs3hp.html.symbols')}
-    result={'id':bid,'scope':'Real NFS startup with experimental Modern Glide3; no gameplay validation',
+    result={'id':bid,'scope':'Main Modern Glide3 FullHD + IPX' if a.main_manifest else 'Real NFS startup with experimental Modern Glide3; no gameplay validation',
         'storage':'isolated-IDBFS-glide3' if persistent else 'temporary-MEMFS-only','storageRoot':'/nfs3-glide3-user' if persistent else None,'functionalBuildUnchanged':original['id'],'artifacts':artifacts,'sources':sources,
         'gameIntegration':json.loads((game/'glide3-integration.json').read_text()),'driverManifest':fingerprint(driver/'generation-info.json'),
         'compiledHeaderDependencies':sorted(str(path.relative_to(ROOT)) for path in dependencies if path.suffix=='.h'),
-        'configuration':{'variant':'modern','profile':'glide3-game-preview','buildType':cache['CMAKE_BUILD_TYPE'],'proxyToPthread':True,'persistentStorageEnabled':persistent},
+        'configuration':{'variant':'modern','profile':cache['NFS_WEB_FLAVOR'] if a.main_manifest else 'glide3-game-preview','buildType':cache['CMAKE_BUILD_TYPE'],'proxyToPthread':True,'persistentStorageEnabled':persistent},
         'limits':['16MiB virtual TMU and texture edge256 provisional','Unsupported contracts remain fatal','No Windows visual parity or audible validation']}
     if cache.get('NFS_NET4E12C_DIAGNOSTICS')=='ON':
         from importlib.util import spec_from_file_location,module_from_spec
@@ -113,7 +121,50 @@ def main():
         module=module_from_spec(spec);spec.loader.exec_module(module)
         result['net4s2']={'scope':'All-active HOST N3 Summary33 / action4 EarlyQuit32 only','profile':module.verify(Path(cache['NFS_NET1_ADDRESS_PROFILE_DIR']))}
         for source in (ROOT/'experiments/net4s2').glob('*.h'):sources[str(source.relative_to(ROOT))]=fingerprint(source)
-    destination=server/'glide3-game-preview'/bid;destination.mkdir(parents=True,exist_ok=False)
+    if net4g6b:
+        assert net1 and net3 and not persistent and not a.storage_probe
+        witness=result['net4s2']['profile'].get('net4g6d5')
+        if witness:
+            assert bid.startswith('nfs3-net4g6d5-pause-lock-witness-')
+            for name,expected in witness['sources'].items():
+                source=ROOT/'experiments/net4g6d5'/name
+                assert fingerprint(source)==expected,name
+                sources[str(source.relative_to(ROOT))]=expected
+            assert b'nfs_net4g6d5_snapshot' in (build/'nfs3hp.js').read_bytes()
+            result['net4g6d5']=witness
+        else:
+            assert bid.startswith('nfs3-net4g6b-dynamic-relay-preview-')
+        relay='ws://127.0.0.1:8014/net1'
+        assert relay.encode() in (build/'nfs3hp.wasm').read_bytes(), 'Experimental relay missing from WASM'
+        sources['experiments/net4g6a/relay.cjs']=fingerprint(ROOT/'experiments/net4g6a/relay.cjs')
+        result['net4g6b']={'relay':relay,'maxEndpoints':8,'cardinality':'native Client-Server',
+            'temporaryMEMFS':True,'roles':'automatic native Create/Join','safariAcceptance':'pending'}
+        for section,scope in (('net4e12n','net4e12nScope'),('net4e12r','net4e12rScope'),('net4s2','net4s2Scope')):
+            result[section]['scope']=result[section]['profile'][scope]
+    if unified_ipx or cache.get('NFS_NETIPX1')=='ON':
+        assert not net1 and (unified_ipx or not persistent)
+        ipx_url = 'ws://127.0.0.1:8015/netipx1/preview'
+        if unified_ipx or cache.get('NFS_NETIPX2') == 'ON':
+            ipx_url = 'ws://127.0.0.1:8016/netipx1/ipx2'
+            path = 'scripts/prepare-net-ipx2-profile.py'
+            sources[path] = fingerprint(ROOT/path)
+        result['netIpx1']={'url':ipx_url,'capacity':4,'nativeProvider':'IPX'}
+        if unified_ipx:
+            menu=build/'generated/ipx-connect.mnu'
+            packed_offsets=re.findall(
+                r'"filename":\s*"/game/fedata/menus/connect\.mnu",\s*"start":\s*(\d+),\s*"end":\s*(\d+)',
+                (build/'nfs3hp.js').read_text())
+            assert len(packed_offsets)==1, 'Expected one active Connect Players menu in the package'
+            start,end=map(int,packed_offsets[0])
+            with (build/'nfs3hp.data').open('rb') as package:
+                package.seek(start)
+                assert package.read(end-start)==menu.read_bytes(), 'Packaged IPX menu mismatch'
+            result['netIpx1'].update(defaultProvider='IPX', tcpInMenu=False, providerMenu=fingerprint(menu))
+            sources['scripts/prepare-glide3-ipx-menu.py']=fingerprint(ROOT/'scripts/prepare-glide3-ipx-menu.py')
+        for name in ('guest.cpp','guest.h','relay.cjs','browser.js'):
+            path=ROOT/'experiments/netipx1'/name
+            sources[str(path.relative_to(ROOT))]=fingerprint(path)
+        sources['experiments/net1/relay.cjs']=fingerprint(ROOT/'experiments/net1/relay.cjs')
     if net1:
         result['net1']={'scope':'Original TCP lobby experiment only; not an authoritative simulation server',
             'relay':'ws://127.0.0.1:8002/net1','virtualHost':'10.0.0.1','roleQuery':'netRole=host or netRole=client',
@@ -196,8 +247,19 @@ def main():
             spec=spec_from_file_location('net1_address_profile',ROOT/'scripts/prepare-net1-address-profile.py')
             adapter=module_from_spec(spec);spec.loader.exec_module(adapter)
             result['net1']['addressProfile']=adapter.verify(Path(cache['NFS_NET1_ADDRESS_PROFILE_DIR']))
+        if net4g6b:
+            result['net1'].update(relay=relay,scope='Experimental native Client-Server transport')
+            result['net4b'].update(maxEndpoints=8,scope='Native lobby and automatic role baseline')
+    manifest = json.dumps(result,indent=2)+'\n'
+    if a.main_manifest:
+        out=build/'build-info.json.tmp'
+        out.write_text(manifest)
+        out.replace(build/'build-info.json')
+        print(f'{bid}: main build manifest written to {build}')
+        return
+    destination=server/'glide3-game-preview'/bid;destination.mkdir(parents=True,exist_ok=False)
     for name in artifacts:shutil.copyfile(build/name,destination/name);assert fingerprint(destination/name)==artifacts[name]
-    for out in (build/'build-info.json',destination/'build-info.json'):out.write_text(json.dumps(result,indent=2)+'\n')
+    for out in (build/'build-info.json',destination/'build-info.json'):out.write_text(manifest)
     if a.storage_probe:
         probe=destination/'storage-tests';probe.mkdir()
         names=('web_storage_test.html','web_storage_test.js','web_storage_test.wasm','web_storage_test.html.symbols')

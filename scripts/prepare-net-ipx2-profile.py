@@ -1,0 +1,263 @@
+#!/usr/bin/env python3
+"""Derive the IPX-only socket setup call from the verified Modern translation."""
+
+import argparse
+from pathlib import Path
+
+from modern_inputs import PROJECT, verify_generation
+
+CHECKPOINTS = {
+    'nfs3hp.11.cpp': (0x43f24c, 0x43f258, 0x43f26c, 0x43f287, 0x43f2d1, 0x43f30a, 0x43f314),
+    'nfs3hp.15.cpp': (0x44e4f4, 0x44e4f9),
+    'nfs3hp.21.cpp': (0x474cae, 0x474cb3),
+    'nfs3hp.25.cpp': (0x49ac7f, 0x49acb1, 0x49acc0, 0x49acc5, 0x49acd0, 0x49acea, 0x49acef, 0x49bab0,
+                      0x49bb07, 0x49bb0c, 0x49bb83, 0x49bb88, 0x49bc3b, 0x49bc40, 0x49bc5c, 0x49bc61,
+                      0x49e457, 0x49e45c, 0x49e49c, 0x49e4a1, 0x49e4b2, 0x49e4c5,
+                      0x49e4ca, 0x49e5e3, 0x49e613, 0x49e618,
+                      0x49e6e3, 0x49e6e8, 0x49e70c, 0x49e800, 0x49e876, 0x49e89b, 0x49e8b7,
+                      0x49e8cd, 0x49e8d7, 0x49e8dc, 0x49e91f, 0x49e929, 0x49e92e, 0x49e970, 0x49e9c2),
+    'nfs3hp.27.cpp': (0x4a66c0, 0x4a68d0, 0x4a69be, 0x4a6a10, 0x4a6b60, 0x4a6c33, 0x4a6c38, 0x4a6c40,
+                      0x4a6c8b, 0x4a6ccd),
+    'nfs3hp.30.cpp': (0x4c4c37, 0x4c556e, 0x4c5573, 0x4c56c7, 0x4c56cc,
+                      0x4c588d, 0x4c5892, 0x4c58af, 0x4c58b4, 0x4c58cc, 0x4c58d1, 0x4c590c, 0x4c5911,
+                      0x4c594c, 0x4c5951, 0x4c59f5, 0x4c5a0c,
+                      0x4c5a11, 0x4c5f05, 0x4c5f0a, 0x4c5f9e, 0x4c5fa3, 0x4c6429, 0x4c642e, 0x4c64c8, 0x4c64cd),
+    'nfs3hp.37.cpp': (),
+    'nfs3hp.41.cpp': (0x4f4eb0, 0x4f4ec3, 0x4f4ec6, 0x4f4ec8),
+    'nfs3hp.42.cpp': (0x4f5130, 0x4f51d7, 0x4f51da, 0x4f520d, 0x4f5212, 0x4f586d, 0x4f5870,
+                      0x4f5b22, 0x4f5b4c, 0x4f5b51, 0x4f5b69, 0x4f5e06, 0x4f5e17, 0x4f5e20,
+                      0x4f5e73, 0x4f5ebc, 0x4f5ec1, 0x4f5f79, 0x4f5f7e, 0x4f5fa0,
+                      0x4f5fb4, 0x4f5fb9, 0x4f5fbb, 0x4f6060),
+    'nfs3hp.49.cpp': (0x5127d0, 0x51283d, 0x512843, 0x512854, 0x512859, 0x512868,
+                      0x5129e0, 0x512a84, 0x512ad0, 0x512b03, 0x512b08,
+                      0x512b6d, 0x512b72, 0x512c80, 0x512ca5, 0x512d1f,
+                      0x513190, 0x513256, 0x513267, 0x51328e, 0x513293,
+                      0x5143d0, 0x514444, 0x51444d, 0x514453, 0x514458,
+                      0x51446f, 0x514474, 0x514478, 0x514551, 0x514556, 0x514601,
+                      0x514c38, 0x514ca4, 0x514d44, 0x514ec0, 0x514f4d, 0x514f52),
+    'nfs3hp.51.cpp': (0x51d270, 0x51d434, 0x51d560, 0x51d5ff, 0x51d601, 0x51d62d, 0x51d632,
+                      0x51d63f, 0x51d644, 0x51d64a, 0x51d64d, 0x51d6a0),
+}
+
+
+def adapt_socket_controls(source):
+    # Both native callers pass (SOCKET, command, u_long*) to the
+    # one-argument inet_ntoa thunk. ioctlsocket pops all 12 argument bytes.
+    for pc, encoding, command in (
+        (0x4f5d69, 'e8e2e00300', 'FIONBIO'),
+        (0x4f6060, 'e8ebdd0300', 'FIONREAD'),
+    ):
+        anchor = (f'    // {pc:08x}  {encoding}             -call 0x533e50\n'
+                  '    cpu.esp -= 4;\n'
+                  '    sub_533e50(app, cpu);')
+        if source.count(anchor) != 1:
+            raise ValueError(f'Pinned IPX {command} call changed')
+        source = source.replace(anchor, anchor.replace('sub_533e50(', 'sub_533dfc('))
+    return source
+
+
+def observe_discovery(source, part):
+    for pc in CHECKPOINTS[part]:
+        marker = f'    // {pc:08x}  '
+        if source.count(marker) != 1:
+            raise ValueError(f'Pinned IPX discovery checkpoint changed: {pc:x}')
+        limit = 384 if pc in (0x4a6b60, 0x4a6c33, 0x4a6c8b, 0x4a6ccd) else 4
+        source = source.replace(marker,
+            '    {\n'
+            '        static std::atomic<unsigned> observed{0};\n'
+            f'        if (observed.fetch_add(1, std::memory_order_relaxed) < {limit})\n'
+            f'            netipx1::discoveryCheckpoint(app, cpu, 0x{pc:x});\n'
+            '    }\n' + marker)
+    return '#include <atomic>\n#include "guest.h"\n' + source
+
+
+def observe_tick_wait(source, part):
+    scoped_calls = {
+        'nfs3hp.49.cpp': (
+                (0x51446f, 'e8ac32fdff', 0x4e7720, 'DiscoveryWaitScope trace(app, cpu, netipx1::IpxWaitPurpose::Discovery)'),
+                (0x51328e, 'e88d44fdff', 0x4e7720, 'DiscoveryWaitScope trace(app, cpu, netipx1::IpxWaitPurpose::Connect)'),
+                (0x514551, 'e83aecffff', 0x513190, 'ClientJoinScope trace(app, cpu)')),
+        'nfs3hp.51.cpp': (
+                (0x51d63f, 'e8dca0fcff', 0x4e7720, 'DiscoveryWaitScope trace(app, cpu, netipx1::IpxWaitPurpose::PeerSetup)'),),
+    }
+    if part in scoped_calls:
+        for pc, encoding, callee, scope in scoped_calls[part]:
+            call = f'    // {pc:08x}  {encoding}             -call 0x{callee:x}\n'
+            anchor = call + f'    cpu.esp -= 4;\n    sub_{callee:x}(app, cpu);'
+            witness = (call + '    {\n'
+                       f'        netipx1::{scope};\n'
+                       '        cpu.esp -= 4;\n'
+                       f'        sub_{callee:x}(app, cpu);\n'
+                       '    }')
+            if source.count(anchor) != 1:
+                raise ValueError(f'Pinned IPX tick wait CALL changed: {pc:x}')
+            source = source.replace(anchor, witness)
+        return source
+    elif part == 'nfs3hp.37.cpp':
+        anchor = '    // 004e772d  a1a4c17900             -mov eax, dword ptr [0x79c1a4]'
+        witness = '    netipx1::discoveryWaitCheckpoint(app, cpu, 0x4e772d);\n' + anchor
+    else:
+        return source
+    if source.count(anchor) != 1:
+        raise ValueError('Pinned IPX tick wait boundary changed')
+    return source.replace(anchor, witness)
+
+
+def admit_lobby_join(source):
+    marker = '    // 0049e929  e8827c0000             -call 0x4a65b0\n'
+    anchor = marker + '    cpu.esp -= 4;\n    sub_4a65b0(app, cpu);'
+    if source.count(anchor) != 1:
+        raise ValueError('Pinned IPX lobby Join CALL changed')
+    return source.replace(anchor, '    netipx1::lobbyJoinCheckpoint(app, cpu);\n' + anchor)
+
+def admit_barriers(source, part):
+    calls = {
+        'nfs3hp.15.cpp': ((0x44e4f4, 'e817850500'),),
+        'nfs3hp.21.cpp': ((0x474cae, 'e85d1d0300'),),
+        'nfs3hp.25.cpp': ((0x49acb1, 'e85abd0000'), (0x49acc0, 'e84bbd0000'),
+                         (0x49bb07, 'e804af0000'), (0x49bb83, 'e888ae0000'),
+                         (0x49bc3b, 'e8d0ad0000'), (0x49bc5c, 'e8afad0000'),
+                         (0x49acea, 'e821bd0000')),
+        'nfs3hp.30.cpp': ((0x4c556e, 'e89d14feff'), (0x4c56c7, 'e84413feff'), (0x4c588d, 'e87e11feff'),
+                         (0x4c58af, 'e85c11feff'), (0x4c58cc, 'e83f11feff'), (0x4c590c, 'e8ff10feff'),
+                         (0x4c594c, 'e8bf10feff'), (0x4c5a0c, 'e8ff0ffeff'),
+                         (0x4c5f05, 'e8060bfeff'), (0x4c5f9e, 'e86d0afeff'),
+                         (0x4c6429, 'e8e205feff'), (0x4c64c8, 'e84305feff')),
+    }
+    for pc, encoding in calls.get(part, ()):
+        call = f'    // {pc:08x}  {encoding}             -call 0x4a6a10\n'
+        anchor = call + '    cpu.esp -= 4;\n    sub_4a6a10(app, cpu);'
+        replacement = (call + '    {\n'
+                       f'        netipx1::BarrierScope scope(app, cpu, 0x{pc:x});\n'
+                       '        cpu.esp -= 4;\n'
+                       '        sub_4a6a10(app, cpu);\n    }')
+        if source.count(anchor) != 1:
+            raise ValueError(f'Pinned IPX Start CALL changed: {pc:x}')
+        source = source.replace(anchor, replacement)
+    return source
+
+
+def observe_barrier_wait(source):
+    for pc, encoding in ((0x4a6ab0, '8d1436'), (0x4a6b87, 'a19a227a00')):
+        marker = f'    // {pc:08x}  {encoding} '
+        if source.count(marker) != 1:
+            raise ValueError(f'Pinned IPX barrier wait changed: {pc:x}')
+        witness = (
+            '    {\n'
+            '        static thread_local unsigned observations = 0;\n'
+            '        if (observations < 1048576) {\n'
+            '            const unsigned iteration = ++observations;\n'
+            '            if (iteration == 1 || iteration == 2 || iteration == 65536 || iteration == 1048576)\n'
+            f'                netipx1::discoveryCheckpoint(app, cpu, 0x{pc:x});\n'
+            '        }\n'
+            '    }\n'
+        )
+        admission = f'    netipx1::barrierCheckpoint(app, cpu, 0x{pc:x});\n'
+        source = source.replace(marker, witness + admission + marker)
+    return source
+
+
+def observe_race_input(source):
+    # The original guest owns these cursors. Each sample runs before its pinned
+    # instruction while the same translated execution still owns the VM.
+    callsites = (
+        (0x4c61c6, '5f', 31, 'local', 'u32(0x7d5718)', '0x7d36e6'),
+        (0x4c6790, '013c9d18577d00', 32, 'uint32_t(cpu.ebx)', 'cursor', 'u32(cpu.ebp - 4)'),
+        (0x4c6945, '57', 33, 'uint32_t(cpu.edx)', 'u32(0x7d5718) - 1', 'uint32_t(cpu.esi)'),
+        (0x4c65ea, '8b45fc', 34, 'uint32_t(cpu.ebx)', 'cursor', '0x7d3714 + 512 * slot + 4 * (cursor & 127)'),
+        (0x4c680e, '5f', 37, 'uint32_t(cpu.edx)', 'u32(0x7d5714)', '0x7d36f0 + 4 * slot'),
+    )
+    for pc, encoding, stage, slot, frame, address in callsites:
+        marker = f'    // {pc:08x}  {encoding} '
+        if source.count(marker) != 1:
+            raise ValueError(f'Pinned IPX input observation changed: {pc:x}')
+        host = '!= 0' if stage in (32, 33, 37) else '== 0'
+        witness = (
+            '    if (win32::pauseaudit::drivingInput()) {\n'
+            '        const auto u32 = [&](uint32_t addr) { return app->getMemory<uint32_t>(addr); };\n'
+            f'        if (u32(0x6fd3b0) > 1 && u32(0x7a22e4) == 1 && app->getMemory<uint16_t>(0x7a22da) {host}) {{\n'
+            + ('            const auto local = u32(0x6fd4f4);\n' if stage == 31 else '')
+            + f'            const auto slot = {slot};\n'
+            '            if (slot < 8 && slot < u32(0x6fd514)) {\n'
+            + ('                const auto cursor = u32(0x7d5718 + 4 * slot);\n' if stage in (32, 34) else '')
+            + f'                const uint32_t address = {address};\n'
+            '                if (win32::MemMap::containsRange(address, 4))\n'
+            f'                    win32::pauseaudit::ipxInputSample({stage}, slot, {frame}, u32(address), u32(0x7d5714));\n'
+            '            }\n'
+            '        }\n'
+            '    }\n'
+        )
+        source = source.replace(marker, witness + marker)
+    return '#include <lib/pauseaudit.h>\n' + source
+
+
+def observe_vm_owner(source):
+    # The coarse race-loop time can include graphics calls outside 41cdc0.
+    # Wrap only exact translated CALLs and preserve their instruction order.
+    sites = ((0x4c4e93, 'e898270200', '4e7630'),
+             (0x4c50fd, 'e87eeaf5ff', '423b80'), (0x4c5128, 'e853eaf5ff', '423b80'),
+             (0x4c5227, 'e894c3f5ff', '4215c0'), (0x4c522e, 'e80d04fcff', '485640'),
+             (0x4c52f1, 'e8aa140000', '4c67a0'),
+             (0x4c5392, 'e8e912f6ff', '426680'), (0x4c5469, 'e81212f6ff', '426680'),
+             (0x4c5481, 'e8faefffff', '4c4480'))
+    for pc, encoding, target in sites:
+        call = (f'    // {pc:08x}  {encoding}             -call 0x{target}\n'
+                f'    cpu.esp -= 4;\n    sub_{target}(app, cpu);\n')
+        if source.count(call) != 1:
+            raise ValueError(f'Pinned VM owner observation changed: {pc:x}')
+        scope = ('#ifdef NFS_GLIDE3_GAME_PREVIEW\n'
+                 '    {\n'
+                 f'        win32::webperf::OwnerScope work(win32::webperf::OwnerWork::Call{target});\n'
+                 '#endif\n' + call +
+                 '#ifdef NFS_GLIDE3_GAME_PREVIEW\n    }\n#endif\n')
+        source = source.replace(call, scope)
+    return '#include <lib/webperformance.h>\n' + source
+
+
+def observe_receiver(source):
+    sites = ((0x4f5b3b, '89f0', 0), (0x4f5b42, '89c1', 1), (0x4f5b51, '85c0', 2),
+             (0x4f5b5e, '833b00', 3), (0x4f5b6b, '837b2000', 4),
+             (0x4f5b91, '8b431c', 5), (0x4f5b99, 'ebd0', 6))
+    for pc, encoding, stage in sites:
+        marker = f'    // {pc:08x}  {encoding} '
+        if source.count(marker) != 1:
+            raise ValueError(f'Pinned IPX receiver observation changed: {pc:x}')
+        source = source.replace(marker, f'    netipx1::receiverCheckpoint(app, cpu, {stage});\n' + marker)
+    dispatch = ('    // 004f5b69  ff13                   -call dword ptr [ebx]\n'
+                '    cpu.ip = app->getMemory<x86::reg32>(cpu.ebx);\n'
+                '    cpu.esp -= 4;\n'
+                '    app->dynamic_call(cpu.ip, cpu);')
+    if source.count(dispatch) != 1:
+        raise ValueError('Pinned IPX receiver callback changed: 4f5b69')
+    return source.replace(dispatch, dispatch.replace('app->dynamic_call(cpu.ip, cpu);',
+                                                     'netipx1::dispatchReceivedPacket(app, cpu);'))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('generation', type=Path)
+    parser.add_argument('output', type=Path)
+    args = parser.parse_args()
+    output = args.output.resolve()
+    source = args.generation.resolve() / output.name
+    if (output.name not in CHECKPOINTS or output.parent.name != 'net-ipx2' or
+            not output.is_relative_to(PROJECT / 'build') or output.parent == source.parent):
+        parser.error('Use a separate build/<name>/net-ipx2/ translation destination')
+    verify_generation(source.parent)
+    translation = source.read_text()
+    if source.name == 'nfs3hp.42.cpp':
+        translation = observe_receiver(adapt_socket_controls(translation))
+    translation = observe_tick_wait(observe_discovery(translation, source.name), source.name)
+    translation = admit_barriers(translation, source.name)
+    if source.name == 'nfs3hp.25.cpp':
+        translation = admit_lobby_join(translation)
+    elif source.name == 'nfs3hp.27.cpp':
+        translation = observe_barrier_wait(translation)
+    elif source.name == 'nfs3hp.30.cpp':
+        translation = observe_vm_owner(observe_race_input(translation))
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(translation)
+
+
+if __name__ == '__main__':
+    main()

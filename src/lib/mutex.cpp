@@ -53,7 +53,20 @@ bool Mutex::tryAdmissionSnapshot(AdmissionSnapshot& out) const
 
 void Mutex::lock()
 {
-    const double began = webperf::now();
+    lockImpl<true>();
+}
+
+void Mutex::lockSampledResource()
+{
+    NFS2_ASSERT(!m_admission && m_name != "ExecutionContext");
+    lockImpl<false>();
+}
+
+template<bool alwaysMeasure>
+void Mutex::lockImpl()
+{
+    const bool measure = alwaysMeasure || webperf::hasWaitCapture();
+    const double began = measure ? webperf::now() : 0.;
     SDL_LockMutex(m_mutex);
     const auto host = SDL_GetCurrentThreadID();
     const auto priorHost = m_hostOwner.load(std::memory_order_relaxed);
@@ -69,8 +82,12 @@ void Mutex::lock()
         while (ticket != m_servingTicket || m_count)
             SDL_WaitCondition(m_admission, m_mutex);
     }
-    const double acquiredAt = webperf::now();
-    webperf::sample(m_name == "ExecutionContext" ? webperf::VmWait : webperf::OtherWait, acquiredAt-began);
+    const double acquiredAt = measure ? webperf::now() : 0.;
+    const bool vm=m_name=="ExecutionContext";
+    if (measure) webperf::sample(vm ? webperf::VmWait : webperf::OtherWait, acquiredAt-began);
+#ifdef NFS_WEB_PERFORMANCE
+    if(vm && acquiredAt-began>=8)webperf::pacingSpan(webperf::VmWait,began,acquiredAt,priorHost,priorEntry);
+#endif
     if(m_admission) pauseaudit::acquired(acquiredAt-began,priorHost,priorEntry);
     NFS2_ASSERT(m_owner == 0 || m_owner == Thread::currentThreadId());
     if (m_owner == 0)
@@ -83,6 +100,9 @@ void Mutex::lock()
         m_owner = Thread::currentThreadId();
         m_hostOwner = host;
         m_ownerEntry = pauseaudit::entry();
+#ifdef NFS_WEB_PERFORMANCE
+        if(vm)webperf::ownerAcquired(acquiredAt,host,m_ownerEntry);
+#endif
         if(m_admission)pauseaudit::owner(host,m_ownerEntry);
     }
     else
@@ -102,8 +122,11 @@ void Mutex::unlock()
     {
 #ifdef NFS_WEB_PERFORMANCE
         if (m_name == "ExecutionContext") {
-            const double elapsed = webperf::now()-m_holdStart;
+            const double end=webperf::now();
+            const double elapsed=end-m_holdStart;
+            webperf::ownerReleased(end);
             webperf::sample(webperf::VmHold,elapsed);
+            if(elapsed>=16)webperf::pacingSpan(webperf::VmHold,m_holdStart,end);
             if(m_admission)pauseaudit::hold(m_hostOwner,m_ownerEntry,elapsed);
         }
 #endif
@@ -118,6 +141,21 @@ void Mutex::unlock()
     }
     nativewaitaudit::mutex(this,m_admission!=nullptr,m_hostOwner.load(),m_ownerEntry,m_count,unsigned(m_admission?m_nextTicket-m_servingTicket-(m_count?1:0):0));
     SDL_UnlockMutex(m_mutex);
+}
+
+bool Mutex::tryLockUncontendedResource()
+{
+    if (m_admission || !SDL_TryLockMutex(m_mutex)) return false;
+    if (m_count) {
+        SDL_UnlockMutex(m_mutex);
+        return false;
+    }
+    m_count = 1;
+    m_owner = Thread::currentThreadId();
+    m_hostOwner = SDL_GetCurrentThreadID();
+    m_ownerEntry = pauseaudit::entry();
+    nativewaitaudit::mutex(this,false,m_hostOwner.load(),m_ownerEntry,m_count,0);
+    return true;
 }
 
 bool Mutex::heldByCurrentThread() const

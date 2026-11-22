@@ -15,8 +15,8 @@ class Profile(unittest.TestCase):
    if name.startswith('experiments/') and (name.endswith('admission.h') or name.endswith('predicate.h')):self.assertEqual(hashlib.sha256((ROOT/name).read_bytes()).hexdigest(),h,name)
  def test_exact_call_and_guards(self):
   s=(ROOT/'experiments/net4e12r/admission.h').read_text()
-  self.assertIn('site==0x4c556e&&timeout==120&&phase==7&&count==3',s)
-  for t in ['net4d3::members','!s->outerStable','!net4e13b::current','meta.depth==1','meta.waiting!=0','hostConnections(in)','sameArchitecturalCPU(saved,c)','net1::barriers::detail::handoff(a,c)']:self.assertIn(t,s)
+  self.assertIn('site==0x4c556e&&timeout==120&&phase==7&&finishCount(count)',s)
+  for t in ['net4d3::members','!s->outerStable','!net4e13b::current','finishHostConnections(in)','net1::barriers::vm::sample(a,c,net4d3::mainEntry)','net1::barriers::vm::handoffPreservingFrame(a,c,handingOff)']:self.assertIn(t,s)
   self.assertNotRegex(s,r'getMemory<[^\n]+>\([^\n]+\)\s*=(?!=)')
  def test_opt_in_and_export(self):
   s=(ROOT/'CMakeLists.txt').read_text();self.assertRegex(s,r'option\(NFS_NET4E12R_FINISH7[^\n]+ OFF\)')

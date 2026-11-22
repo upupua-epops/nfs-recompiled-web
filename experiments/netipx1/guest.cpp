@@ -1,0 +1,996 @@
+#include "guest.h"
+
+#include <lib/mutex.h>
+#include <lib/nativewaitaudit.h>
+#include <lib/pauseaudit.h>
+#include <lib/webperformance.h>
+#include <winapi/kernel32.h>
+#include <winapi/wrapper.h>
+#include <winapi/wsock32.h>
+#include <emscripten/emscripten.h>
+#include <emscripten/threading.h>
+
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <cstdio>
+#include <cstring>
+#include <deque>
+#include <mutex>
+#include <unordered_map>
+#include <utility>
+
+namespace netipx1 {
+namespace {
+using namespace win32;
+using U = uint32_t;
+using P = Packed<void>;
+using Node = std::array<uint8_t, 6>;
+constexpr Node broadcast{255,255,255,255,255,255};
+constexpr unsigned header = 11, maxPayload = 1466, addressSize = 14;
+constexpr unsigned socketLimit = 16, queueLimit = 128;
+constexpr U peerArena = 0x7a22e8, peerRecordSize = 108, peerSlots = 7;
+constexpr U maxMachines = peerSlots + 1;
+struct Packet {
+    std::array<uint8_t, header + maxPayload> bytes{};
+    unsigned size = 0;
+    double arrivalMs = 0;
+};
+struct Socket {
+    uint16_t port = 0;
+    bool nonblocking = false, sendBroadcast = false, receiveBroadcast = true;
+    std::deque<Packet> incoming;
+};
+
+std::mutex mutex;
+std::condition_variable changed;
+std::unordered_map<U, Socket> sockets;
+std::deque<Packet> outgoing;
+bool online = false, drainScheduled = false;
+Node node{};
+U nextSocket = 0x4000;
+unsigned startups = 0, drops = 0;
+thread_local int lastError = 0;
+std::atomic<unsigned> traces{0};
+std::atomic<unsigned> joinPacketTraces{0};
+MethodPtr originalMetrics, originalReceiver;
+Packet browserBuffer;
+struct DiscoveryWait {
+    WinApplication* app = nullptr;
+    const x86::CPU* cpu = nullptr;
+    U fs = 0;
+    U stack = 0;
+    U ticks = 0;
+    unsigned iterations = 0;
+    IpxWaitPurpose purpose = IpxWaitPurpose::Discovery;
+    U setupRecord = 0;
+};
+thread_local DiscoveryWait discoveryWait;
+struct ClientJoinCall {
+    WinApplication* app = nullptr;
+    const x86::CPU* cpu = nullptr;
+    U fs = 0;
+    U stack = 0;
+};
+thread_local ClientJoinCall clientJoin;
+struct BarrierCall {
+    WinApplication* app = nullptr;
+    const x86::CPU* cpu = nullptr;
+    U fs = 0;
+    U frame = 0;
+    U site = 0;
+    U phase = 0;
+    U source = 0;
+    int role = -1;
+    bool indexed = false;
+};
+thread_local BarrierCall barrierCall;
+std::atomic<unsigned> discoveryHandoffTraces{0};
+std::atomic<unsigned> joinHandoffTraces{0};
+std::atomic<unsigned> setupHandoffTraces{0};
+std::array<std::atomic<unsigned>,peerSlots> setupRecordTraces{};
+std::atomic<unsigned> lobbyJoinHandoffTraces{0};
+std::atomic<unsigned> discoveryWaitTraces{0};
+std::atomic<unsigned> joinWaitTraces{0};
+std::atomic<unsigned> setupWaitTraces{0};
+std::atomic<unsigned> blockingWaitTraces{0};
+std::array<std::array<std::atomic<unsigned>,maxMachines>,34> barrierHandoffTraces{};
+unsigned ingressTraces = 0;
+
+struct ReceiverDispatch {
+    WinApplication* app;
+    const x86::CPU* cpu;
+    U fs;
+    U originalInputBuffer = 0;
+    unsigned pendingAtReceive = 0;
+    unsigned fastEntersRemaining = 0;
+    bool inside = false;
+};
+thread_local ReceiverDispatch* receiverDispatch = nullptr;
+
+bool liveHostInput(const ReceiverDispatch& scope) {
+    const auto* cpu = scope.cpu;
+    auto* app = scope.app;
+    return !cpu->terminate && U(cpu->efs) == scope.fs &&
+        app->getMemory<U>(0x55e71c) == 1 && app->getMemory<U>(0x7a22e4) == 1 &&
+        app->getMemory<uint16_t>(0x7a22da) != 0 && app->getMemory<uint16_t>(0x7a22dc) == 0 &&
+        app->getMemory<uint16_t>(0x7a2278) == 0 && app->getMemory<U>(0x560100) != 0 &&
+        int32_t(app->getMemory<U>(0x6fd3b0)) > 1 && app->executionContextHeld(*cpu);
+}
+
+struct DrainCounters {
+    std::atomic<unsigned> enqueued{0}, popped{0}, fionread{0}, readable{0}, polls{0}, ready{0};
+};
+DrainCounters drainCounters;
+
+#ifdef NFS_WEB_PERFORMANCE
+struct ReceiverTiming {
+    struct Segment { unsigned count = 0; double wall = 0, vm = 0, other = 0, maximum = 0; };
+    struct Lock { U address = 0; unsigned segment = 0, enters = 0, leaves = 0; double vmEnter = 0, vmLeave = 0, other = 0; };
+    std::array<Segment,7> segments{};
+    std::array<Lock,12> locks{};
+    webperf::WaitCapture wait;
+    unsigned stage = 0;
+    U callback = 0;
+    webperf::WaitCapture lockBefore;
+    double last = emscripten_get_now(), window = last;
+    unsigned waits = 0, denied = 0;
+    unsigned retained = 0, fastEnters = 0, ages = 0;
+    double maxAge = 0;
+    double socketWait = 0, socketVM = 0;
+};
+thread_local ReceiverTiming* receiverTiming = nullptr;
+
+void drainCriticalSection(WinApplication* app, const x86::CPU& cpu, unsigned event, Mutex**, Mutex*) {
+    auto* audit = receiverTiming;
+    if (!audit) return;
+    if (event == 1 || event == 6) audit->lockBefore = audit->wait;
+    if (event != 5 && event != 10) return;
+    const U address = app->getMemory<U>(cpu.esp + 4);
+    for (auto& entry : audit->locks) {
+        if (entry.address && (entry.address != address || entry.segment != audit->stage)) continue;
+        entry.address = address;
+        entry.segment = audit->stage;
+        if (event == 5) { ++entry.enters; entry.vmEnter += audit->wait.vm - audit->lockBefore.vm; }
+        else { ++entry.leaves; entry.vmLeave += audit->wait.vm - audit->lockBefore.vm; }
+        entry.other += audit->wait.other - audit->lockBefore.other;
+        return;
+    }
+}
+#endif
+
+int fail(int error) {
+    lastError = error;
+    return -1;
+}
+bool range(U address, size_t bytes) {
+    return address && MemMap::containsRange(address, U(bytes));
+}
+bool peerRecordMapped(U record) {
+    return record >= peerArena && record - peerArena < peerSlots * peerRecordSize &&
+           (record - peerArena) % peerRecordSize == 0 && range(record, peerRecordSize);
+}
+bool peerSetupContext(WinApplication* app, const x86::CPU& cpu) {
+    const U record = cpu.esi;
+    return cpu.ebp == 0 && peerRecordMapped(record) &&
+           app->getMemory<U>(record + 4) == 0x56ac28 &&
+           app->getMemory<U>(record + 0x18) == 0x4f50b0;
+}
+uint8_t* memory(WinApplication* app, U address) {
+    return &app->getMemory<uint8_t>(address);
+}
+uint16_t portAt(const uint8_t* p) {
+    return uint16_t(p[0] << 8 | p[1]);
+}
+void putPort(uint8_t* p, uint16_t port) {
+    p[0] = uint8_t(port >> 8);
+    p[1] = uint8_t(port);
+}
+Node nodeAt(const uint8_t* p) {
+    Node result;
+    std::copy_n(p, result.size(), result.begin());
+    return result;
+}
+void putAddress(uint8_t* p, const Node& address, uint16_t port) {
+    std::memset(p, 0, addressSize);
+    p[0] = 6;
+    std::copy(address.begin(), address.end(), p + 6);
+    putPort(p + 12, port);
+}
+bool validAddress(WinApplication* app, U address, int length, bool allowBroadcastNetwork = false) {
+    if (length < int(addressSize) || !range(address, addressSize)) return false;
+    const auto* p = memory(app, address);
+    if (p[0] != 6 || p[1] != 0) return false;
+    const bool localNetwork = std::all_of(p + 2, p + 6, [](uint8_t value) { return value == 0; });
+    // EA SAP sends to the all-networks, all-nodes broadcast address.
+    const bool wildcardBroadcast = allowBroadcastNetwork &&
+        std::all_of(p + 2, p + 12, [](uint8_t value) { return value == 0xff; });
+    return localNetwork || wildcardBroadcast;
+}
+void trace(const char* operation, const Packet& packet, const x86::CPU& cpu) {
+    if (traces.fetch_add(1) < 36)
+        std::printf("[netipx1] %s srcPort=%04x dstPort=%04x size=%u broadcast=%u fs=%x\n",
+                    operation, portAt(packet.bytes.data()+6), portAt(packet.bytes.data()+8),
+                    packet.size-header, packet.bytes[10], unsigned(cpu.efs));
+}
+
+bool joinPacket(const Packet& packet) {
+    return packet.size == header + 140 || packet.size == header + 36 || packet.size == header + 14;
+}
+
+void traceJoinPacket(const char* operation, const Packet& packet, const Node& local,
+                     bool egress, U handle, U fs, int result, int error) {
+    if (!joinPacket(packet) || joinPacketTraces.fetch_add(1, std::memory_order_relaxed) >= 64) return;
+    const Node remote = nodeAt(packet.bytes.data());
+    const Node& src = egress ? local : remote;
+    const Node& dst = egress ? remote : local;
+    U id = 2166136261u;
+    for (unsigned i = header; i < packet.size; ++i) id = (id ^ packet.bytes[i]) * 16777619u;
+    std::printf("[netipx2] Join packet %s src=%02x%02x%02x%02x%02x%02x:%04x dst=%02x%02x%02x%02x%02x%02x:%04x size=%u id=%08x socket=%x fs=%x result=%d wsa=%d ms=%.3f\n",
+                operation, src[0], src[1], src[2], src[3], src[4], src[5], portAt(packet.bytes.data()+6),
+                dst[0], dst[1], dst[2], dst[3], dst[4], dst[5], portAt(packet.bytes.data()+8),
+                packet.size-header, id, handle, fs, result, error, emscripten_get_now());
+}
+
+bool portUsed(uint16_t port) {
+    return std::any_of(sockets.begin(), sockets.end(), [port](const auto& item) { return item.second.port == port; });
+}
+uint16_t freePort() {
+    uint16_t port = 0x4000;
+    while (portUsed(port)) ++port;
+    return port;
+}
+// Sample original CLIENT input datagrams under the existing queue mutex.
+// The witness retains only scalar identities and counts.
+bool clientInputDatagram(const Packet& packet) {
+    const auto* data = packet.bytes.data() + header;
+    constexpr std::array<uint8_t,6> inputHeader{0xea, 0x64, 0x61, 0x74, 0xfe, 0x06};
+    return packet.size == header + 16 && !packet.bytes[10] && data[10] == 6 &&
+        std::equal(inputHeader.begin(), inputHeader.end(), data);
+}
+
+void traceInputQueue(unsigned stage, const Packet& packet, size_t pending) {
+    if (!pauseaudit::drivingInput() || !clientInputDatagram(packet)) return;
+    const auto* data = packet.bytes.data() + header;
+    const auto* rawNode = packet.bytes.data();
+    if (rawNode[0] != 2 || rawNode[1]) return;
+    const auto readBigEndian = [](const uint8_t* bytes) {
+        return U(bytes[0]) << 24 | U(bytes[1]) << 16 | U(bytes[2]) << 8 | U(bytes[3]);
+    };
+    const U sender = readBigEndian(rawNode + 2);
+    const U axes = U(data[12]) | U(data[13]) << 8 | U(data[14]) << 16;
+    struct Witness { U node = 0, axes = 0; };
+    static std::array<std::array<Witness,socketLimit>,2> witnesses{};
+    auto& samples = witnesses[stage - 35];
+    for (auto& sample : samples) {
+        if (sample.node && sample.node != sender) continue;
+        if (sample.axes != axes)
+            pauseaudit::event(stage, sender, readBigEndian(data + 6), uint64_t(pending) << 32 | axes);
+        sample = {sender,axes};
+        break;
+    }
+}
+// Main-thread producers hold only this queue lock. No guest call or VM acquisition.
+U deliver(const Packet& packet) {
+    const auto port = portAt(packet.bytes.data() + 8);
+    for (auto& item : sockets) {
+        auto& socket = item.second;
+        if (socket.port != port || (packet.bytes[10] && !socket.receiveBroadcast)) continue;
+        if (socket.incoming.size() >= queueLimit) {
+            if (++drops == 1) std::puts("[netipx1] receive queue full");
+            return 0;
+        }
+        socket.incoming.push_back(packet);
+        changed.notify_all();
+        if (pauseaudit::drivingInput()) {
+            ++drainCounters.enqueued;
+            socket.incoming.back().arrivalMs = emscripten_get_now();
+        }
+        traceInputQueue(35, packet, socket.incoming.size());
+        return item.first;
+    }
+    return 0;
+}
+
+int startup(WinApplication* app, x86::CPU&, U version, P output) {
+    if (version != 0x101) return 10092;
+    if (!range(output, sizeof(wsock32::WSADATA))) return 10014;
+    std::lock_guard<std::mutex> lock(mutex);
+    if (!online) return 10091;
+    const wsock32::WSADATA data{0x101,0x101,socketLimit,maxPayload,Packed<char>(),{},{}};
+    std::memcpy(memory(app, output), &data, sizeof(data));
+    ++startups;
+    return 0;
+}
+int cleanup(WinApplication*, x86::CPU&) {
+    std::lock_guard<std::mutex> lock(mutex);
+    if (!startups) return fail(10093);
+    if (!--startups) {
+        sockets.clear();
+        changed.notify_all();
+    }
+    return 0;
+}
+int error(WinApplication*, x86::CPU&) { return lastError; }
+int openSocket(WinApplication*, x86::CPU&, int family, int type, int protocol) {
+    std::unique_lock<std::mutex> lock(mutex);
+    if (family != 6 || type != 2 || (protocol != 1000 && protocol != 0)) return fail(10047);
+    if (!startups || !online) return fail(10093);
+    if (sockets.size() >= socketLimit || nextSocket == 0x7fffffff) return fail(10055);
+    const auto handle = nextSocket++;
+    sockets.try_emplace(handle);
+    lock.unlock();
+    if (traces.fetch_add(1) < 36) std::printf("[netipx1] native AF_IPX socket=%x\n", handle);
+    return int(handle);
+}
+int closeSocket(WinApplication*, x86::CPU&, U handle) {
+    std::lock_guard<std::mutex> lock(mutex);
+    if (!sockets.erase(handle)) return fail(10038);
+    changed.notify_all();
+    return 0;
+}
+int bind(WinApplication* app, x86::CPU&, U handle, P address, int length) {
+    if (!validAddress(app, address, length)) return fail(10049);
+    auto* p = memory(app, address);
+    auto addr = nodeAt(p + 6);
+    auto port = portAt(p + 12);
+    std::lock_guard<std::mutex> lock(mutex);
+    const auto it = sockets.find(handle);
+    if (it == sockets.end()) return fail(10038);
+    if (addr != Node{} && addr != node) return fail(10049);
+    if (it->second.port) return fail(10022);
+    if (port && portUsed(port)) return fail(10048);
+    it->second.port = port ? port : freePort();
+    return 0;
+}
+int name(WinApplication* app, x86::CPU&, U handle, P address, P length) {
+    if (!range(length, 4) || app->getMemory<int>(length) < int(addressSize) || !range(address, addressSize))
+        return fail(10014);
+    std::lock_guard<std::mutex> lock(mutex);
+    const auto it = sockets.find(handle);
+    if (it == sockets.end()) return fail(10038);
+    if (!it->second.port) return fail(10022);
+    putAddress(memory(app, address), node, it->second.port);
+    app->getMemory<U>(length) = addressSize;
+    return 0;
+}
+int option(WinApplication* app, x86::CPU&, U handle, int level, int option, P value, int length) {
+    if (length < 4 || !range(value, 4)) return fail(10014);
+    const auto setting = U(app->getMemory<U>(value));
+    std::lock_guard<std::mutex> lock(mutex);
+    const auto it = sockets.find(handle);
+    if (it == sockets.end()) return fail(10038);
+    auto& socket = it->second;
+    if (level == 0xffff && option == 0x20) socket.sendBroadcast = setting != 0;
+    else if ((level == 1000 || level == 0xffff) && option == 0x400f) socket.receiveBroadcast = setting != 0;
+    // Accept the requested buffer hints against bounded queues. Packet type zero
+    // is the only IPX packet type used by this profile.
+    else if (!(level == 0xffff && (option == 0x1001 || option == 0x1002)) &&
+             !(level == 1000 && option == 0x4000 && !setting)) return fail(10042);
+    return 0;
+}
+int ioctl(WinApplication* app, x86::CPU&, U handle, U command, P arg) {
+    if (!range(arg, 4)) return fail(10014);
+    std::lock_guard<std::mutex> lock(mutex);
+    const auto it = sockets.find(handle);
+    if (it == sockets.end()) return fail(10038);
+    if (command == 0x8004667e) it->second.nonblocking = U(app->getMemory<U>(arg)) != 0;
+    else if (command == 0x4004667f) {
+        if (pauseaudit::drivingInput()) {
+            ++drainCounters.fionread;
+            if (!it->second.incoming.empty()) ++drainCounters.readable;
+        }
+        app->getMemory<U>(arg) = it->second.incoming.empty() ? 0 : it->second.incoming.front().size - header;
+    }
+    else return fail(10022);
+    changed.notify_all();
+    return 0;
+}
+
+int send(WinApplication* app, x86::CPU& cpu, U handle, P buffer, int length, int flags, P address, int lengthTo) {
+    webperf::OwnerScope work(webperf::OwnerWork::IpxSend);
+    if (length < 0 || length > int(maxPayload)) return fail(10040);
+    if ((length && !range(buffer, length)) || !validAddress(app, address, lengthTo, true)) return fail(10014);
+    if (flags) return fail(10045);
+    auto* p = memory(app, address);
+    const Node destination = nodeAt(p + 6);
+    const auto port = portAt(p + 12);
+    if (!port) return fail(10049);
+    Packet packet;
+    packet.size = header + unsigned(length);
+    std::copy(destination.begin(), destination.end(), packet.bytes.begin());
+    putPort(packet.bytes.data() + 8, port);
+    if (length) std::memcpy(packet.bytes.data() + header, memory(app, buffer), length);
+    bool requestDrain = false;
+    Node local{};
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        const auto it = sockets.find(handle);
+        if (it == sockets.end()) return fail(10038);
+        if (!online) return fail(10050);
+        if (destination == broadcast && !it->second.sendBroadcast) return fail(10013);
+        if (!it->second.port) it->second.port = freePort();
+        if (joinPacket(packet)) local = node;
+        putPort(packet.bytes.data() + 6, it->second.port);
+        if (destination == node) deliver(packet);
+        else {
+            if (outgoing.size() >= queueLimit) return fail(10055);
+            outgoing.push_back(packet);
+            requestDrain = !drainScheduled;
+            drainScheduled = true;
+        }
+    }
+    if (requestDrain) MAIN_THREAD_ASYNC_EM_ASM({ Module.netIpxDrain(); });
+    packet.bytes[10] = destination == broadcast;
+    trace("sendto", packet, cpu);
+    traceJoinPacket("sendto", packet, local, true, handle, cpu.efs, length, 0);
+    return length;
+}
+
+// Guest address scalars only cross this wait. The queue mutex is released
+// before touching VM ownership or the graphics retirement hook.
+template<typename Predicate>
+bool wait(WinApplication* app, x86::CPU& cpu, std::unique_lock<std::mutex>& lock, Predicate ready,
+          const std::chrono::steady_clock::time_point* deadline = nullptr) {
+    Mutex* vm = app->getMemory<Mutex*>(cpu.efs + 8);
+    Mutex::AdmissionSnapshot meta;
+    lock.unlock();
+    const bool held = vm && app->executionContextHeld(cpu);
+    const bool sampled = held && vm->tryAdmissionSnapshot(meta);
+    if (!sampled || meta.depth != 1) {
+#ifdef NFS_WEB_PERFORMANCE
+        if (receiverTiming) ++receiverTiming->denied;
+#endif
+        if (blockingWaitTraces.fetch_add(1, std::memory_order_relaxed) < 12)
+            std::printf("[netipx1] socket wait denied fs=%x ip=%x esp=%x held=%u sampled=%u owner=%x depth=%u waiting=%u ms=%.3f\n",
+                        unsigned(cpu.efs), unsigned(cpu.ip), unsigned(cpu.esp), held, sampled,
+                        meta.ownerEntry, meta.depth, meta.waiting, emscripten_get_now());
+        lock.lock();
+        return false;
+    }
+    app->unlockContext(cpu);
+    lock.lock();
+#ifdef NFS_WEB_PERFORMANCE
+    const double readyStart = receiverTiming ? emscripten_get_now() : 0;
+#endif
+    if (deadline) changed.wait_until(lock, *deadline, ready);
+    else changed.wait(lock, ready);
+    lock.unlock();
+#ifdef NFS_WEB_PERFORMANCE
+    const double readyEnd = receiverTiming ? emscripten_get_now() : 0;
+#endif
+    app->lockContext(cpu);
+#ifdef NFS_WEB_PERFORMANCE
+    if (receiverTiming) {
+        ++receiverTiming->waits;
+        receiverTiming->socketWait += readyEnd - readyStart;
+        receiverTiming->socketVM += emscripten_get_now() - readyEnd;
+    }
+#endif
+    lock.lock();
+    return !cpu.terminate;
+}
+int receive(WinApplication* app, x86::CPU& cpu, U handle, P buffer, int length, int flags, P address, P lengthFrom) {
+    if (length < 0 || (length && !range(buffer, length))) return fail(10014);
+    if (flags & ~2) return fail(10045);
+    auto validOutput = [&] {
+        return !address || (range(lengthFrom, 4) && app->getMemory<int>(lengthFrom) >= int(addressSize) &&
+                            range(address, addressSize));
+    };
+    if (!validOutput()) return fail(10014);
+    std::unique_lock<std::mutex> lock(mutex);
+    auto ready = [&] {
+        const auto it = sockets.find(handle);
+        return !online || it == sockets.end() || it->second.nonblocking || !it->second.incoming.empty();
+    };
+    while (!ready())
+        if (!wait(app, cpu, lock, ready)) return fail(10004);
+    if (!validOutput() || (length && !range(buffer, length))) return fail(10014);
+    const auto it = sockets.find(handle);
+    if (it == sockets.end()) return fail(10038);
+    if (!online) return fail(10050);
+    auto& queue = it->second.incoming;
+    if (queue.empty()) return fail(10035);
+    const Packet packet = queue.front();
+    const auto pending = queue.size();
+    const Node local = joinPacket(packet) ? node : Node{};
+    if (!(flags & 2)) {
+        traceInputQueue(36, packet, queue.size());
+        queue.pop_front();
+        if (pauseaudit::drivingInput()) ++drainCounters.popped;
+#ifdef NFS_WEB_PERFORMANCE
+        if (auto* audit = receiverTiming; audit && packet.arrivalMs) {
+            audit->maxAge = std::max(audit->maxAge, emscripten_get_now() - packet.arrivalMs);
+            ++audit->ages;
+        }
+#endif
+    }
+    lock.unlock();
+    const int amount = int(packet.size - header);
+    const auto copied = std::min(length, amount);
+    if (copied) std::memcpy(memory(app, buffer), packet.bytes.data() + header, copied);
+    if (address) {
+        putAddress(memory(app, address), nodeAt(packet.bytes.data()), portAt(packet.bytes.data() + 6));
+        app->getMemory<U>(lengthFrom) = addressSize;
+    }
+    trace("recvfrom", packet, cpu);
+    traceJoinPacket(flags & 2 ? "recvfrom-peek" : "recvfrom", packet, local, false, handle, cpu.efs,
+                    length < amount ? -1 : amount, length < amount ? 10040 : 0);
+    if (auto* scope = receiverDispatch; scope && scope->cpu == &cpu && !scope->inside && !flags &&
+        length >= amount && clientInputDatagram(packet)) {
+        scope->originalInputBuffer = buffer;
+        scope->pendingAtReceive = pending;
+    }
+    return length < amount ? fail(10040) : amount;
+}
+
+int select(WinApplication* app, x86::CPU& cpu, int, P readers, P writers, P errors, P timeout) {
+    // The probed IPX provider blocks in recvfrom. A zero-time read poll
+    // is also used by the frontend. Validate the Win32 fd_set layout.
+    if (writers || errors) return fail(10045);
+    if (!range(readers, 4) || (timeout && !range(timeout, 8))) return fail(10014);
+    const auto count = U(app->getMemory<U>(readers));
+    if (count > 64 || !range(readers, 4 + count*4)) return fail(10014);
+    std::array<U, 64> input{}, output{};
+    std::memcpy(input.data(), memory(app, U(readers)+4), count*4);
+    const int seconds = timeout ? int(app->getMemory<int>(timeout)) : 0;
+    const int micros = timeout ? int(app->getMemory<int>(U(timeout)+4)) : 0;
+    if (seconds < 0 || micros < 0 || micros >= 1000000) return fail(10022);
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(seconds) + std::chrono::microseconds(micros);
+    std::unique_lock<std::mutex> lock(mutex);
+    unsigned found = 0;
+    int failure = 0;
+    auto ready = [&] {
+        found = 0;
+        if (!online) { failure = 10050; return true; }
+        for (unsigned i = 0; i < count; ++i) {
+            const auto it = sockets.find(input[i]);
+            if (it == sockets.end()) { failure = 10038; return true; }
+            if (!it->second.incoming.empty()) output[found++] = input[i];
+        }
+        return found != 0;
+    };
+    if (!ready() && (!timeout || seconds || micros) &&
+        !wait(app, cpu, lock, ready, timeout ? &deadline : nullptr)) return fail(10004);
+    ready();
+    if (pauseaudit::drivingInput()) {
+        ++drainCounters.polls;
+        if (found) ++drainCounters.ready;
+    }
+    if (failure) return fail(failure);
+    if (!range(readers, 4 + count*4)) return fail(10014);
+    app->getMemory<U>(readers) = found;
+    std::memcpy(memory(app, U(readers)+4), output.data(), found*4);
+    return int(found);
+}
+void metrics(WinApplication* app, x86::CPU& cpu) {
+    if (app->getMemory<int>(cpu.esp + 4) != 63) {
+        originalMetrics(app, cpu);
+        return;
+    }
+    cpu.eax = 1;
+    cpu.esp += 8;
+}
+void receiver(WinApplication* app, x86::CPU& cpu) {
+    webperf::OwnerScope work(webperf::OwnerWork::IpxReceive);
+    if (traces.fetch_add(1) < 36) std::printf("[netipx1] native RX entry=4f5b10 fs=%x\n", unsigned(cpu.efs));
+    ReceiverDispatch dispatch{app, &cpu, U(cpu.efs)};
+    auto* priorDispatch = std::exchange(receiverDispatch, &dispatch);
+#ifdef NFS_WEB_PERFORMANCE
+    if (pauseaudit::drivingInput()) {
+        nativewaitaudit::CsHook unused = nullptr;
+        nativewaitaudit::csHook.compare_exchange_strong(unused, drainCriticalSection);
+        ReceiverTiming witness;
+        auto* priorCapture = webperf::exchangeWaitCapture(&witness.wait);
+        receiverTiming = &witness;
+        originalReceiver(app, cpu);
+        receiverTiming = nullptr;
+        webperf::exchangeWaitCapture(priorCapture);
+    } else
+#endif
+        originalReceiver(app, cpu);
+    receiverDispatch = priorDispatch;
+}
+
+bool scopedSection(WinApplication* app, x86::CPU& cpu, Mutex** storage) {
+    const auto* scope = receiverDispatch;
+    return scope && scope->inside && scope->app == app && scope->cpu == &cpu && liveHostInput(*scope) &&
+        storage && *storage && *storage != app->getMemory<Mutex*>(cpu.efs + 8);
+}
+
+void enterCriticalSection(WinApplication* app, x86::CPU& cpu, Mutex** storage) {
+    auto* scope = receiverDispatch;
+    if (scope && scope->fastEntersRemaining && scopedSection(app, cpu, storage)) {
+        const U address = app->getMemory<U>(cpu.esp + 4);
+        // Keep the original outer dispatch admission. Contended and recursive
+        // sections keep the complete Win32 path regardless of queue depth.
+        if (address != app->getMemory<U>(0x566dfc)) {
+            nativewaitaudit::cs(app,cpu,1,storage,*storage);
+            if ((*storage)->tryLockUncontendedResource()) {
+                --scope->fastEntersRemaining;
+                nativewaitaudit::cs(app,cpu,5,storage,*storage);
+#ifdef NFS_WEB_PERFORMANCE
+                if (receiverTiming) ++receiverTiming->fastEnters;
+#endif
+                return;
+            }
+        }
+    }
+    kernel32::EnterCriticalSection(app, cpu, storage);
+}
+
+void leaveCriticalSection(WinApplication* app, x86::CPU& cpu, Mutex** storage) {
+    if (!scopedSection(app, cpu, storage) || !(*storage)->heldByCurrentThread()) {
+        kernel32::LeaveCriticalSection(app, cpu, storage);
+        return;
+    }
+    // The guest releases the same Win32 section without a second VM admission.
+    nativewaitaudit::cs(app,cpu,6,storage,*storage);
+    (*storage)->unlock();
+    nativewaitaudit::cs(app,cpu,7,storage,*storage);
+    nativewaitaudit::cs(app,cpu,10,storage,*storage);
+#ifdef NFS_WEB_PERFORMANCE
+    if (receiverTiming) ++receiverTiming->retained;
+#endif
+}
+}
+
+void dispatchReceivedPacket(WinApplication* app, x86::CPU& cpu) {
+    auto* scope = receiverDispatch;
+    if (scope && !scope->inside && scope->app == app && scope->cpu == &cpu &&
+        scope->originalInputBuffer && U(cpu.edx) + 0x18 == scope->originalInputBuffer &&
+        cpu.ip == 0x4f53f0 && liveHostInput(*scope)) {
+        scope->inside = true;
+        // Limit consecutive fast acquisitions to one bounded dispatch when
+        // an actual socket backlog is present. The outer admission stays FIFO.
+        scope->fastEntersRemaining = scope->pendingAtReceive > 1 ? 16 : 0;
+        app->dynamic_call(cpu.ip, cpu);
+        scope->inside = false;
+        scope->fastEntersRemaining = 0;
+        return;
+    }
+    app->dynamic_call(cpu.ip, cpu);
+}
+
+void receiverCheckpoint(WinApplication* app, const x86::CPU& cpu, unsigned stage) {
+    if (stage == 0 && receiverDispatch) receiverDispatch->originalInputBuffer = 0;
+#ifdef NFS_WEB_PERFORMANCE
+    auto* audit = receiverTiming;
+    if (!audit) return;
+    const double now = emscripten_get_now();
+    const double elapsed = now - audit->last;
+    auto& segment = audit->segments[audit->stage];
+    const auto measured = std::exchange(audit->wait, {});
+    ++segment.count;
+    segment.wall += elapsed;
+    segment.vm += measured.vm;
+    segment.other += measured.other;
+    segment.maximum = std::max(segment.maximum, elapsed);
+    audit->stage = stage;
+    audit->last = now;
+    if (stage == 3) audit->callback = app->getMemory<U>(cpu.ebx);
+    if (stage != 0 || now - audit->window < 1000) return;
+    const auto parts = std::exchange(audit->segments, {});
+    // Assemble one line before publishing to the browser log.
+    char detail[384]{};
+    size_t used = 0;
+    for (unsigned i = 0; i < parts.size(); ++i) {
+        const auto& p = parts[i];
+        const int n = std::snprintf(detail + used, sizeof(detail) - used, " %u:%u/%.2f/%.2f/%.2f/%.2f",
+            i, p.count, p.wall, p.vm, p.other, p.maximum);
+        if (n < 0 || size_t(n) >= sizeof(detail) - used) break;
+        used += n;
+    }
+    std::printf("[ipx-drain] fs=%x from=%.2f until=%.2f enq=%u pop=%u fion=%u readable=%u select=%u ready=%u wait=%u denied=%u socketWait=%.2f socketVM=%.2f%s\n",
+        unsigned(cpu.efs), audit->window, now, drainCounters.enqueued.exchange(0), drainCounters.popped.exchange(0),
+        drainCounters.fionread.exchange(0), drainCounters.readable.exchange(0), drainCounters.polls.exchange(0),
+        drainCounters.ready.exchange(0), audit->waits, audit->denied, audit->socketWait, audit->socketVM, detail);
+    used = 0;
+    detail[0] = 0;
+    for (const auto& lock : std::exchange(audit->locks, {})) {
+        if (!lock.address) continue;
+        const int n = std::snprintf(detail + used, sizeof(detail) - used, " %u:%x/%u/%u/%.2f/%.2f/%.2f",
+            lock.segment, lock.address, lock.enters, lock.leaves, lock.vmEnter, lock.vmLeave, lock.other);
+        if (n < 0 || size_t(n) >= sizeof(detail) - used) break;
+        used += n;
+    }
+    std::printf("[ipx-drain-cs] fs=%x until=%.2f callback=%x retained=%u fastEnters=%u ageCount=%u maxAge=%.2f%s\n",
+        unsigned(cpu.efs), now, audit->callback, std::exchange(audit->retained,0),
+        std::exchange(audit->fastEnters,0), std::exchange(audit->ages,0), std::exchange(audit->maxAge,0.), detail);
+    audit->waits = audit->denied = 0;
+    audit->socketWait = audit->socketVM = 0;
+    audit->window = now;
+    audit->last = emscripten_get_now();
+#endif
+}
+extern "C" EMSCRIPTEN_KEEPALIVE uint8_t* nfs_ipx_buffer() {
+    return browserBuffer.bytes.data();
+}
+extern "C" EMSCRIPTEN_KEEPALIVE void nfs_ipx_input(unsigned size) {
+    bool trace = false, traceJoin = false;
+    U queued = 0;
+    Node local{};
+    unsigned source = 0, destination = 0;
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        if (size == 6 && !online) {
+            node = nodeAt(browserBuffer.bytes.data());
+            online = true;
+        } else if (online && size >= header && size <= browserBuffer.bytes.size() &&
+                   portAt(browserBuffer.bytes.data()+6) && portAt(browserBuffer.bytes.data()+8) &&
+                   browserBuffer.bytes[10] <= 1) {
+            browserBuffer.size = size;
+            queued = deliver(browserBuffer);
+            traceJoin = joinPacket(browserBuffer);
+            if (traceJoin) local = node;
+            if (ingressTraces < 32) {
+                ++ingressTraces;
+                trace = true;
+                source = portAt(browserBuffer.bytes.data()+6);
+                destination = portAt(browserBuffer.bytes.data()+8);
+            }
+        }
+    }
+    if (trace) std::printf("[netipx2] IPX arrival srcPort=%04x dstPort=%04x size=%u queued=%d\n",
+                           source, destination, size-header, queued != 0);
+    if (traceJoin)
+        traceJoinPacket("queue", browserBuffer, local, false, queued, 0, queued != 0, 0);
+}
+extern "C" EMSCRIPTEN_KEEPALIVE unsigned nfs_ipx_pop() {
+    std::lock_guard<std::mutex> lock(mutex);
+    if (outgoing.empty()) {
+        drainScheduled = false;
+        return 0;
+    }
+    browserBuffer = outgoing.front();
+    outgoing.pop_front();
+    return browserBuffer.size;
+}
+extern "C" EMSCRIPTEN_KEEPALIVE void nfs_ipx_offline() {
+    std::lock_guard<std::mutex> lock(mutex);
+    online = false;
+    outgoing.clear();
+    changed.notify_all();
+}
+void install(WinApplication& app) {
+#define IPX_IMPORT(address, method) app.replaceMethod(address, {"NET-IPX-1 " #method, &Wrapper<decltype(&method), &method>::stdcall})
+    IPX_IMPORT(0x400a87, ioctl);
+    IPX_IMPORT(0x400a8d, select);
+    IPX_IMPORT(0x400a90, send);
+    IPX_IMPORT(0x400a91, error);
+    IPX_IMPORT(0x400a92, name);
+    IPX_IMPORT(0x400a93, bind);
+    IPX_IMPORT(0x400a96, option);
+    IPX_IMPORT(0x400a97, receive);
+    IPX_IMPORT(0x400a98, cleanup);
+    IPX_IMPORT(0x400a99, closeSocket);
+    IPX_IMPORT(0x400a9a, openSocket);
+    IPX_IMPORT(0x400a9b, startup);
+#undef IPX_IMPORT
+    app.replaceMethod(0x400a14, {"IPX scoped EnterCriticalSection", &Wrapper<decltype(&enterCriticalSection), &enterCriticalSection>::stdcall});
+    app.replaceMethod(0x400a48, {"IPX scoped LeaveCriticalSection", &Wrapper<decltype(&leaveCriticalSection), &leaveCriticalSection>::stdcall});
+    originalMetrics = app.replaceMethod(0x400ab5, {"NET-IPX-1 SM_NETWORK", metrics});
+    originalReceiver = app.replaceMethod(0x4f5b10, {"NET-IPX-1 RX entry", receiver});
+}
+
+void discoveryCheckpoint(WinApplication* app, const x86::CPU& cpu, unsigned pc) {
+    Mutex::AdmissionSnapshot vm;
+    const Mutex* vmMutex = app->getMemory<Mutex*>(cpu.efs + 8);
+    const bool observed = vmMutex && vmMutex->tryAdmissionSnapshot(vm);
+    std::printf("[netipx2] discovery pc=%x fs=%x eax=%x esp=%x ip=%x terminate=%d vmAvailable=%d ownerEntry=%x depth=%u waiting=%u holdMs=%.1f ms=%.3f\n",
+                pc, unsigned(cpu.efs), unsigned(cpu.eax), unsigned(cpu.esp), unsigned(cpu.ip),
+                cpu.terminate, observed, vm.ownerEntry,
+                vm.depth, vm.waiting, vm.holdMs, emscripten_get_now());
+    // The callback and the consumer both use EDX as an offset into the
+    // original word array. The packet and mailbox remain owned by EA.
+    if ((pc == 0x4a6c8b || pc == 0x4a6b60) && !(cpu.edx & 1) && range(0x7a2276, 2)) {
+        const U peer = U(cpu.edx) / 2;
+        if (peer && peer < app->getMemory<uint16_t>(0x7a2276))
+            std::printf("[netipx4] native ACK %s phase=%u peer=%u ms=%.3f\n",
+                        pc == 0x4a6c8b ? "published" : "consumed", U(cpu.eax) & 0xffff, peer,
+                        emscripten_get_now());
+    }
+    if ((pc == 0x4a6ab0 || pc == 0x4a6b87) && cpu.ebp >= 4 && range(cpu.ebp - 4, 4) &&
+        range(0x7a2276, 4)) {
+        const bool host = pc == 0x4a6ab0;
+        std::printf("[netipx2] native barrier poll pc=%x phase=%u local=%u machines=%u peer=%u\n",
+                    pc, U(app->getMemory<U>(cpu.ebp - 4)),
+                    unsigned(app->getMemory<uint16_t>(0x7a2278)),
+                    unsigned(app->getMemory<uint16_t>(0x7a2276)), host ? unsigned(cpu.esi) : 0);
+    }
+}
+
+ClientJoinScope::ClientJoinScope(WinApplication* app, const x86::CPU& cpu)
+    : active(!clientJoin.cpu && !cpu.terminate && cpu.eax == 0x7a0390 && cpu.ebx == 0xea616464 &&
+             cpu.esp >= 44 && range(cpu.esp, sizeof(U)) && app->getMemory<U>(cpu.esp) == 0x88 &&
+             range(0x55e71c, sizeof(U)) && U(app->getMemory<U>(0x55e71c)) == 1) {
+    if (active) clientJoin = {app, &cpu, cpu.efs, cpu.esp};
+}
+
+ClientJoinScope::~ClientJoinScope() {
+    if (active) clientJoin = {};
+}
+
+DiscoveryWaitScope::DiscoveryWaitScope(WinApplication* app, const x86::CPU& cpu, IpxWaitPurpose purpose)
+    : active(!discoveryWait.cpu && (purpose == IpxWaitPurpose::Connect || cpu.eax == 1) &&
+             cpu.esp >= 12 && !cpu.terminate &&
+             range(0x55e71c, sizeof(U)) && range(0x79c1a4, sizeof(U)) &&
+             U(app->getMemory<U>(0x55e71c)) == 1 &&
+             (purpose != IpxWaitPurpose::PeerSetup || peerSetupContext(app, cpu))) {
+    // CALL pushes its return slot. The native waiter then saves ECX and EDX.
+    if (active) discoveryWait = {app, &cpu, cpu.efs, cpu.esp - 12, cpu.eax, 0, purpose,
+                                 purpose == IpxWaitPurpose::PeerSetup ? U(cpu.esi) : 0};
+}
+
+DiscoveryWaitScope::~DiscoveryWaitScope() {
+    if (active) discoveryWait = {};
+}
+
+void lobbyJoinCheckpoint(WinApplication* app, const x86::CPU& cpu) {
+    // The caller is the pinned CALL in the CLIENT Join loop. Phase 3 stays
+    // pending until the original session handler publishes its latch.
+    if (cpu.terminate || !range(0x55e71c, sizeof(U)) || !range(0x7a2296, sizeof(uint16_t)) ||
+        !range(0x7a22dc, 8) || app->getMemory<U>(0x55e71c) != 1 ||
+        app->getMemory<U>(0x7a22e0) != 3 || app->getMemory<uint16_t>(0x7a2296) != 0 ||
+        app->getMemory<uint16_t>(0x7a22dc) != 0) return;
+    Mutex::AdmissionSnapshot vm;
+    const Mutex* vmMutex = app->getMemory<Mutex*>(cpu.efs + 8);
+    if (!vmMutex || !vmMutex->tryAdmissionSnapshot(vm) || vm.ownerEntry != 0x4f7fa0 ||
+        vm.depth != 1 || !vm.waiting || !app->executionContextHeld(cpu)) return;
+    app->unlockContext(cpu);
+    app->lockContext(cpu);
+    if (lobbyJoinHandoffTraces.fetch_add(1, std::memory_order_relaxed) < 12)
+        std::printf("[netipx2] lobby Join recovered pc=49e929 fs=%x waiting=%u ms=%.3f\n",
+                    unsigned(cpu.efs), vm.waiting, emscripten_get_now());
+}
+
+BarrierScope::BarrierScope(WinApplication* app, const x86::CPU& cpu, unsigned callsite)
+    : active(false) {
+    if (barrierCall.cpu || cpu.terminate || cpu.esp < 28) return;
+    struct Rule { U site, ticks, phase; int role; bool indexed = false; U callerAction = 0; };
+    // A role of -1 is a shared call with a fixed phase. Resource loops give
+    // each role its own caller and use the source index saved by the callee.
+    static constexpr Rule rules[] = {
+        {0x49acb1, 60, 1, -1}, {0x49acc0, 30, 1, -1},
+        {0x49bb07, 60, 15, 1, true}, {0x49bb83, 60, 15, 0, true},
+        {0x49bc3b, 60, 23, 1, true}, {0x49bc5c, 60, 23, 0, true},
+        {0x49acea, 30, 31, -1},
+        {0x474cae, 60, 13, -1}, {0x4c5f05, 90, 3, -1}, {0x4c5f9e, 30, 4, -1},
+        {0x4c6429, 90, 5, -1}, {0x4c64c8, 60, 6, -1},
+        {0x4c56c7, 30, 8, -1}, {0x4c588d, 20, 9, 1, false, 1},
+        {0x4c58af, 20, 1, 1}, {0x4c5a0c, 20, 1, 0},
+        {0x4c58cc, 20, 10, 1, false, 2},
+        {0x4c590c, 20, 32, 1, false, 4},
+        {0x4c594c, 20, 11, 1, false, 3},
+        {0x4c556e, 120, 7, -1},
+        {0x44e4f4, 40, 33, 1},
+    };
+    for (const auto& rule : rules) {
+        if (rule.site != callsite || rule.ticks != cpu.eax) continue;
+        const U source = cpu.ecx;
+        if ((rule.callerAction && cpu.esi != rule.callerAction) ||
+            (rule.indexed && source >= maxMachines) ||
+            rule.phase + (rule.indexed ? source : 0) != cpu.edx) return;
+        // The CALL pushes a return slot and the callee saves five registers.
+        barrierCall = {app, &cpu, cpu.efs, cpu.esp - 24, callsite, cpu.edx, source, rule.role, rule.indexed};
+        active = true;
+        return;
+    }
+}
+
+BarrierScope::~BarrierScope() {
+    if (active) barrierCall = {};
+}
+
+void barrierCheckpoint(WinApplication* app, const x86::CPU& cpu, unsigned pc) {
+    if (cpu.terminate || barrierCall.app != app || barrierCall.cpu != &cpu ||
+        barrierCall.fs != cpu.efs || barrierCall.frame != cpu.ebp ||
+        (pc != 0x4a6ab0 && pc != 0x4a6b87)) return;
+    if (!range(cpu.ebp - 4, 4) || app->getMemory<U>(cpu.ebp - 4) != barrierCall.phase ||
+        !range(0x55e71c, 4) || app->getMemory<U>(0x55e71c) != 1 ||
+        !range(0x7a2276, 0x71) || app->getMemory<U>(0x7a22e0) != 3 ||
+        app->getMemory<uint16_t>(0x7a22dc) != 0) return;
+    const U machines = app->getMemory<uint16_t>(0x7a2276);
+    if (machines < 2 || machines > maxMachines) return;
+    const bool host = pc == 0x4a6ab0;
+    const U local = app->getMemory<uint16_t>(0x7a2278);
+    if (host != (app->getMemory<uint16_t>(0x7a22da) != 0) ||
+        (host ? local != 0 : local == 0 || local >= machines)) return;
+    if (barrierCall.role >= 0 && barrierCall.role != int(host)) return;
+    if (barrierCall.site == 0x44e4f4 &&
+        (!range(0x6fd3b0, 4) || int32_t(app->getMemory<U>(0x6fd3b0)) <= 1)) return;
+    if (barrierCall.indexed && (barrierCall.source >= machines || !range(cpu.ebp + 12, 4) ||
+                                app->getMemory<U>(cpu.ebp + 12) != barrierCall.source)) return;
+    if ((barrierCall.site == 0x4c58af || barrierCall.site == 0x4c5a0c) &&
+        (!range(0x56010c, 4) || app->getMemory<U>(0x56010c) != 0)) return;
+    if (barrierCall.site == 0x4c58af &&
+        (!range(0x7d36c4, 4) || app->getMemory<U>(0x7d36c4) != 0)) return;
+    if (barrierCall.site == 0x4c56c7) {
+        const U target = barrierCall.source;
+        if (!target || !range(cpu.ebp + 12, 4) || app->getMemory<U>(cpu.ebp + 12) != target ||
+            !range(0x7d36c0, 16) || !range(0x560108, 4) || !range(0x7d5714, 4) ||
+            app->getMemory<U>(0x7d36c0) == 0 || app->getMemory<U>(0x7d36c8) != target ||
+            app->getMemory<U>(0x7d36cc) != target || app->getMemory<U>(0x560108) != 1 ||
+            int32_t(app->getMemory<U>(0x7d5714)) < int32_t(target)) return;
+    }
+    const U peer = host ? U(cpu.esi) : 0;
+    if (host) {
+        // EA advances ESI after each remote and uses the same index to look
+        // up its connection, eligibility gate and ACK mailbox.
+        constexpr U peers = 0x7a21f0, gates = 0x7a22ca, acks = 0x7a22ba;
+        if (peer == 0 || peer >= machines || !range(peers + 4, (machines - 1) * 4) ||
+            app->getMemory<uint16_t>(gates + 2 * peer) != 0 ||
+            app->getMemory<uint16_t>(acks + 2 * peer) == barrierCall.phase) return;
+        const U remote = app->getMemory<U>(peers + 4 * peer);
+        if (!peerRecordMapped(remote) || app->getMemory<U>(remote + 36) == 0) return;
+        for (U other = 1; other < machines; ++other)
+            if (other != peer && app->getMemory<uint16_t>(gates + 2 * other) == 0 &&
+                app->getMemory<U>(peers + 4 * other) == remote) return;
+    } else if (!peerRecordMapped(peerArena) || app->getMemory<U>(peerArena + 36) == 0 ||
+               app->getMemory<uint16_t>(0x7a229c) == barrierCall.phase) return;
+    Mutex::AdmissionSnapshot vm;
+    const Mutex* vmMutex = app->getMemory<Mutex*>(cpu.efs + 8);
+    if (!vmMutex || !vmMutex->tryAdmissionSnapshot(vm) || vm.ownerEntry != 0x4f7fa0 ||
+        vm.depth != 1 || !vm.waiting || !app->executionContextHeld(cpu)) return;
+    app->unlockContext(cpu);
+    app->lockContext(cpu);
+    if (barrierHandoffTraces[barrierCall.phase][peer].fetch_add(1, std::memory_order_relaxed) < 4)
+        std::printf("[netipx2] Barrier recovered site=%x host=%u pc=%x phase=%u local=%u peer=%u waiting=%u ms=%.3f\n",
+                    barrierCall.site, host, pc, barrierCall.phase, local, peer, vm.waiting, emscripten_get_now());
+}
+
+void discoveryWaitCheckpoint(WinApplication* app, const x86::CPU& cpu, unsigned pc) {
+    if (pc != 0x4e772d || &cpu != discoveryWait.cpu || app != discoveryWait.app ||
+        cpu.efs != discoveryWait.fs || cpu.esp != discoveryWait.stack || cpu.terminate) return;
+    const auto tick = U(app->getMemory<U>(0x79c1a4));
+    const auto deadline = U(cpu.ecx);
+    const bool connect = discoveryWait.purpose == IpxWaitPurpose::Connect;
+    const bool setup = discoveryWait.purpose == IpxWaitPurpose::PeerSetup;
+    if (discoveryWait.iterations < 1048576) {
+        const auto iteration = ++discoveryWait.iterations;
+        const bool sample = iteration == 1 || iteration == 2 || iteration == 4096 ||
+            iteration == 65536 || iteration == 1048576;
+        auto& traceBudget = setup ? setupWaitTraces : connect ? joinWaitTraces : discoveryWaitTraces;
+        if (sample && traceBudget.fetch_add(1, std::memory_order_relaxed) < 32) {
+            std::printf("[netipx2] %s tick wait iteration=%u tick=%u deadline=%u\n",
+                        setup ? "IPX provider setup" : connect ? "IPX connect" : "discovery",
+                        iteration, tick, deadline);
+            discoveryCheckpoint(app, cpu, pc);
+            if (setup && range(cpu.esi, 0x28)) {
+                std::printf("[netipx2] IPX provider setup record=%x descriptor=%x callback=%x status=%x ebp=%x\n",
+                            unsigned(cpu.esi), U(app->getMemory<U>(cpu.esi + 4)),
+                            U(app->getMemory<U>(cpu.esi + 0x18)),
+                            U(app->getMemory<U>(cpu.esi + 0x24)), unsigned(cpu.ebp));
+            }
+        }
+    }
+    // Match the signed comparison and completion flag of the original loop.
+    if (int32_t(tick) >= int32_t(deadline) || cpu.edx != 0 || U(app->getMemory<U>(0x55e71c)) != 1) return;
+    if (connect && (clientJoin.app != app || clientJoin.cpu != &cpu || clientJoin.fs != cpu.efs ||
+                    clientJoin.stack - 44 != cpu.esp || int32_t(discoveryWait.ticks) <= 0 ||
+                    !range(0x566ddc, sizeof(U)) || app->getMemory<U>(0x566ddc) != discoveryWait.ticks)) return;
+    if (setup && (cpu.esi != discoveryWait.setupRecord || !peerSetupContext(app, cpu))) return;
+    Mutex::AdmissionSnapshot vm;
+    const Mutex* vmMutex = app->getMemory<Mutex*>(cpu.efs + 8);
+    if (!vmMutex || !vmMutex->tryAdmissionSnapshot(vm) || vm.ownerEntry != 0x4f7fa0 ||
+        vm.depth != 1 || !vm.waiting || !app->executionContextHeld(cpu)) return;
+
+    auto& handoffBudget = setup ? setupHandoffTraces : connect ? joinHandoffTraces : discoveryHandoffTraces;
+    const bool trace = handoffBudget.fetch_add(1, std::memory_order_relaxed) < 12;
+    const char* waitName = setup ? "IPX peer setup" : connect ? "Join" : "SAP";
+    if (setup) {
+        const U slot = (discoveryWait.setupRecord - peerArena) / peerRecordSize;
+        if (setupRecordTraces[slot].fetch_add(1, std::memory_order_relaxed) == 0)
+            std::printf("[netipx4] native peer setup handoff site=51d63f record=%x tick=%u deadline=%u waiting=%u ms=%.3f\n",
+                        discoveryWait.setupRecord, tick, deadline, vm.waiting, emscripten_get_now());
+    }
+    if (trace) std::printf("[netipx2] %s wait handoff tick=%u deadline=%u waiting=%u\n", waitName, tick, deadline, vm.waiting);
+    // The audited send has left its critical section. Keep the native CPU and
+    // timer state intact, and reacquire through the existing FIFO.
+    app->unlockContext(cpu);
+    app->lockContext(cpu);
+    if (trace) std::printf("[netipx2] %s wait recovered tick=%u\n", waitName, U(app->getMemory<U>(0x79c1a4)));
+}
+}

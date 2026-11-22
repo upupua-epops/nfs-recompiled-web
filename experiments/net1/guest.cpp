@@ -419,6 +419,9 @@ static int startup(WinApplication* a,x86::CPU& cpu,U version,P output){
 #else
   attrs.url="ws://127.0.0.1:8002/net1";
 #endif
+#if defined(NFS_NET4G6B_RELAY)
+  attrs.url="ws://127.0.0.1:8014/net1";
+#endif
   attrs.createOnMainThread=true;
   const int setup=socketinit::initialize(websocket,attrs,{openCallback,messageCallback,closeCallback,errorCallback});
   if(setup!=EMSCRIPTEN_RESULT_SUCCESS)return 10091;
@@ -565,7 +568,9 @@ void install(WinApplication& app){
 #elif defined(NFS_NET4E6_CLIENT1)
  std::fputs("[NET-4E6] CLIENT1-only N>2 admission; HOST1 unchanged; original CLIENT9/reset context required; MEMFS; Continue pending Safari\n",stderr);
 #endif
-#if defined(NFS_NET4E4_HOST9)
+#if defined(NFS_NET4G6B_RELAY)
+ std::fputs("[NET-4G6B] TCP Client-Server; relay8014 capacity 8; temporary MEMFS; native Create/Join roles; Safari validation pending\n",stderr);
+#elif defined(NFS_NET4E4_HOST9)
  std::fputs("[NET-4E4] HOST9-only N>2 admission; phase1 observation only; relay8004; MEMFS; Continue pending Safari\n",stderr);
 #elif defined(NFS_NET4E2B_RUNTIME8)
  std::fputs("[NET-4E2B] temporary Runtime8-only N>2 admission; Continue observation only; relay8004; MEMFS; three-Safari validation pending\n",stderr);

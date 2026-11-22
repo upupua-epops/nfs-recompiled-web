@@ -1,0 +1,59 @@
+# NET-4G5A — Plan de validación HOST32 y HOST33
+
+Esta auditoría compara evidencia preservada. La siguiente matriz especifica ejecuciones futuras. Cada caso conservará binario, perfil y hashes, cantidad e identidad de máquinas, orden observado, stdout/stderr, resultado, código de salida y testigos nativos. Identificar streams por accept y máquina, y correlacionar por operación, invocación y peer. Comparar orden local de cada stream y de cada VM. Dos timestamps de procesos distintos no definen un orden global.
+
+## Equivalencia N=2 y N=3
+
+| Caso | Prueba y requisito |
+|---|---|
+| N=2 Summary33 / EarlyQuit32→7 | A/B con el mismo fixture y orden. Un intercambio original por fase y stream en los positivos. Misma rama, retornos, estado y bytes. Cero selecciones o cesiones del permiso S2. Se mantiene el resultado histórico de cada ruta, incluidos sus negativos. |
+| N=3 Summary33 / EarlyQuit32→7 | A/B entre G4C y la migración G2. Dos órdenes de respuesta de los CLIENTS: m1→m2 y m2→m1. Cada CLIENT responde cuando su callback original ya publicó su request. Verificar el orden efectivo en la traza. Comparar decisiones y motivo, callback, publicación, consumo, retorno y estado final. |
+| N=3 anterior al permiso | En cada orden, usar el control OFF existente. Confirmar HOST retenido32 o33, dos replies en transporte, sin publicación HOST correspondiente ni retorno. En 32, los CLIENTS retornan de32 y luego esperan7 sin que HOST lo emita. En 33 retornan los dos CLIENTS y HOST queda pendiente. |
+| ACK temprano | Cuando un ACK ya está publicado para el peer actual, observar consumo nativo y ninguna nueva cesión para ese peer entre publicación y consumo. Según la agenda un ACK posterior puede publicarse antes del ACK correspondiente al peer actual. La publicación será la observada y el consumo mantendrá el orden original. |
+| Readmisión e invalidación | Comparar retirada de gráficos antes de unlock, FIFO, owner, FS, profundidad y CPU/frame al readmitir. Registrar cambios nativos legítimos de cancelación/terminación y rechazos tras cambio de membresía. Aislar con proyecciones escalares los casos sin una ruta original ejecutable. Si una transición real queda sin cobertura, consignarlo. |
+
+En N=3 se compararán las decisiones a igualdad de observables bajo VM. Para las agendas dirigidas, cruzar salida, readmisión y progreso del receptor con los testigos de ACK. En ejecuciones concurrentes puede variar el número bruto de polls o cesiones por contención. Investigar una diferencia en decisiones con los mismos operandos, orden FIFO, arquitectura, ACK o retorno como posible regresión. Un cambio de orden efectivo entre sockets se compara dentro de su agenda. Los contadores diagnósticos complementan la evidencia de cada transición.
+
+## N=4…8, por operación
+
+| Tamaño | A, política anterior | B, política candidata |
+|---:|---|---|
+| 4 | Las seis permutaciones de respuesta después de publicar cada request. Reproducir el bloqueo de32 y33 por separado. | Mismas seis agendas. Probar cada máquina como primera y última en publicar. |
+| 5 | Órdenes directo e inverso, con rotaciones para que cada remoto sea último. | Mismas agendas y controles, con los cuatro remotos del roster. |
+| 6 | Órdenes directo e inverso y rotaciones entre cinco remotos. | Mismas agendas y controles. |
+| 7 | Órdenes directo e inverso y rotaciones entre seis remotos. | Mismas agendas y controles. |
+| 8 | Órdenes directo e inverso y rotaciones entre siete remotos, hasta ocupar todo el arena. | Mismas agendas y controles, con límites del roster, de ESI y del arena completos. |
+
+1. Bootstrap original Create/Join/Ready/Start y preparación original del fixture. Verificar capacidad, provider/topología, roles, N, slots y conexiones. Para32 usar el prefijo nativo de cola y acreditar que `4cc986` entra en una CS inicializada por `4cd6c0 → 4cd939`, conforme a S2A. Para33 ejecutar preparación input5/6 y Finish7 antes del helper y fragmento CLIENT. Etiquetar cualquier llamada de componente aislada. [Inicialización S2A](net4s2a-earlyquit32-harness-initialization-audit.md), [Validación 32→7](net4s2-earlyquit32-harness-validation.md)
+2. En A, demostrar primero en el binario anterior sin permiso para ese tamaño el CALL original en HOST, `4a6ab0`, peer y mailbox pendientes, owner bound, profundidad1 y contendientes reales. Cada respuesta original debe llegar al stream correspondiente, con recepción y receptor que espera readmisión. Acreditar ausencia de publicación, consumo y retorno HOST durante la ventana observada. Confirmar el retorno CLIENT33 o el retorno CLIENT32 seguido por espera7. Una demora de startup, bytes sin identificar, error en CS o un ACK ya satisfecho no acreditan este bloqueo. Si A progresa, conservar la ejecución, explicar la agenda y suspender la ampliación de esa operación/tamaño hasta aclararla.
+3. En B, comprobar publicación del request original en cada CLIENT, un callback CLIENT y su reply original, callback HOST tag4 `4a6c40` atribuido por conexión, publicación `4a6c8b` y consumo `4a6b60→4a6b67` por cada participante elegible. Comparar A/B framing, payload y padding por stream. La observación send y receive de un frame es el mismo mensaje. Acreditar retorno en caller, scope emparejado, progreso de las VM y ausencia de cancelación, omisión, timeout o terminación en los positivos todos activos. Conservar la agenda que permita una publicación ya satisfecha sin cesión extra.
+4. Para HOST32, verificar `4c5911 → 42d800`, retorno acción4 y luego request7. Solo después del retorno de32 puede comenzar Finish7 en el componente. Comprobar ACK7 de todos los integrantes activos y retornos del teardown sin modificar G3. Sus CLIENTS pueden haber llegado a la espera7 antes que HOST. Para HOST33, HOST retorna de `44e4c0` y CLIENT del tramo con `4415d1`. Acreditar ambos padres del helper mediante la evidencia PE y, donde haya una vía original disponible, el componente de frontend o la captura manual. Una invocación aislada del helper no acredita el caller padre ejecutado en vivo.
+
+La agenda controla el orden del componente después de observar los requests originales. No se generan clicks, ACK, paquetes, retornos, temporizadores de juego o cambios de memoria guest para completar casos. Ninguna agenda puede usar la falta de un evento truncado como prueba negativa. Usar testigos por invocación, contadores con cero drops relevantes y el rango de secuencia conservado. Limitar logs de transición y preservar los fallos y el primer resultado.
+
+## Controles de rechazo y regresiones
+
+| Control | Resultado requerido |
+|---|---|
+| CALL vecino, timeout/ID/tipo, CLIENT, local distinto de0, PC/frame ajeno, FS o CPU distinto, anidamiento o reentrada | Rechazo sin acción sobre VM. CLIENT32 en el CALL compartido conserva su ruta. Probar acción2/3/5 para HOST32 y probar que Summary33 carece de restricción de acción física. |
+| Proveedor, fase de sesión, topología, modo y submodo | Rechazar fuera del dominio nativo. Cubrir modo0/1, frontera firmada de Summary33 y submodo>1 de EarlyQuit32. Probar que Summary33 permite ambos padres y no hereda ese submodo. |
+| N y membresía | Rechazar en el permiso dinámico fuera de su dominio experimental. Probar N mal leído, slots duplicados, ausentes, fuera de rango y permutación tras entrada. N=2 delega íntegramente según la política histórica. |
+| Conexiones | Rechazar puntero nulo/duplicado/incorrecto, registro sin mapping completo, status0, gate local/remoto distinto de0, extra vivo, arena parcial o máquina retirada. Rotar el peer inválido en todos los índices. |
+| ACK/orden, cancelación y VM | Rechazar fase del frame incorrecta, ESI fuera de rango, ACK satisfecho, cancelación/terminación, metadata ausente, owner o entrada ajenos, profundidad0/2 y ningún contendiente. Comparar preservación de CPU, pila y orden FIFO. |
+| Churn durante readmisión | El ACK legítimo se consume sin otra cesión. La pérdida, la retirada procesada o el cierre legítimo pueden retirar el permiso. La cancelación o terminación nativas se preservan. Validar cambio durante el handoff con eventos reales cuando exista ruta soportada. Un test escalar de predicado no prueba el cierre en carrera. |
+
+Reejecutar en builds aislados pruebas CPU/WASM/ABI, FIFO/hilos y retirada gráfica, rangos/memoria, transporte/roles/Ready, Loading D3/D4B/D5B, Runtime8, Continue9/1, HOST10/11 G4C, Finish7 G3 y S2C. Incluir funcionamiento N=2, los permisos de retirada existentes y ausencia de permisos nuevos para CALLs ajenos. Usar perfiles y binarios fijados. Comparar probes GPU con el baseline correspondiente mediante RGBA, comprobar persistencia con almacenamiento de prueba y descarga de logs, sin modificar los datos reales. [Matriz de N4](net4s4-n4-test-matrix.md)
+
+### Incidencia histórica de red
+
+**NET-4G4C permanece en 32/33.** El caso fallido fue `regression-net3a` en la matriz histórica sobre E10, WASM SHA-256 `f937b6e5a0025fd740158967b34db4a785be556261c7b369a4f95a3ccfbce4d3`. En la segunda secuencia CLIENT, la traza acredita el retorno de32 y callback/publicación originales de request7 antes de la aserción de mailbox vacío en `tests/net2h_paired.cpp:676`. Ese orden permite que el mailbox deje de estar vacío tras consumir32. La traza no da una lectura del operando exacto de la aserción. No hay evidencia de pérdida de Ready en este caso. No acredita un fallo de la admisión dinámica32 o33, ausente del binario, ni retención esperando ACK32. El dirigido posterior pasó y se conserva aparte. La aceptación de los componentes nuevos debe atribuir cada publicación y consumo a su fase e invocación y preservar la evidencia si el fallo histórico reaparece. Fuentes de los dos resultados en `local/net4g4c-review-v1/network/first-failure.json` y `local/net4g4c-review-v1/regression-net3a-directed-trace/result.json`. [NET-4G4C](net4g4c-host10-host11-dynamic-policy.md), [NET-4G3A](net4g3a-network-ready-runner-fix.md)
+
+## Aceptación manual posterior, cuatro Safari
+
+Hace falta un transporte aislado con capacidad de cuatro endpoints y paquete/recursos verificables. Relay 8004 actual es de tres endpoints. No inferir que la capacidad de los componentes N=4 habilita esa prueba ni alterar el servicio existente. Capturar los cuatro logs completos de cada sesión y la identidad por máquina/conexión.
+
+1. **Results → lobby → nueva carrera.** Create/Join/Ready en cuatro Safari, arrancar, pausar, HOST selecciona Quit Race → Race Results. Confirmar HOST11, Finish7, pantalla de resultados y respuesta de menú. Confirmar Summary33 y ACK por peer al salir, y el destino original en cada máquina. Solo acreditar lobby común si roster/opciones/Ready y el nuevo Start concuerdan en los cuatro y la siguiente carrera progresa. Si se pretende cubrir Summary tras final natural, repetir esa ruta por separado.
+2. **Main → nueva sesión.** Desde otra sesión, HOST elige Quit to Main. Verificar retorno HOST32, ACK32 y progresión a Finish7 donde corresponda, salida de mundo, cierre/reset originales y pantalla por rol. Crear y unir una nueva sesión, comprobar roles, roster, Ready/Start y que no llegan eventos de la sesión previa al scope de la nueva.
+3. **Controles de mundo.** Restart debe volver al mundo y Pause/Continue debe hacerlo con una sola orden original. Separar continuidad real de controles, reloj, simulación y presentación. Un frame visible o audio no acreditan progreso. Retiradas, pérdidas y variantes iniciadas por un CLIENT necesitan escenarios aislados, con su propio testigo de pertenencia y cleanup, si posteriormente se pretende cubrirlas.
+
+Los componentes prueban la coordinación y continuaciones que alcanzan. Results/lobby, Main/nueva sesión, restart efectivo, pausa real y retiradas de mundo siguen fuera de la cobertura headless. Safari N=4 no certifica N=5…8. Una espera posterior será otra evidencia causal, sin ampliar permisos de forma automática.

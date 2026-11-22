@@ -355,7 +355,12 @@ x86::reg32 Window::getMessage(const x86::CPU& cpu, MSG* result, Window *window, 
 
                         if (sym >= SDLK_A && sym <= SDLK_Z)
                             result->wParam = sym & ~0x20;
-                        pauseaudit::key(11,result->message,result->wParam);
+                        uint64_t queueAge=0;
+                        if(pauseaudit::drivingInput() && result->wParam>=0x25 && result->wParam<=0x28 && event.key.timestamp){
+                            const auto now=SDL_GetTicksNS();
+                            if(now>=event.key.timestamp)queueAge=now-event.key.timestamp;
+                        }
+                        pauseaudit::key(11,result->message,result->wParam,queueAge);
 #ifdef __EMSCRIPTEN__
                         traceWebTextMessage(event.type, result->message, result->wParam);
 #endif

@@ -214,14 +214,16 @@ bool MemMap::containsRange(x86::reg32 address, x86::reg32 size)
     return found;
 }
 
-uint32_t MemMap::containsRanges(const x86::reg32* addresses, unsigned count, x86::reg32 size)
+uint32_t MemMap::containsRanges(const x86::reg32* addresses, unsigned count, x86::reg32 size,
+                                RangeLockTiming timing)
 {
     if(!s_lock || !addresses || !size || !count || count>32)return 0;
     uint32_t eligible=0,found=0;
     for(unsigned i=0;i<count;++i)
         if(uint64_t(addresses[i])+size<=(uint64_t(1)<<32))eligible|=uint32_t(1)<<i;
     if(!eligible)return 0;
-    s_lock->lock();
+    if(timing==RangeLockTiming::Sampled)s_lock->lockSampledResource();
+    else s_lock->lock();
     auto accept=[&](unsigned i,uint64_t base,uint64_t bytes){
         if(addresses[i]<base || uint64_t(addresses[i])+size>base+bytes)return false;
         // Nearby vertices usually share this mapping. Reuse the result only

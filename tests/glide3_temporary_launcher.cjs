@@ -1,12 +1,13 @@
 // Execute launcher setup in Node with strict storage doubles; NEVER NFS/WASM.
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const html=fs.readFileSync('experiments/modern-glide3/game_preview.html','utf8');
-const code=html.split('<script>')[1].split('</script>')[0].replaceAll('@NFS_WEB_BUILD_ID@','test-preview').replace('@NFS_LOG_DOWNLOAD_JS@',fs.readFileSync('experiments/modern-glide3/log_download.js','utf8')).replace('@NFS_FRAME_CAPTURE_JS@',fs.readFileSync('experiments/modern-glide3/frame_capture.js','utf8')).replace('@NFS_WEB_FULLSCREEN_JS@',fs.readFileSync('web/fullscreen.js','utf8')).replace('@NFS_GLIDE3_STORAGE_MODE@','temporary-MEMFS-only').replace('@NFS_GLIDE3_STORAGE_SCRIPTS@','').replace('@NFS_GLIDE3_STORAGE_PROFILE_JS@',fs.readFileSync('experiments/modern-glide3/storage_profile.js','utf8'));
-async function run(storage,mounted=false,search="",profile='test-preview') {
+const code=html.split('<script>')[1].split('</script>')[0].replaceAll('@NFS_WEB_BUILD_ID@','test-preview').replace('@NFS_LOG_DOWNLOAD_JS@',fs.readFileSync('experiments/modern-glide3/log_download.js','utf8')).replace('@NFS_FRAME_CAPTURE_JS@',fs.readFileSync('experiments/modern-glide3/frame_capture.js','utf8')).replace('@NFS_WEB_FULLSCREEN_JS@',fs.readFileSync('web/fullscreen.js','utf8')).replace('@NFS_GLIDE3_STORAGE_MODE@','temporary-MEMFS-only').replace('@NFS_GLIDE3_STORAGE_SCRIPTS@','').replace('@NFS_GLIDE3_STORAGE_PROFILE_JS@',fs.readFileSync('experiments/modern-glide3/storage_profile.js','utf8')).replace('@NFS_NETIPX1_SCRIPT@','');
+const ipxUrl='ws://127.0.0.1:8016/netipx1/ipx2';
+async function run(storage,mounted=false,search="",profile='test-preview',ipx=false) {
  const nodes={};const intervals=new Map(),events=new Map(),canvasEvents=new Map();const directories=[],calls=[],visibility=[];
  const context={navigator:{userAgent:'Node contract double'},crossOriginIsolated:true,URLSearchParams,location:{search},performance,setInterval(fn,ms){intervals.set(ms,fn);},setTimeout(){},console,
   document:{visibilityState:'visible',addEventListener(name,fn){events.set(name,fn);},getElementById(id){return this.querySelector('#'+id);},querySelector(selector){return nodes[selector]??=(selector==='#canvas'?{width:640,height:480,focus(){},addEventListener(name,fn){canvasEvents.set(name,fn);}}:{disabled:true,textContent:'',setAttribute(){},addEventListener(){}});}},
-  fetch:async()=>({json:async()=>({id:profile,storage,artifacts:{}}),headers:{get:()=> 'main-preserved'}}),
+  fetch:async()=>({json:async()=>({id:profile,storage,artifacts:{},netIpx1:ipx?{url:ipxUrl,defaultProvider:'IPX'}:null}),headers:{get:()=> 'main-preserved'}}),
   addEventListener(name,fn){events.set(name,fn);}};
  context.window=context;
  Object.defineProperty(context,'indexedDB',{get(){throw Error('Persistent DB must not be accessed');}});
@@ -16,9 +17,26 @@ async function run(storage,mounted=false,search="",profile='test-preview') {
  context.Module.FS={root:{mount:{type:{},mountpoint:'/',mounts:mounted?[{type:context.Module.IDBFS,mountpoint:'/nfs3-user',mounts:[]}]:[]}},mkdirTree:path=>directories.push(path),mount(){throw Error('Persistent filesystem must not be mounted');},syncfs(){throw Error('Must not sync persistent data');}};
  context.Module._nfs_glide3_preview_capabilities=()=>1;context.Module._nfs_web_set_fog_level=()=>1;context.Module.callMain=args=>calls.push(Array.from(args));
  context.Module._nfs_glide3_race_visibility=value=>visibility.push(value);
+ let rejectIpx;
+ if(ipx){
+  context.connectNetIpx=(module,url)=>{
+   assert.equal(module,context.Module);assert.equal(url,ipxUrl);
+   return new Promise((resolve,reject)=>{rejectIpx=reject;});
+  };
+ }
  let captureRequested=false;
  context.Module._nfs_glide3_capture_arm=()=>{captureRequested=true;return 1;};context.Module._nfs_glide3_capture_disarm=()=>{captureRequested=false;};
- await context.Module.onRuntimeInitialized();
+ const initialization=context.Module.onRuntimeInitialized();
+ if(ipx){
+  await new Promise(setImmediate);
+  assert.equal(nodes['#start'].disabled,false,'A pending IPX handshake must not block single-player');
+  rejectIpx(Error('controlled relay outage'));
+  await Promise.resolve();
+  assert.equal(nodes['#start'].disabled,false);
+  assert.equal(nodes['#net-ipx-status'].hidden,false);
+  assert.ok(context.previewLog.some(line=>line.includes('[ipx-connect-error]')));
+ }
+ await initialization;
  if(storage!=='temporary-MEMFS-only'||mounted) {
   assert.equal(nodes['#start'].disabled,true);assert.equal(nodes['#status'].textContent,'Preview verification failed');assert.equal(directories.length,0);
  } else {
@@ -103,3 +121,6 @@ async function run(storage,mounted=false,search="",profile='test-preview') {
  }
 }
 (async()=>{await run('temporary-MEMFS-only');await run('persistent');await run('temporary-MEMFS-only',true);await run('temporary-MEMFS-only',false,'?drawTiming=full');await run('temporary-MEMFS-only',false,'?diagnostics=verbose');await run('temporary-MEMFS-only',false,'?imageDiagnostics=1');await run('temporary-MEMFS-only',false,'?drawChecks=primitive');await run('temporary-MEMFS-only',false,'?diagnostics=verbose&imageDiagnostics=1&drawChecks=primitive');await run('temporary-MEMFS-only',false,'?clearTrace=1&bridgeMode=per-call');await run('temporary-MEMFS-only',false,'?bridgeScope=export');await run('temporary-MEMFS-only',false,'?capture=mirror');await run('temporary-MEMFS-only',false,'?batching=off');await run('temporary-MEMFS-only',false,'?stateUpdates=full&ownershipChecks=full');await run('temporary-MEMFS-only',false,'','nfs3-net2b-transition-preview-fixture');await run('temporary-MEMFS-only',false,'','nfs3-net2c-phase1-preview-fixture');await run('temporary-MEMFS-only',false,'','nfs3-net2e-host-ack15-preview-fixture');await run('temporary-MEMFS-only',false,'','nfs3-net2i-common-barrier-preview-fixture');await run('temporary-MEMFS-only',false,'','nfs3-net2k-runtime8-preview-fixture');console.log('GLIDE3-TEMPORARY-LAUNCHER-PASS: readiness, real directories, no IDBFS mount/read/sync, temporary fog and rejected storage mode; doubles only, no game');})().catch(e=>{console.error(e);process.exitCode=1;});
+run('temporary-MEMFS-only',false,'','test-preview',true).then(()=>{
+ console.log('GLIDE3-IPX-LAUNCHER-PASS: pending and unavailable relay leave single-player available');
+}).catch(error=>{console.error(error);process.exitCode=1;});

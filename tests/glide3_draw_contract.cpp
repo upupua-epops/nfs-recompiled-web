@@ -7,9 +7,17 @@ int main() {
     DrawState state;assert(!state.ready() && !state.vertexBytes());
     assert(state.layout(1,0,1) && state.layout(2,8,1) && state.layout(4,12,1) && state.layout(0x30,16,1) && state.layout(0x40,24,1));
     assert(state.vertexBytes()==32);
-    assert(!state.layout(3,12,1) && !state.layout(1,1,1) && !state.layout(1,0,2));
+    const auto layoutRevision=state.revision;
+    assert(!state.layout(3,12,1) && !state.layout(1,1,1) && !state.layout(1,0,2) && !state.layout(0x40,228,1));
+    assert(state.vertexBytes()==32 && state.revision==layoutRevision);
     auto old=state;assert(state.layout(2,0,1) && !state.vertexBytes());state=old;
     assert(state.layout(0x40,24,0) && !state.vertexBytes());state=old;
+    assert(state.layout(0x40,224,1) && state.vertexBytes()==232 && old.vertexBytes()==32);
+    const auto wide=state;
+    assert(state.layout(1,220,1) && !state.vertexBytes() && !state.decode(nullptr));
+    assert(state.layout(1,0,1) && state.vertexBytes()==232 && wide.vertexBytes()==232);
+    assert(state.layout(0x40,224,0) && !state.vertexBytes() && !state.decode(nullptr));
+    assert(state.layout(0x40,24,1) && state.vertexBytes()==32);
     auto set=[&](const char* name,std::vector<uint32_t> values){assert(state.set(name,values));};
     set("grCoordinateSpace",{0});set("grRenderBuffer",{1});set("grColorCombine",{1,0,0,2,0});set("grAlphaCombine",{1,0,0,2,0});
     set("grTexCombine",{0,1,0,1,0,0,0});set("grTexFilterMode",{0,0,0});set("grTexClampMode",{0,1,0});set("grTexMipMapMode",{0,0,0});

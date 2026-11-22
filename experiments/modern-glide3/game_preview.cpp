@@ -15,6 +15,8 @@
 #include <lib/pauseaudit.h>
 #ifdef NFS_NET1
 #include "guest.h"
+#elif defined(NFS_NETIPX1)
+#include "netipx1/guest.h"
 #endif
 #ifdef NFS_NET4D3_READINESS
 #include "net4d3/admission.h"
@@ -163,6 +165,8 @@ int main(int argc,char** argv) {
         nfs3hp::installWebFogMenu(app);
 #ifdef NFS_NET1
         net1::install(app);
+#elif defined(NFS_NETIPX1)
+        netipx1::install(app);
 #endif
         driver_probe::installStartupImageTrace(app);
         app.addRegistryKey(win32::HKEY_LOCAL_MACHINE,"SOFTWARE\\Electronic Arts\\Need For Speed III","Thrash Driver",new win32::RegistryValue("voodoo2"));

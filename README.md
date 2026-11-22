@@ -8,6 +8,10 @@ Modern Patch 1.6.1 is the only active NFS III web development target.
 Build and run instructions, CRT limitations and the PlaySoundA subset are in
 [docs/modern-active-development.md](docs/modern-active-development.md).
 The fixed development URL is **http://127.0.0.1:8001/nfs3hp.html**.
+For the Glide3 FullHD + IPX main deployment, see the
+[main build and rollback instructions](docs/net-integration-3-main-promotion.md).
+The separate Glide2 build is available at
+[the Glide2 entry](http://127.0.0.1:8001/nfs3hp.html?profile=glide2).
 
 The user manually completed a Modern race without problems in Safari 26.2 with
 `nfs3-modern-stack-fixed-20261025T132916Z`. This validates that run only;

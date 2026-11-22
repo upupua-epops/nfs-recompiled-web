@@ -10,11 +10,15 @@
 #include <atomic>
 #include <sstream>
 #include <iomanip>
+#include <string_view>
 namespace glide3_race {
 static driver_glide3::RaceClock clock,hudClock,configurationClock;
 static driver_glide3::RaceGraphicsConfig graphicsConfig;
 static uint64_t configuration=0;
 static bool haveConfig=false;
+#ifdef NFS_GLIDE3_HOST_RANGE_TIMING
+static bool hostRangeTiming=false;
+#endif
 static driver_glide3::SchedulerAudit schedulerAudit;
 static driver_glide3::NativeVisibilityAudit visibilityAudit;
 static unsigned depth=0;
@@ -32,7 +36,77 @@ static driver_glide3::RaceSnapshot<16384> output;
 static driver_glide3::RaceSnapshot<32768> costOutput;
 static driver_glide3::RaceSnapshot<32768> graphicsOutput;
 static std::atomic<bool> detailedWitness{false};
-UpdateScope::UpdateScope():start(emscripten_get_now()){}
+static std::atomic<bool> cadenceAudit{false};
+static std::atomic<uint32_t> swapSerial{0};
+static thread_local double swapStart=0;
+struct Cadence {
+    double previous=0,maxMs=0,endMs=0;
+    uint32_t intervals=0,over33Ms=0,over66Ms=0;
+    std::array<uint32_t,65> hist{}; // 1 ms lower bounds, final bin >=64 ms
+    void add(double elapsed,double now) {
+        ++intervals;
+        ++hist[unsigned(std::min(elapsed,64.0))];
+        over33Ms+=elapsed>33;
+        over66Ms+=elapsed>66;
+        if(elapsed>maxMs){maxMs=elapsed;endMs=now;}
+    }
+    void sample(double now) {
+        if(previous && now>=previous)add(now-previous,now);
+        previous=now;
+    }
+    void writeWindow(std::ostream& out) {
+        out<<"{\"intervals\":"<<intervals<<",\"over33Ms\":"<<over33Ms<<",\"over66Ms\":"<<over66Ms
+           <<",\"maxMs\":"<<maxMs<<",\"maxEndMonotonicMs\":"<<endMs<<",\"hist\":[";
+        for(size_t i=0;i<hist.size();++i){if(i)out<<',';out<<hist[i];}
+        out<<"]}";
+        hist.fill(0);
+        intervals=over33Ms=over66Ms=0;
+        maxMs=endMs=0;
+    }
+};
+static Cadence worldCadence,swapRequestCadence,swapCost;
+struct SwapWindow {
+    uint32_t previousTick=0,peakTicks=0;
+    double peakGap=0,previousEnd=0,peakStart=0,peakEnd=0,peakPriorEnd=0;
+    std::array<uint32_t,10> groups{};
+    std::array<char,64> sequence{};
+    size_t size=0;
+    void sample(uint32_t tick,double start,double end) {
+        if(previousEnd && end>=previousEnd && tick>=previousTick){
+            const auto count=tick-previousTick;
+            const auto bin=std::min(count,9u);
+            ++groups[bin];
+            if(size<sequence.size())sequence[size++]=char('0'+bin);
+            if(end-previousEnd>peakGap){
+                peakGap=end-previousEnd;peakTicks=count;peakPriorEnd=previousEnd;
+                peakStart=start;peakEnd=end;
+            }
+        }
+        previousTick=tick;
+        previousEnd=end;
+    }
+    void writeWindow(std::ostream& out) {
+        out<<"{\"groups0To8AndOverflow\":[";
+        for(size_t i=0;i<groups.size();++i){if(i)out<<',';out<<groups[i];}
+        out<<"],\"firstSequence\":\""<<std::string_view(sequence.data(),size)
+           <<"\",\"peak\":{\"priorEndMs\":"<<peakPriorEnd<<",\"callBeginMs\":"<<peakStart
+           <<",\"callEndMs\":"<<peakEnd<<",\"ticks\":"<<peakTicks<<"}}";
+        groups.fill(0);
+        size=0;
+        peakGap=peakPriorEnd=peakStart=peakEnd=0;
+        peakTicks=0;
+    }
+};
+static SwapWindow swapWindow;
+static uint32_t cadenceVisibility=0;
+static void resetCadence() {
+    if(!cadenceAudit.load(std::memory_order_relaxed))return;
+    worldCadence={};swapRequestCadence={};swapCost={};swapWindow={};
+}
+void beginSwap() {
+    if(cadenceAudit.load(std::memory_order_relaxed))swapStart=activeDrawing?emscripten_get_now():0;
+}
+UpdateScope::UpdateScope():work(win32::webperf::OwnerWork::WorldUpdate),start(emscripten_get_now()){}
 UpdateScope::~UpdateScope(){
     const auto us=uint64_t(std::max(0.,emscripten_get_now()-start)*1000);
     using namespace driver_glide3::diagnostics;
@@ -59,6 +133,7 @@ static std::string totals(const driver_glide3::RaceClockTotals& t) {
     for(unsigned i=0;i<8;++i){if(i)s<<',';s<<t.excluded[i];}s<<"]}";return s.str();
 }
 static void publish(const driver_glide3::RaceClockSample& current,uint32_t ticket) {
+    win32::webperf::OwnerScope work(win32::webperf::OwnerWork::Diagnostics);
     if(driver_glide3::graphics_audit::enabled){
         using namespace driver_glide3;
         const auto begun=emscripten_get_now();
@@ -90,7 +165,22 @@ static void publish(const driver_glide3::RaceClockSample& current,uint32_t ticke
      <<",\"scheduler\":{\"stageOrder\":[\"native48ed8eDeadlineResets\",\"inputSequence79c4ac\",\"signals5efdf4\",\"halfSignals5efdf8\",\"inputFrameTokens560104\",\"worldTicks7d3684\"],\"timerStep16_16Ms\":"<<schedulerAudit.last.step16
      <<",\"window\":"<<schedulerWindow.json()<<",\"configurationTotal\":"<<schedulerAudit.total.json()<<",\"note\":\"sampled native counters; only world ticks/64 are game seconds; target is inclusive and update sample precedes cursor commit; no pacing change\"}"
      <<",\"nativeVisibility\":"<<visibilityAudit.json()
-     <<",\"displayedHUDWindow\":"<<totals(hudWindow)<<",\"displayedHUDTotal\":"<<totals(hudClock.total)<<"}";
+     <<",\"displayedHUDWindow\":"<<totals(hudWindow)<<",\"displayedHUDTotal\":"<<totals(hudClock.total);
+#ifdef NFS_GLIDE3_HOST_RANGE_TIMING
+    s<<",\"hostRangeTiming\":"<<(hostRangeTiming?"true":"false");
+#endif
+    if(cadenceAudit.load(std::memory_order_relaxed)){
+        s<<",\"cadence\":{\"world\":";
+        worldCadence.writeWindow(s);
+        s<<",\"swapRequest\":";
+        swapRequestCadence.writeWindow(s);
+        s<<",\"swapCost\":";
+        swapCost.writeWindow(s);
+        s<<",\"updatesPerSwap\":";
+        swapWindow.writeWindow(s);
+        s<<'}';
+    }
+    s<<'}';
     const auto text=s.str();
     const auto costs=driver_glide3::cost::snapshot(current.now);
     if(!costOutput.publish(costs.data(),costs.size()) && costOutput.publicationFailures()==1)
@@ -100,7 +190,8 @@ static void publish(const driver_glide3::RaceClockSample& current,uint32_t ticke
     completed.store(ticket,std::memory_order_release);
     lastPublish=current.now;
 }
-NativeBlockScope::NativeBlockScope():start(activeDrawing?emscripten_get_now():-1){}
+NativeBlockScope::NativeBlockScope():work(win32::webperf::OwnerWork::NativeScene,activeDrawing),
+    start(activeDrawing?emscripten_get_now():-1){}
 NativeBlockScope::~NativeBlockScope(){
     if(start<0)return;
     using namespace driver_glide3::diagnostics;
@@ -111,7 +202,7 @@ NativeBlockScope::~NativeBlockScope(){
     while(old<us&&!maximum[NativeBlockPipeline].compare_exchange_weak(old,us,std::memory_order_relaxed)){}
 }
 void enter(){if(!depth++){++session;hudCar=0;haveConfig=false;}}
-void leave(){NFS2_ASSERT(depth);--depth;hudCar=0;activeDrawing=false;win32::pauseaudit::phase(1);driver_glide3::diagnostics::tagRace(1,configuration,session);}
+void leave(){NFS2_ASSERT(depth);--depth;hudCar=0;activeDrawing=false;resetCadence();win32::pauseaudit::phase(1);driver_glide3::diagnostics::tagRace(1,configuration,session);}
 void native(uint32_t entry){nativeEntry=entry;}
 void inputResync(win32::WinApplication* app){if(activeDrawing)schedulerAudit.resync(uint32_t(app->getMemory<uint32_t>(0x79c4ac))-uint32_t(app->getMemory<uint32_t>(0x7d3688)));}
 void observeVisibility(win32::WinApplication* app,const x86::CPU& cpu,unsigned pc){
@@ -123,6 +214,20 @@ void observeVisibility(win32::WinApplication* app,const x86::CPU& cpu,unsigned p
 }
 bool needsWitness(){return detailedWitness.load(std::memory_order_relaxed) && activeDrawing && !witnessComplete;}
 bool activeRace(){return activeDrawing;}
+#ifdef NFS_GLIDE3_HOST_RANGE_TIMING
+bool sampleHostRangeTiming(win32::WinApplication& app){
+    // The draw runs under the existing VM owner. Inspect live native fields
+    // without adding another mapping lock or carrying a decision across draws.
+    if(!activeRace() || app.getMemory<uint16_t>(0x7a22da)==0 ||
+       app.getMemory<uint16_t>(0x7a2278)!=0 || app.getMemory<uint32_t>(0x55e71c)!=1 ||
+       app.getMemory<uint32_t>(0x7a22e4)!=1 || app.getMemory<uint32_t>(0x7a22e0)!=3 ||
+       app.getMemory<uint16_t>(0x7a22dc)!=0 || app.getMemory<uint16_t>(0x7a2296)!=0 ||
+       app.getMemory<uint32_t>(0x560100)==0 || int32_t(app.getMemory<uint32_t>(0x6fd3b0))<=1)
+        return false;
+    const auto machines=app.getMemory<uint16_t>(0x7a2276);
+    return machines>=2 && machines<=8;
+}
+#endif
 void witness(const driver_glide3::DrawState& s,const driver_glide3::GPUVertex* v,unsigned count,
              uint32_t source,int format,unsigned alphaMin,unsigned alphaMax,float wScale,bool culled){
     // One bounded set of witnesses, not a stream of triangles or GPU queries.
@@ -172,6 +277,7 @@ void sample(win32::WinApplication* app,bool update,bool presentation) {
         const auto next=driver_glide3::RaceGraphicsConfig::read(u,device?device->width():0,device?device->height():0);
         if(!haveConfig || next!=graphicsConfig){
             graphicsConfig=next;haveConfig=true;++configuration;configurationClock={};schedulerAudit={};visibilityAudit={};
+            resetCadence();
             driver_glide3::cost::reset(s.now);
             std::fprintf(stderr,"[race-graphics-config] atMs=%.3f session=%llu sequence=%llu build=%s driver=THRASH-Glide3x-Modern-1.3.0 backend=%s graphics=%s observedOnly=1\n",s.now,(unsigned long long)session,(unsigned long long)configuration,NFS_WEB_BUILD_ID,driver_glide3::BackendIdentity::profile,graphicsConfig.json().c_str());
         }
@@ -192,7 +298,50 @@ void sample(win32::WinApplication* app,bool update,bool presentation) {
         if(nextRead!=read || nextWrite!=write){read=nextRead;write=nextWrite;win32::pauseaudit::event(20,read,write,u(0x7f7480));}
     }
     activeDrawing=s.reason==0;
+#ifdef NFS_GLIDE3_HOST_RANGE_TIMING
+    hostRangeTiming=sampleHostRangeTiming(*app);
+#endif
+#ifdef NFS_WEB_PERFORMANCE
+    if(activeDrawing && (update || presentation))win32::webperf::ownerProgress(s.now,s.ticks,update,presentation);
+#endif
+    if(cadenceAudit.load(std::memory_order_relaxed)){
+        if(!activeDrawing || s.visibility!=cadenceVisibility){
+            if(worldCadence.previous || swapRequestCadence.previous)resetCadence();
+            cadenceVisibility=s.visibility;
+        }
+        if(activeDrawing){
+            if(update)worldCadence.sample(s.now);
+            if(presentation){
+                swapSerial.fetch_add(1,std::memory_order_relaxed);
+                swapRequestCadence.sample(s.now);
+                if(swapStart>0 && s.now>=swapStart)swapCost.add(s.now-swapStart,s.now);
+                swapWindow.sample(s.ticks,swapStart,s.now);
+                swapStart=0;
+            }
+        }
+    }
     if(activeDrawing){
+        if(update && win32::pauseaudit::drivingInput()){
+            // 48f550 produces the original player-one control word. The
+            // world uses the local racing slot filled by 4c67a0, including IPX.
+            const uint32_t slot=u(0x6fd4f4);
+            if(slot<8 && slot<u(0x6fd514)){
+                uint32_t keys=0;
+                constexpr uint32_t scanCodes[]={0x4b,0x48,0x4d,0x50};
+                for(unsigned i=0;i<4;++i)
+                    if(app->getMemory<uint8_t>(0x564818+scanCodes[i]))keys|=1u<<i;
+                const uint32_t produced=u(0x79c338),applied=u(0x7d36f0+4*slot);
+                static uint64_t previousSession=0;
+                static uint32_t previousKeys=0,previousProduced=0,previousApplied=0;
+                if(session!=previousSession || keys!=previousKeys || produced!=previousProduced || applied!=previousApplied){
+                    win32::pauseaudit::event(30,(uint64_t(s.ticks)<<32)|keys,produced,applied);
+                    previousSession=session;
+                    previousKeys=keys;
+                    previousProduced=produced;
+                    previousApplied=applied;
+                }
+            }
+        }
         driver_glide3::SchedulerSample a;
         constexpr uint32_t addresses[]={0x55e2d0,0x79c4ac,0x5efdf4,0x5efdf8,0x560104,0x7d3684};
         for(unsigned i=0;i<6;++i)a.counts[i]=u(addresses[i]);
@@ -221,6 +370,8 @@ extern "C" EMSCRIPTEN_KEEPALIVE void nfs_glide3_race_visibility(int state){
 extern "C" EMSCRIPTEN_KEEPALIVE unsigned nfs_glide3_race_request(){return glide3_race::request.fetch_add(1,std::memory_order_relaxed)+1;}
 extern "C" EMSCRIPTEN_KEEPALIVE unsigned nfs_glide3_race_completed(){return glide3_race::completed.load(std::memory_order_acquire);}
 extern "C" EMSCRIPTEN_KEEPALIVE void nfs_glide3_race_witness(int value){glide3_race::detailedWitness.store(value!=0,std::memory_order_relaxed);}
+extern "C" EMSCRIPTEN_KEEPALIVE void nfs_glide3_cadence_audit(int value){glide3_race::cadenceAudit.store(value!=0,std::memory_order_relaxed);}
+extern "C" EMSCRIPTEN_KEEPALIVE unsigned nfs_glide3_swap_serial(){return glide3_race::swapSerial.load(std::memory_order_relaxed);}
 extern "C" EMSCRIPTEN_KEEPALIVE void nfs_glide3_graphics_audit(int value){driver_glide3::graphics_audit::requested.store(value!=0,std::memory_order_relaxed);}
 extern "C" EMSCRIPTEN_KEEPALIVE const char* nfs_glide3_graphics_snapshot(){return glide3_race::graphicsOutput.read();}
 extern "C" EMSCRIPTEN_KEEPALIVE unsigned nfs_glide3_graphics_status(){return glide3_race::graphicsOutput.readStatus();}

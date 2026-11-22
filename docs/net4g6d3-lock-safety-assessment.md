@@ -1,0 +1,27 @@
+# NET-4G6D3 — Seguridad del orden de locks
+
+La espera circular original está demostrada en dos carreras Safari N=4. La adquisición anticipada puede evitar **ese cruce** si el Enter del proveedor se vuelve recursivo sobre el mismo objeto y el mismo hilo. A la vez extiende la posesión de S sobre el reintento que necesita a otro hilo con esa misma S. El experimento A demuestra la dependencia con crédito y bytes reales del transporte. Sigue pendiente demostrar el antecedente durante una difusión nativa de Pause. [Incidentes G6C](net4g6c-second-race-root-cause-analysis.md) · [Experimento A](net4g6d3-partial-send-experiment.md)
+
+## Identidad
+
+- **I (Input-CS)** es el objeto referenciado por DWORD `[7d36d8]`, inicializado por `4c5520 → 4eb2e0` y retirado por Finish7. El primer HOST observado usó storage `1140c00`, generación 1. El segundo usó `1140c20`, generación 3. La vida de ese objeto importa si la espera nueva se sitúa antes de leer su puntero.
+- **S (TCP-CS compartida)** es el objeto referenciado por DWORD `[564480]`. Los lectores de `4f6657` (recv), `4f67cc` (vaciado), `4f69d1` (sondeo), `4f7094` (send) y `4cd226` (pintura) resuelven el mismo slot. Ambas capturas HOST observan storage `1140fe0`, objeto 96761024 y generación 1, dentro de su propia VM. S e I son objetos distintos. El cierre de un stream en `4f6870` carece de un Delete directo de S. Falta caracterizar toda la vida de S durante shutdown.
+- El cotejo del PE Modern 1.6.1 comprobó 172 encodings, incluidas 12 referencias literales a I y 63 a S, e identificó los imports y las entradas de dispatch pertinentes. Los wrappers del port conservan la recursividad por hilo. Al bloquear una adquisición se puede ceder y recuperar VM sin soltar las CS ya poseídas. La retirada gráfica del port corresponde a esa operación de VM.
+
+[Cotejo del PE](../experiments/net4g6d3/evidence/pe-verified.txt) · [Identidad y vida](net4g6d2-expanded-lock-graph.md) · [Semántica de ejecución](net4g6d-pe-runtime-semantics-audit.md)
+
+## Intervalo adicional y aristas
+
+| Tramo | Locks y dueños posibles | Cobertura y releases |
+|---|---|---|
+| Antes de `4c563e/564a` | HOST pide S antes de I. Si el receptor posee S, el HOST espera sin I. Si un tercero posee I, el HOST puede esperar con S. | El orden del cruce original `I→S / S→I` con tag 6 queda excluido en esa rama si se conserva identidad. La espera con S frente a terceros requiere comprobar su ruta y la vida de I tras esperar. No se ejecutó una envolvente guest. |
+| De `4c564a` a `4c5679` con send completo | HOST posee S:1 e I:1. El send adquiere S:2. | A3/A4 prueban el balance con mutex del componente. El PE libera el nivel del proveedor en `4f712f` o `4f717f`, e I en `4c5679`. La envolvente añadiría un Leave de S antes de `4c567f`. Faltan las salidas efectivas de la traducción con terminación y cambios de recurso. |
+| De `4a629f` a `4a62af`, con pendiente | El mundo mantiene I y, en la variante, S. El worker que vacía requiere S. `SleepEx` cede VM, sin liberar ninguna de las dos CS. | A2 confirma que el worker del componente no entra mientras S está poseída, incluso con crédito. El presupuesto nativo puede convertir la espera en retiro o cancelación. Las agendas ejecutadas terminan antes de ese punto. |
+| Receptor y timer | Receptor tag 6 pide I bajo S en `4c624b`, suelta I en `4c6267`, y suelta S en `4f6695). Receptor tag 8 puede adquirir S recursiva. El timer `4c60c0` libera I antes de su envío `4c61cc`. | Tag 6 observado en G6C. B modela tag 8. La espera posterior del timer por S puede coexistir, sin establecer que conserva I. Filtros `51258f/51260f` y otros callers pendientes de resolver bajo una captura viva. |
+| Lista y filtros | L es `[9f2628+18h]`. El callback del recorrido `50e9bc/9d7` conserva el nivel exterior de L solo mientras prepara fd sets. S se adquiere después. El cierre quita de lista antes de `4f68a4`. | Ese recorrido no introduce L→S. Las rutas indirectas de filtro/lista y el callback de cierre en la región ampliada requieren testigos propios. |
+| Cancelación, cierre y ACK | Si falla el broadcast, `49ed31` toma gates `[55e864]` y sale por `49ed5c/49eda0`. El tag 14 sale después. El receptor puede tomar ACK-CS `[55ecb8]` bajo S. | Los epílogos de clear de ACK liberan antes de emitir respuesta. Quedan abiertas la cancelación desde otro hilo, las transiciones de salida y posibles callbacks. B6 no ejercita ninguna. |
+| Pintura, VM y gráficos | `4cd22d…4cd25e` toma S alrededor de BeginPaint/EndPaint. El port usa stubs en ese par. Falta cerrar la vida entre `52455f/524579`. La nueva región puede abarcar cesión/reentrada de VM y emisión proxy. | No aparece G→S en el par de stubs auditado. El test de CPU/FIFO y la retirada gráfica existente no certifican que el nuevo intervalo sea seguro con el renderer y otro dueño concurrente. |
+
+En una misma VM el mundo ejecuta Finish7 de forma secuencial respecto a su propia pausa. El cierre remoto y las rutas de cancelación concurrentes siguen siendo pertinentes. El grafo estático identifica puntos a observar, mientras que un ciclo vivo requiere dueño, espera y generación simultáneos. N=2…8 cubre transporte y componentes de sincronización, con casos de mundo limitados a los incidentes G6C N=4. La independencia de N de la nueva región queda sin probar.
+
+[Aristas y recursos del port](net4g6d-input-tcp-lock-graph.md) · [Mecanismo de VM y su perímetro](net4g2-generic-vm-mechanism.md) · [Diagnóstico pasivo E12P](net4e12p-pre-runtime8-passive-diagnostics.md) · [Límite del incidente E11](net4e11-post-continue-freeze-audit.md)

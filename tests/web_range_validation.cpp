@@ -1,6 +1,7 @@
 // Synthetic mappings only; never executes NFS or a graphics driver.
 #include <lib/winapp.h>
 #include <lib/memmap.h>
+#include <lib/webperformance.h>
 #include <SDL3/SDL.h>
 #include <emscripten/emscripten.h>
 #include <array>
@@ -25,6 +26,18 @@ int main(){
  NFS2_ASSERT(!MemMap::containsRanges(cases.data(),33,16));
  std::array<uint32_t,32> full;full.fill(x);
  NFS2_ASSERT(MemMap::containsRanges(full.data(),32,16)==0xffffffffu);
+#ifdef NFS_WEB_PERFORMANCE
+ // The sampled draw observer must still see real range-mutex wait cost.
+ {
+  win32::webperf::WaitCapture observation;
+  NFS2_ASSERT(!win32::webperf::hasWaitCapture());
+  auto* previous=win32::webperf::exchangeWaitCapture(&observation);
+  for(unsigned i=0;i<2048;++i)
+   NFS2_ASSERT(MemMap::containsRanges(full.data(),3,16,MemMap::RangeLockTiming::Sampled)==7);
+  win32::webperf::exchangeWaitCapture(previous);
+  NFS2_ASSERT(observation.other>0 && observation.vm==0 && !win32::webperf::hasWaitCapture());
+ }
+#endif
  const std::array<uint32_t,3> crosses={x+4095,x,y};
  NFS2_ASSERT(!(MemMap::containsRanges(crosses.data(),3,2)&1)); // adjacent allocation is not a combined mapping
  uint32_t freed;

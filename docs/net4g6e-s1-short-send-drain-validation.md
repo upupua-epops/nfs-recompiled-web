@@ -1,0 +1,116 @@
+# NET-4G6E-S1 — Validación causal del envío TCP corto y su drenaje
+
+## Resumen ejecutivo
+
+**B — Candidato todavía condicionado.** El worker nativo del proveedor TCP drena el sufijo en `sub_4f67b0`. Es otro hilo respecto del HOST que procesa Escape y necesita la misma TCP-CS en `0x4f67d3`. Si Pause encuentra pendiente en el proveedor del destino, el código actual deja una ventana para el worker antes de reintentar. La envolvente NET-4G6E cerraría esa ventana aunque llegue crédito al transporte virtual. El PE demuestra la dependencia condicional y D3 la reproduce en el transporte real con locks modelados. Falta observar el antecedente y la continuación en **una misma difusión nativa de Pause**. En D5 los dos envíos de Pause observados fueron completos y el tercero quedó antes del `send`. [Revisión NET-4G6E](net4g6e-design-review.md) · [Criterios de decisión D5](net4g6d5-net4g6e-decision-gates.md)
+
+## Evidencia revisada
+
+- Se contrastaron los cinco originales D5, verificados contra los cinco SHA-256 publicados. `-5` es HOST máquina 0, `-3/-4` son la misma máquina 1, `-2` es máquina 2 y el archivo sin sufijo es máquina 3. La sesión D5 es `session=1/race=1`, máquinas `[0,1,2,3]`, huella `359701456` y generación 1 de TCP-CS en el HOST. Se deduplicaron los eventos por secuencia local dentro de cada instancia. Las referencias `H:L…` usan las líneas del original HOST. [Identidades y hashes](net4g6d5-safari-n4-pause-forensics.md) · [Esquema D5](net4g6d5-passive-witness-design.md)
+- Se cotejaron el PE Modern 1.6.1, SHA-256 `240a083a78ac3b836f0bdf3fe643a1c6568c12eefa5a186a2f6edd808596dca6`, y los CALL y ramas correspondientes de la traducción D5. Las referencias de código `30`, `27` y `42` de este informe designan `build/net4g6d5-profile-v1/nfs3hp.30.cpp`, `.27.cpp` y `.42.cpp`, respectivamente. Los PCs son direcciones guest originales. [Mapa del proveedor y locks](net4g6d-input-tcp-lock-graph.md) · [Desensamblado focalizado](../experiments/net4g6d3/evidence/pe-focus.txt)
+- Se revisaron la traza conservada del componente D3 y su repetición D4, que coinciden byte a byte, y los snapshots de transporte de los dos HOST de G6C. D4 documenta que su harness de mundo se detiene en el CALL THRASH `0x431a20` con destino cero antes de alcanzar Pause desde Escape. [Traza D3](../experiments/net4g6d3/evidence/partial-transport.log) · [Repetición D4](../experiments/net4g6d4/evidence/g6d3-transport.log) · [Límite del harness](net4g6d4-input-consumer-reachability.md) · [Sesiones G6C](net4g6c-safari-n4-log-correlation.md)
+
+## Ciclo del envío parcial y propiedad
+
+`I` es Input-CS, referida por `DWORD[0x7d36d8]`. `S` es TCP-CS, referida por `DWORD[0x564480]`. En D5 el mundo HOST es el hilo `8059912`, entrada `0x4f7fa0`, y el receptor es `139696256`, entrada `0x4df730`. El PE identifica el worker del proveedor por `0x4f7521/26 → 0x4df7a0 → 0x4df730/34 → sub_4f68c0`. Ese loop realiza recepción y drenaje en el hilo creado, distinto del mundo. D5 identifica su actividad de recepción, sin una llamada de drain observada en esa difusión. [Grafo de creación del worker](net4g6d-input-tcp-lock-graph.md) · [Propietarios D5](net4g6d5-safari-n4-pause-forensics.md#tres-adquisiciones-del-host)
+
+| Operación y ubicación | Hilo, locks y datos |
+|---|---|
+| Preparar la conexión en `sub_4f6c50`, `0x4f6d6a`, `0x4f6c87–cb`, traducción `42:8570–8605,8739` | Inicializador de conexión. En ese tramo todavía no se toma S. `connection+0x10` enlaza el bloque del proveedor. Si el caller no aporta storage, el proveedor asigna el bloque con espacio para cabecera de `0x0e` bytes más la capacidad solicitada y marca `DWORD +0`. `WORD +4` es el límite de payload del bloque y `WORD +6` y `DWORD +8` arrancan a cero. |
+| Emitir la trama en `sub_4c55a0`, `0x4c564a/566d`, traducción `30:29490,29515`; `sub_4a60e0`, `0x4a6369`, `27:11066`; dispatch `sub_4f5310`, `42:1074` | Mundo HOST. Adquiere I, calcula objetivo y pone pendiente de Pause. Difunde de forma síncrona a los registros activos mediante su proveedor. En D5 los tres DWORD `8,0,334` se encuentran en el frame del caller, `EBP−12`. I se mantiene hasta `0x4c5679` (`30:29528`). S se toma y suelta dentro de cada envío en la base. |
+| Comprobar y copiar en `sub_4f7030`, `0x4f7044/4c`, `0x4f709a`, `0x4f70ac–d6`, traducción `42:9665,9748,9772,9794,9806` | Hilo emisor. El test de `WORD +6` ocurre antes de la toma S. Si hay pendiente devuelve `EAX=0` en `0x4f7053` sin copiar. Con hueco toma S, escribe prefijo de dos bytes big-endian en `+0x0c` y copia el payload a `+0x0e`. Publica el puntero a la trama y su longitud total en `+8/+6` antes de llamar a Winsock. Es un área reutilizable por conexión, con un solo tramo pendiente. Bajo I+S para el HOST local; otro caller puede entrar con S ya poseída. |
+| Aceptar en `0x4f70d6/db` y ajustar en `0x4f714e/7158`, traducción `42:9806,9959,9964` | El emisor conserva S. El retorno Winsock `0 < K < N` conserva `N−K` bytes sin mover el bloque y avanza el cursor en `K`. Sale con `EAX=1` de proveedor tras Leave S `0x4f717f` (`42:10007`). El caller ya puede abandonar su frame. El sufijo sigue en el bloque de la conexión. |
+| Seleccionar escritura `sub_4f6570:0x4f65e1` y `sub_4f68c0:0x4f69cc/69d8/69e5/6a1e`, traducción `42:6824,7958,8006` | Worker del proveedor. Con `+6>0` incluye el socket apto en escritura al preparar los fd sets. La lista de sockets se suelta antes de cruzar S. El par Enter/Leave S precede al `select`, que espera sin S. Escritura virtual requiere conexión establecida sin cierre de escritura ni error y `outstanding < Window`. [Selector virtual](../experiments/net1/guest.cpp#L517) · [Lista y recorrido](net4g6d2-expanded-lock-graph.md#aristas-relevantes-dentro-de-carrera) |
+| Drenar `0x4f6b2d → sub_4f67b0`, `0x4f67b9/67d3/67e9/6836/683a`, traducción `42:8257,7367,7426,7453,7568` | Worker del proveedor. Comprueba pendiente, toma S, vuelve a cargar longitud/cursor y usa el socket original. Una aceptación positiva `K` resta `K` a `+6` y suma `K` a `+8`. Puede quedar otro sufijo. Los Leave originales son `0x4f6819` y `0x4f6843`. Al llegar a cero se reutiliza el área inline. El drain exitoso no llama directamente a un callback EA. |
+| Reintentar `sub_4a60e0:0x4a629f/62af/62dd/62e6`, traducción `27:10842,10855,10898` | Mundo con I. Ante resultado cero, el broadcast respeta actividad y cancelación y puede hacer hasta nueve reintentos tras el primero. La espera original es `10+50·i` ms vía `0x4df8e0 → SleepEx`. Suelta VM durante la espera y mantiene I. Tras éxito pasa al siguiente destino. Si la espera se agota o cambian condiciones, los caminos nativos incluyen retiro `0x4a6320` o cancelación `0x4a6333` (`27:10996,11008`). El DWORD `0x7a22e0` se usa ahí como estado de sesión. |
+| Retirar o liberar `sub_4f68c0:0x4f6b72 → sub_4f6870` y `sub_4f71a0:0x4f7201–0e`, traducción `42:8319,7620,7681,10148` | El worker de socket puede cerrar e invalidar el handle y llamar a `[connection+0x18]` en `0x4f68a4` después del Leave del drain. El teardown libera un bloque dinámico cuando logra retirarlo de la lista correspondiente y su flag de asignación está activo. También existe el fallo de conexión `0x4f6e07/0a` (`42:8930`). Pendiente cero ordinario solo autoriza reutilización. Un cierre no demuestra que la memoria ya haya sido liberada. |
+
+### Retornos del proveedor y del drain
+
+| Resultado de la llamada a Winsock | Primer envío, `sub_4f7030` | Drenaje, `sub_4f67b0` |
+|---|---|---|
+| `K=N>0` | Pendiente `0`, cursor al final, retorno de proveedor `1` tras `0x4f717f`. | Pendiente `0` si esos eran los últimos bytes, Leave `0x4f6843`. |
+| `0<K<N` | Pendiente `N−K`, cursor `+K`, retorno `1` por el mismo epílogo. El broadcaster no reenvía ese frame entero. | Deja otro sufijo desde el cursor ajustado. Puede volver a pasar por `select` y drenar después. |
+| `0` | Salta de `0x4f7141` a `0x4f7178`, mantiene los campos publicados y devuelve `1` como valor de proveedor. | `0x4f6827/29` deja pendiente y cursor intactos. Salida sin avance. |
+| `-1` con `10035` o `10055` | Lee el error original, limpia pendiente en `0x4f7129`, suelta en `0x4f712f`, devuelve `0`. El broadcaster puede volver a intentar ese envío. | `0x4f67f5/7fa/6801` conserva el sufijo y deja S por `0x4f6819`. |
+| `-1` con otro error | El PE salta a `0x4f7178` y devuelve `1` por el epílogo común, sin avance de cursor ni reducción del pendiente en esa rama. | Marca fallo, limpia `+6` en `0x4f680d`, libera S y devuelve el indicador al worker. Un cero de pendiente por este camino no acredita entrega. |
+
+En los dos sends, la rama positiva cubre tanto el límite `Chunk` como la presión por crédito. El shim valida handle/rango/flags y lleva una copia host del prefijo de hasta `Chunk=16384` en `guest.cpp:489–491`. En `Transport::send`, bajo **otro mutex**, acepta `K=min(N,Chunk,65536−outstanding)` si el stream es escribible. Si el crédito disponible es cero devuelve `−10035`. El shim lo traduce a `−1` con error Winsock en no bloqueante; el camino bloqueante espera una revisión del transporte y conserva la copia host, sin retener un puntero al buffer guest. Un `K` positivo cuenta al copiar y reservar byte/crédito de esa dirección. `emit` corre tras soltar el mutex de transporte. Si falla el envío WebSocket se señala desconexión, por lo que `K` tampoco certifica la entrega al remoto. El relay reenvía `Data`; el remoto primero lo encola y contabiliza `rxBytes`. Solo el `recv` consumidor avanza `consumedBytes` y emite `Credit`. El `MSG_PEEK` deja la cabeza intacta. El `Credit` libera ventana y despierta el selector por revisión, sin modificar `+6/+8`, adquirir I/S ni ejecutar un callback EA. [Shim y espera](../experiments/net1/guest.cpp#L324) · [`send` y `recv` Winsock](../experiments/net1/guest.cpp#L489) · [Emisión WebSocket](../experiments/net1/guest.cpp#L404) · [Ventana y crédito](../experiments/net1/stream.h#L84) · [Relay](../experiments/net1/relay.cjs#L82)
+
+Para los 14 bytes de Pause, `Chunk` no puede causar el corto. Ese send necesita entre 1 y 13 bytes de ventana libre para devolver un prefijo por presión de crédito. La rama de cero se incluye por el contrato del PE. En este shim un `send` normal con longitud positiva devuelve una aceptación positiva o un error, mientras el retorno cero se reserva para longitud cero. [Cálculo de aceptación](../experiments/net1/stream.h#L98)
+
+**Callbacks y recursión.** En el mismo loop, socket legible pasa por `0x4f6b00 → sub_4f6640` (`42:8222,6932`). Toma S en `0x4f6665`, hace peek y llama al dispatch en `0x4f6751` (`42:6970,7269`). El callback puede tomar I, como tag 6 en `0x4c624b` (`30:33076`), o tomar I y hacer difusión como tag 8/0 en `0x4c5b2e/53` (`30:30943,30983`). En ese último camino el send puede reentrar recursivamente en S si sigue siendo el mismo objeto e hilo. La decisión del callback precede al `recv` consumidor `0x4f6769` y al Leave S `0x4f6695`. En una vuelta en la que coinciden lectura y escritura, el loop atiende primero la lectura de ese registro. Que S esté libre durante el retry del emisor permite que el worker progrese. Si antes entra a un callback que necesita I, el drain puede no alcanzarse en esa vuelta. [Rutas del receptor](net4g6d-input-tcp-lock-graph.md) · [Orden local/remoto](net4g6d2-local-remote-publication-order.md)
+
+## Grafos de dependencia
+
+En ambos grafos la flecha señala una dependencia para progresar. `I` y `S` son recursos de la misma instancia. El mutex de `Transport` permite publicar crédito con S poseída; la liberación del crédito no sustituye al worker para mover el cursor guest.
+
+### A — Orden actual
+
+```text
+Camino de pendiente positivo, si el selector llega a atender escritura
+  Mundo Pause [I:1] → retorno 0 en 4f7053 → espera/reintento original
+       para enviar en el siguiente intento necesita +6=0
+  +6=0 → worker del proveedor → S [disponible] → send(sufijo) → Leave S
+  Send(sufijo) → ventana disponible ← Credit de recv remoto real
+
+Intercalado distinto, observado en D5 con +6=0 al pasar el test
+  Mundo Pause [I:1] → Enter S en 4f709a → receptor [S:1]
+  Receptor [S:1] → callback EA tag 6 → Enter I en 4c624b → mundo Pause
+  Productor → Enter S en 4f709a, después de soltar I
+```
+
+En el primer camino, el mundo conserva I pero no tiene S en la espera por pendiente. El worker puede tomar S y liberar el sufijo antes del reintento. El orden por socket sigue siendo prefijo, sufijo y después la trama nueva. En el segundo, el receptor conserva S hasta terminar el callback y el mundo conserva I hasta regresar de la difusión. D5 muestra tres muestras persistentes en etapa 2, después de soltar VM, con ambas CS a profundidad 1. Los respectivos dueños son los dos hilos identificados. [Muestras D5, H:L935/L945/L954](net4g6d5-safari-n4-pause-forensics.md#tres-adquisiciones-del-host)
+
+### B — Envolvente TCP-CS → Input-CS de NET-4G6E
+
+```text
+Sin pendiente, en la rama local
+  Mundo Pause → Enter S antes de I en 4c563e → [S:1, I:1]
+  4f709a → S recursiva del mundo [S:2] → Leave interno [S:1]
+  Receptor → S, o ya poseía S antes de que el mundo adquiriese I
+
+Con pendiente positivo al intentar Pause, mismo proveedor y socket
+  Mundo Pause [S:1, I:1] → para enviar en el retry necesita +6=0
+  +6=0 → worker → Enter S en 4f69d8 o 4f67d3 → mundo Pause [S:1]
+  Credit real → ventana disponible, pero el worker sigue esperando S
+  El mundo solo suelta S envolvente al salir de la operación local
+```
+
+Con la misma S y el mismo hilo la toma recursiva elimina el cruce. En el segundo camino `4f7053` se toma antes del `Enter` interno. La recursión no ayuda al worker, y `SleepEx` solo libera VM. Es un ciclo de **dependencia para el éxito del retry**, con salida temporal por el presupuesto nativo, retiro o cancelación. El código permite que cambie el resultado de Pause aunque el hilo termine liberando S. No se ha demostrado un segundo deadlock indefinido. Los callbacks EA siguen pudiendo reentrar en el orden original del receptor. La espera añadida antes de I cambia la ventana entre prelectura local y publicación remota y exige validación aparte. [Diseño NET-4G6E](net4g6e-design-review.md#diseño-recomendado-y-alcance-condicionado) · [Enter/Leave de CS](../src/lib/winapi/kernel32.cpp#L213) · [`SleepEx`](../src/lib/winapi/kernel32.cpp#L1209)
+
+## Evidencia dinámica disponible y hueco decisivo
+
+| Captura | Resultado y alcance |
+|---|---|
+| D5 HOST → máquina 1, stream `65542`, handle `134265`, bloque `22626960` | `H:L936`, difusión seq `1383329`, operación `1383413`. Retorno `14/14`, seq `1383415`, y pendiente `0`, seq `1383416`, a `01:42:53.420400` UTC. Máquina 1 consume los 14 bytes en `C1:L953`, seq `1638315/1638317`, tras su callback tag 8 para objetivo 334. |
+| D5 HOST → máquina 2, stream `65543`, handle `136081`, bloque `22627296` | `H:L936`, operación `1383550`, retorno `14/14` seq `1383552`, pendiente `0` seq `1383553`, a `01:42:53.421460`. Máquina 2 consume 14 bytes en `C2:L948`, seq `1563240/1563244`, también para objetivo 334. |
+| D5 tercer destino, stream `65544`, handle `137794` | `H:L935`, wait `0x4f709a` seq `1383581` a `01:42:53.421480`. Receptor espera I en `0x4c624b`, seq `1383596` a `01:42:53.421540`, con S poseída. D5 contiene 11 eventos HOST distintos, sin sobreescrituras ni celdas incoherentes publicadas. No hay un `0<K<N`, `0x4f704c` con pendiente, `0x4f67ee/683d` ni retry `0x4a62af` en esos eventos. Los tres snapshots conservan el ciclo hasta `01:43:05.354`. El tercero había pasado el test de pendiente y quedó antes del `send`. |
+| G6C, HOST de ambos intentos N=4 | Mismo cruce antes de send en el destino bloqueado. Los máximos `txBytes` acumulados visibles por stream en los dos HOST son 32483 y 30105, y el máximo D5 es 16196. `outstanding ≤ txBytes` en cada stream. En los tramos capturados, esos valores quedan lejos del límite 65536 y no sustentan un corto por crédito para una trama de 14 bytes. Los snapshots son agregados y las trazas G6C carecen de la correlación D5 `send → cursor → drain → retry`. Los bytes de recepción pendientes en el HOST crecen durante el bloqueo, en la otra dirección, y no son `+6` del proveedor emisor. |
+| D3 A1 y A2, repetición D4 idéntica | Retorno virtual real `7/14` con ventana ya ocupada por datos de prueba. A1 seq `5–14` muestra consumo real que genera `Credit=65529`, pendiente 7 al primer check y worker que toma S y deja 0 antes del segundo. A2 seq `5–17` muestra el mismo crédito y pendiente 7, worker anunciado a seq 12, pendiente aún 7 a seq 13 y drenaje después de Leave S seq 15. Controles con envío completo y con drenaje previo pasan. Se usaron bytes opacos, dos mutex recursivos de fixture, un contador pendiente calculado y un adaptador de transporte en proceso. El retorno corto se midió en el transporte real. El componente no ejecuta proveedor EA, Escape, VM ni el presupuesto nativo. |
+
+[Cronología y límites D5](net4g6d5-safari-n4-pause-forensics.md) · [Lock cycle G6C](net4g6c-second-race-root-cause-analysis.md) · [D3 A/B](../experiments/net4g6d3/evidence/partial-transport.log#L1) · [Fixture D3](../experiments/net4g6d3/partial_transport.cpp)
+
+Falta que **el mismo** proveedor, en la misma vida de socket, conserve `N−K>0` al llegar a `0x4f704c` en un broadcast local y luego lo reduzca a cero mediante el worker y el `send` original antes de un retry que avance. Un corto de la propia trama de Pause retorna éxito del proveedor para ese destino. Por sí solo no explica un retry de esa trama. Un snapshot con pendiente cero también puede ser posterior a un drenaje o a un error fatal. El orden exacto del crédito respecto del `select` tampoco consta en D5: el callback WebSocket excluye `Credit` del log general y los snapshots de streams carecen del valor `outstanding`. [Witness del send](../experiments/net4g6d5/witness.h#L48) · [Publicación del stream](../experiments/net1/guest.cpp#L265) · [Callback WebSocket](../experiments/net1/guest.cpp#L389)
+
+## Experimento mínimo y umbral de decisión
+
+1. Usar primero el baseline D5 existente, con su perfil de testigos y el relay original. Obtener logs completos de una sesión real N=4 con conducción y Escape desde HOST. Buscar el corto real antes del broadcast y conservar el primer test `0x4f704c` positivo dentro de `0x4c566d`. Vincular `session/race`, S objeto/generación, bloque del proveedor, handle, stream, hilo, ordinal y cursor. Identificar una instancia de socket por su conexión/aceptación y vida hasta el cierre, incluso si se reutilizan direcciones guest. Separar el control sin pendiente y el caso que ya se drenó antes del primer intento.
+2. En esa misma dirección, seguir `0x4f70d6/db` con `N,K`, los stores `0x4f714e/7158`, `0x4f704c/7053`, las etapas de S del worker en `0x4f69d8` y `0x4f67d3`, `0x4f67e9/ee` y `0x4f683d` con `+6/+8`, el Leave `0x4f6843` y `0x4a62af` con el resultado del retry. Tomar como evidencia de entrega tanto `Data` recibido como el `recv` consumidor, junto con criterio de orden de frame por conexión. Distinguir stores reales de los valores a escribir y pendiente limpiado por error, y conservar el retorno o la rama original de retiro/cancelación.
+3. Si el caso ocurre pero queda sin correlación, la ampliación diagnóstica mínima, con autorización aparte, es una marca acotada sobre recepción/aplicación del `Credit` original por stream (`outstanding` antes/después y revisión) más el primer resultado de retry del broadcast si no queda visible por los eventos existentes. Usar secuencia local monotónica, epochs, dueño/profundidad y etapas Win32 ya disponibles. Un delta de crédito en otro proceso se correlaciona por dirección y orden de stream. Conservar `overwritten`, `incoherent`, antigüedad y overflow. Ninguna captura modifica la entrega, la ventana, el contenido o la temporización.
+
+**Rechazar la envolvente** si el original obtiene `+6=0` por avance positivo del worker bajo S entre el retorno por pendiente y un retry exitoso del mismo proveedor. La envolvente sigue poseyendo S durante toda esa ventana y excluye a ese hilo. Aunque luego lo libere y el sufijo llegue, el envío de Pause ya pudo no ocurrir. **Mantener B** si solo hay envíos completos, drain fuera de la ventana, pendiente descartado por error o evidencia truncada. Para autorizar una futura implementación de esa envolvente se necesita una invariante original comprobable que excluya la dependencia para todos los destinos durante todo el alcance, o una demostración equivalente de progreso del drain mientras dura ese alcance. Una muestra inicial con `+6=0`, una prueba limitada sin bloqueo o el carácter recursivo de S son insuficientes. Superar el caso de drain dejaría por validar el resto de contratos de NET-4G6E. [Criterios D5](net4g6d5-net4g6e-decision-gates.md) · [Validación recomendada](net4g6e-design-review.md#plan-de-validación)
+
+## Invariantes y veredicto
+
+| Contrato | Evidencia presente | Condición pendiente para aprobar la envolvente |
+|---|---|---|
+| Bytes, número, orden, retorno parcial y errores | PE y shim documentan prefijo, cursor, retorno y ramas de error. D5 verifica los dos envíos completos originales de Pause hasta el consumo. D3 verifica orden y bytes opacos con corto real, fuera de EA. | Ruta nativa completa con sufijo en la ventana crítica. Un solo frame por envío original, bytes y orden por stream, retorno/fallo nativo y entrega distinguibles. |
+| Memoria y locks del proveedor | Estado inline por conexión, copia de Winsock, exclusión del worker bajo S y liberación por teardown auditadas. | Balance de recursión, generación y cierre o cancelación durante la espera. Acreditar ausencia de una dependencia nueva junto al caso parcial. |
+| Callbacks y ACK auténticos | D5 demuestra recepción tag 6 bloqueada bajo S y consumo tag 8 en dos CLIENTS. En esa orden no se alcanza Runtime8. | Órdenes locales/remotas genuinas, callback y consumo por invocación y peer. Cada publicación y consumo ACK8 se verifica desde la barrera original. |
+| VM, FIFO y gráficos | Los wrappers liberan VM durante el Enter y readmiten por el mecanismo existente. D5 demuestra VM y reloj activos mientras mundo y presentaciones se paran. El release de VM retira la lease Glide3 antes del unlock. | Propiedad, profundidad y balance durante el Enter/Leave añadido, readmisión FIFO, ausencia de espera indefinida de los demás hilos y progreso de mundo/presentación; comparación RGBA. |
+| Glide2, single-player y N=2/N=4 | El alcance propuesto apunta al branch HOST local Client-Server TCP, no a renderers. D5 aporta el fallo del baseline N=4. | Regresiones de Glide2 y Glide3, single-player y N=2. N=4 con primer Escape, Restart, vuelta desde Results, contención, cierre/reentrada y conducción sostenida tras Continue. |
+
+[Admisión FIFO](../src/lib/mutex.cpp#L61) · [Release de ejecución](../src/lib/winapp.cpp#L361) · [Retirada gráfica](../experiments/modern-glide3/serialized_bridge.h#L21)
+
+**Veredicto B.** El código y la prueba de componente establecen cómo Pause podría impedir el drenaje. Los testigos pasivos existentes cubren los puntos nativos decisivos, aunque ninguna captura revisada los reúne en una sola operación. El siguiente paso es obtener esa observación en el baseline D5. Esta revisión verificó código, PE y trazas conservadas. Las pruebas de carrera y las regresiones de una variante siguen pendientes. El único cambio de esta investigación es este informe.

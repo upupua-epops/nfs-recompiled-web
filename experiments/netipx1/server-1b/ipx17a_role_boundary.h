@@ -1,0 +1,304 @@
+#pragma once
+
+#include <lib/winapp.h>
+#include <array>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <optional>
+#include "ipx16b_layout.h"
+#include "ipx17a_race_roster.h"
+
+namespace ipx17a {
+inline bool requireSlotFreeGate = false;
+inline bool slotlessCreate = false;
+inline bool observeFirstJoin = false;
+inline bool dedicatedLobby = false;
+inline bool lobbyEmptyGrace = false;
+inline bool testStartBoundary = false;
+inline bool testLoadWorld = false;
+inline bool testNoLocalView = false;
+inline bool testRacePrefix = false;
+inline bool testRaceSync = false;
+inline bool testCreditBoundary = false;
+inline bool testCommandClock = false;
+inline bool testCommandReceive = false;
+inline bool testActiveRace = false;
+inline thread_local const x86::CPU* startCpu = nullptr;
+inline thread_local const x86::CPU* viewCpu = nullptr;
+inline thread_local const x86::CPU* speechCpu = nullptr;
+
+inline constexpr uint32_t machineCountAddress = 0x7a2276;
+inline constexpr uint32_t localMachineAddress = 0x7a2278;
+inline uint32_t slotMapAddress(win32::WinApplication* app) {
+#ifdef NFS_NETIPX17B
+    return ipx16b::liveSlotMap(app);
+#else
+    (void)app;
+    return ipx16b::legacyRosterMap;
+#endif
+}
+inline constexpr uint16_t emptySlot = 0xffff;
+inline constexpr unsigned legacySlots = 8;
+inline constexpr double reconnectGraceMs = 20000;
+
+inline unsigned lobbyPlayerRows(win32::WinApplication* app) {
+    return ipx16b::dedicatedLobbyCapacity(app) ? ipx16b::playerCapacity : legacySlots;
+}
+
+inline std::optional<unsigned> publishedLobbyPopulation(win32::WinApplication* app, const x86::CPU& cpu) {
+    if (!app->executionContextHeld(cpu) || cpu.terminate ||
+        app->getMemory<uint32_t>(0x55e71c) != 1 || app->getMemory<uint32_t>(0x6fd3b0) != 4 ||
+        app->getMemory<uint32_t>(0x7a22e0) != 3 || app->getMemory<uint32_t>(0x7a22e4) != 1 ||
+        app->getMemory<uint16_t>(0x7a22da) != 1 || app->getMemory<uint16_t>(0x7a22dc) != 0 ||
+        app->getMemory<uint16_t>(localMachineAddress) != 0 || app->getMemory<uint8_t>(0x7a2214) != 1)
+        return std::nullopt;
+
+    const unsigned capacity = ipx16b::dedicatedLobbyCapacity(app) ? ipx16b::playerCapacity : legacySlots - 1;
+    const unsigned machines = app->getMemory<uint16_t>(machineCountAddress);
+    if (!machines || machines > capacity + 1 ||
+        !win32::MemMap::containsRange(ipx16b::peerRecords, capacity * ipx16b::peerRecordSize))
+        return std::nullopt;
+
+    // A partial lobby publishes only the legacy slot fields. The serialized
+    // ninth word is zero until the full dedicated roster is published.
+#ifdef NFS_NETIPX17B
+    const unsigned rows = lobbyPlayerRows(app);
+#else
+    const unsigned rows = machines == ipx16b::dedicatedMachines ? ipx16b::playerCapacity : legacySlots;
+#endif
+    unsigned assigned = 0;
+    for (unsigned row = 0; row < rows; ++row) {
+        const unsigned machine = app->getMemory<uint16_t>(slotMapAddress(app) + 2 * row);
+        if (machine == emptySlot) continue;
+        const uint32_t record = ipx16b::peerRecords + row * ipx16b::peerRecordSize;
+        if (!machine || machine >= machines || row >= capacity || (assigned & (1u << machine)) ||
+            app->getMemory<uint32_t>(ipx16b::peerPointers + 4 * machine) != record ||
+            !app->getMemory<uint32_t>(record + 36)) return std::nullopt;
+        assigned |= 1u << machine;
+    }
+    unsigned active = 0;
+    for (unsigned row = 0; row < capacity; ++row)
+        active += app->getMemory<uint32_t>(ipx16b::peerRecords + row * ipx16b::peerRecordSize + 36) != 0;
+    if (assigned != (1u << machines) - 2 || active != machines - 1 ||
+        app->getMemory<uint32_t>(0x7a01e0) != active) return std::nullopt;
+    return active;
+}
+
+// Called under the same VM lease as publishedLobbyPopulation. EA copies the
+// provider address to peer+0x34 in 49efb0. 4f5880 packs network, node and port
+// at offsets 0, 4 and 10. Log a scalar witness without retaining guest pointers.
+inline void observePublishedLobbyAddresses(win32::WinApplication* app, unsigned population) {
+    for (unsigned machine = 1; machine <= population; ++machine) {
+        const uint32_t record = app->getMemory<uint32_t>(ipx16b::peerPointers + 4 * machine);
+        const auto byte = [app, record](uint32_t offset) {
+            return unsigned(app->getMemory<uint8_t>(record + 0x34 + offset));
+        };
+        std::printf("[ipx17a-lobby-address] machine=%u node=%02x%02x%02x%02x%02x%02x port=%04x\n",
+                    machine, byte(4), byte(5), byte(6), byte(7), byte(8), byte(9),
+                    (byte(10) << 8) | byte(11));
+    }
+}
+
+inline bool emptyRosterAtCreate(win32::WinApplication* app, const x86::CPU& cpu) {
+    return slotlessCreate && app->getMemory<uint32_t>(0x7a22e0) == 3 &&
+           app->getMemory<uint32_t>(0x7a22e4) == 1 &&
+           app->getMemory<uint32_t>(uint32_t(cpu.ebp) - 8) == 1;
+}
+
+inline void clearInitialRosterNames(win32::WinApplication* app) {
+    std::memset(&app->getMemory<void>(ipx16b::rosterNames), 0, ipx16b::machines * ipx16b::nameSize);
+#ifdef NFS_NETIPX17B
+    std::memset(&app->getMemory<void>(ipx16b::slotMapStorage), 0xff, ipx16b::playerCapacity * 2);
+#endif
+}
+
+// EA has assigned machine IDs from its live records but has not yet serialized
+// the lobby. Keep its machine-indexed names and gates. Use each remote record's
+// slot for its player, while machine zero participates only in transport.
+inline void separateLobbySlots(win32::WinApplication* app) {
+    const unsigned count = app->getMemory<uint16_t>(machineCountAddress);
+    const bool wide = ipx16b::dedicatedLobbyCapacity(app);
+    const unsigned rows = lobbyPlayerRows(app);
+    const auto stop = [count](const char* reason) {
+        std::fprintf(stderr, "[ipx17a-roster-stop] pc=4a684a machines=%u reason=%s\n", count, reason);
+        std::abort();
+    };
+    if (app->getMemory<uint32_t>(0x7a22e0) != 3 || app->getMemory<uint32_t>(0x7a22e4) != 1 ||
+        app->getMemory<uint16_t>(0x7a22da) != 1 || app->getMemory<uint16_t>(0x7a22dc) != 0 ||
+        app->getMemory<uint16_t>(localMachineAddress) != 0 ||
+        app->getMemory<uint8_t>(0x7a2214) != 1 ||
+        count == 0 || count > (wide ? ipx16b::dedicatedMachines : legacySlots) ||
+        app->getMemory<uint16_t>(slotMapAddress(app)) != 0)
+        stop("outside the audited IPX HOST lobby");
+
+    std::array<uint16_t, ipx16b::playerCapacity> playerSlots;
+    playerSlots.fill(emptySlot);
+    const unsigned remoteRows = wide ? rows : rows - 1;
+    for (unsigned machine = 1; machine < count; ++machine) {
+        const auto record = uint32_t(app->getMemory<uint32_t>(ipx16b::peerPointers + 4 * machine));
+        if (record < ipx16b::peerRecords)
+            stop("machine points outside the EA peer arena");
+        const auto offset = record - ipx16b::peerRecords;
+        const unsigned recordIndex = offset / ipx16b::peerRecordSize;
+        if (offset % ipx16b::peerRecordSize || recordIndex >= remoteRows ||
+            !win32::MemMap::containsRange(record, ipx16b::peerRecordSize) ||
+            app->getMemory<uint32_t>(record + 36) == 0 ||
+            playerSlots[recordIndex] != emptySlot || (!wide &&
+            app->getMemory<uint16_t>(slotMapAddress(app) + 2 * (recordIndex + 1)) != machine))
+            stop("machine does not match a unique native record index");
+        playerSlots[recordIndex] = machine;
+    }
+    for (unsigned row = 0; row < remoteRows; ++row) {
+        const auto record = ipx16b::peerRecords + row * ipx16b::peerRecordSize;
+        if (bool(app->getMemory<uint32_t>(record + 36)) != (playerSlots[row] != emptySlot))
+            stop("native machine count differs from live mapped peers");
+    }
+
+    for (unsigned slot = 0; slot < rows; ++slot)
+        app->getMemory<uint16_t>(slotMapAddress(app) + 2 * slot) = playerSlots[slot];
+#ifdef NFS_NETIPX17B
+    if (wide)
+        std::memcpy(&app->getMemory<void>(ipx16b::legacyRosterMap), playerSlots.data(),
+                    ipx16b::ninthRosterSlots * 2);
+#endif
+    std::memset(&app->getMemory<void>(ipx16b::rosterNames), 0, ipx16b::nameSize);
+    std::printf("[ipx17a-dedicated-roster] machines=%u players=%u localMachine=0 "
+                "slot0Machine=%u slot1Machine=%u\n", count, count - 1,
+                unsigned(playerSlots[0]), unsigned(playerSlots[1]));
+    if (wide && count >= 10 && playerSlots[count - 2] == count - 1)
+        std::printf("[ipx17b-last-row] pc=4a684a machines=%u players=%u lastMachine=%u\n",
+                    count, count - 1, unsigned(playerSlots[count - 2]));
+}
+
+inline bool lobbyPeersReady(win32::WinApplication* app) {
+    const unsigned count = app->getMemory<uint16_t>(machineCountAddress);
+    const bool wide = ipx16b::dedicatedLobbyCapacity(app);
+    if (count < 3 || count > (wide ? ipx16b::dedicatedMachines : legacySlots))
+        return false;
+    unsigned readyMachines = 0;
+    for (unsigned slot = 0; slot < lobbyPlayerRows(app); ++slot) {
+#ifdef NFS_NETIPX17B
+        const auto machine = app->getMemory<uint16_t>(slotMapAddress(app) + 2 * slot);
+#else
+        const auto machine = slot == legacySlots && count != ipx16b::dedicatedMachines ? emptySlot :
+            uint16_t(app->getMemory<uint16_t>(slotMapAddress(app) + 2 * slot));
+#endif
+        if (machine == emptySlot)
+            continue;
+        const auto record = ipx16b::readyRows + ipx16b::readyRowSize * slot;
+        if (machine == 0 || machine >= count || (readyMachines & (1u << machine)) ||
+            app->getMemory<uint8_t>(record) != 3 ||
+            app->getMemory<uint32_t>(record + 4) != slot || app->getMemory<uint8_t>(record + 8) == 0)
+            return false;
+        const auto peer = ipx16b::peerRecords + ipx16b::peerRecordSize * slot;
+        if (app->getMemory<uint32_t>(ipx16b::peerPointers + 4 * machine) != peer ||
+            !win32::MemMap::containsRange(peer, ipx16b::peerRecordSize) ||
+            app->getMemory<uint32_t>(peer + 36) == 0)
+            return false;
+        readyMachines |= 1u << machine;
+    }
+    return readyMachines == (1u << count) - 2;
+}
+
+struct StartBoundaryScope {
+    explicit StartBoundaryScope(const x86::CPU& cpu) {
+        if (startCpu) std::abort();
+        startCpu = &cpu;
+    }
+    ~StartBoundaryScope() { startCpu = nullptr; }
+    StartBoundaryScope(const StartBoundaryScope&) = delete;
+    StartBoundaryScope& operator=(const StartBoundaryScope&) = delete;
+};
+
+// 49abd0 checks player readiness using machine indices. Multiple live
+// transports are still required. Only the dedicated local endpoint has no
+// player row to check. Every remote follows the native loop.
+inline bool startAtFirstRemote(win32::WinApplication* app, const x86::CPU& cpu) {
+    return testStartBoundary && startCpu == &cpu && !cpu.terminate &&
+           app->executionContextHeld(cpu) &&
+           app->getMemory<uint32_t>(0x7a22e0) == 3 &&
+           app->getMemory<uint32_t>(0x7a22e4) == 1 &&
+           app->getMemory<uint16_t>(0x7a22da) == 1 &&
+           app->getMemory<uint16_t>(0x7a22dc) == 0 &&
+           app->getMemory<uint16_t>(localMachineAddress) == 0 &&
+           lobbyPeersReady(app);
+}
+
+inline bool omitDedicatedPresentation(win32::WinApplication* app, const x86::CPU& cpu) {
+    return testNoLocalView && app->getMemory<uint16_t>(localMachineAddress) == 0 &&
+           int32_t(app->getMemory<uint32_t>(0x6fd4f4)) == -1 &&
+           raceRoster(app, cpu).players != 0;
+}
+
+inline unsigned retirementMachineBound(win32::WinApplication* app, const x86::CPU& cpu) {
+    return omitDedicatedPresentation(app, cpu)
+        ? uint16_t(app->getMemory<uint16_t>(machineCountAddress))
+        : uint32_t(app->getMemory<uint32_t>(0x6fd514));
+}
+
+inline void observePeerRetirement(win32::WinApplication* app, const x86::CPU& cpu, unsigned pc) {
+    if (!omitDedicatedPresentation(app, cpu)) return;
+    const unsigned machine = cpu.edx;
+    if (!machine || machine >= app->getMemory<uint16_t>(machineCountAddress)) return;
+    const uint32_t record = app->getMemory<uint32_t>(ipx16b::peerPointers + 4 * machine);
+    if (!record || !win32::MemMap::containsRange(record, ipx16b::peerRecordSize)) return;
+    std::printf("[ipx17a-native-retirement] pc=%06x machine=%u gate=%u peerState=%u peerStatus=%u connections=%u\n",
+                pc, machine, unsigned(app->getMemory<uint16_t>(ipx16b::gates + 2 * machine)),
+                uint32_t(app->getMemory<uint32_t>(record + 16)), uint32_t(app->getMemory<uint32_t>(record + 36)),
+                uint32_t(app->getMemory<uint32_t>(0x7a01e0)));
+}
+
+struct ViewScope {
+    explicit ViewScope(const x86::CPU& cpu) {
+        if (viewCpu) std::abort();
+        viewCpu = &cpu;
+    }
+    ~ViewScope() { viewCpu = nullptr; }
+    ViewScope(const ViewScope&) = delete;
+    ViewScope& operator=(const ViewScope&) = delete;
+};
+
+struct RaceSpeechScope {
+    explicit RaceSpeechScope(const x86::CPU& cpu) {
+        if (speechCpu) std::abort();
+        speechCpu = &cpu;
+    }
+    ~RaceSpeechScope() { speechCpu = nullptr; }
+    RaceSpeechScope(const RaceSpeechScope&) = delete;
+    RaceSpeechScope& operator=(const RaceSpeechScope&) = delete;
+};
+
+inline bool useGenericRaceSpeech(win32::WinApplication* app, const x86::CPU& cpu) {
+    return testRacePrefix && speechCpu == &cpu && omitDedicatedPresentation(app, cpu);
+}
+
+inline void observeCreate(win32::WinApplication* app, uint32_t pc) {
+    const unsigned localMachine = app->getMemory<uint16_t>(0x7a2278);
+    const unsigned slotZeroMachine = app->getMemory<uint16_t>(0x7a227a);
+    std::printf("[ipx17a-create] pc=%06x mode=%u topology=%u count=%u "
+                "rosterType=%u localMachine=%u slot0Machine=%u requestedCapacity=%u firstNameByte=%u\n",
+                pc, unsigned(app->getMemory<uint32_t>(0x7a22e0)), unsigned(app->getMemory<uint32_t>(0x7a22e4)),
+                unsigned(app->getMemory<uint16_t>(0x7a2276)), unsigned(app->getMemory<uint8_t>(0x7a2214)),
+                localMachine, slotZeroMachine, unsigned(app->getMemory<uint32_t>(0x7a046c)),
+                unsigned(app->getMemory<uint8_t>(ipx16b::rosterNames)));
+}
+
+inline bool observeHostedParkingPoint(win32::WinApplication* app) {
+    observeCreate(app, 0x49e5f0);
+    unsigned mapped = 0, localSlots = 0;
+    const auto count = app->getMemory<uint16_t>(0x7a2276);
+    if (count > ipx16b::machines) return false;
+    const auto machine = app->getMemory<uint16_t>(0x7a2278);
+    for (unsigned slot = 0; slot < count; ++slot) {
+        const auto assigned = app->getMemory<uint16_t>(slotMapAddress(app) + 2 * slot);
+        mapped += assigned < ipx16b::machines;
+        localSlots += assigned == machine;
+        std::printf("[ipx17a-roster] slot=%u machine=%u\n", slot, unsigned(assigned));
+    }
+    std::printf("[ipx17a-role-boundary] transportMachine=%u mappedSlots=%u localSlots=%u\n",
+                unsigned(machine), mapped, localSlots);
+    return mapped == 0 && localSlots == 0 && app->getMemory<uint8_t>(0x7a2214) == 1 &&
+           app->getMemory<uint8_t>(ipx16b::rosterNames) == 0;
+}
+}

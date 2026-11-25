@@ -1,4 +1,16 @@
 #include "guest.h"
+#ifdef NFS_NETIPX18B_NATIVE_LOBBY
+#include "lobby_room_options.h"
+#endif
+#ifdef NFS_NETIPX17C_TRACE
+#include "server-1b/ipx17c_clock_trace.h"
+#endif
+#ifdef NFS_NETIPX16B
+#include "ipx16b_layout.h"
+#endif
+#ifdef NFS_NETIPX17A_LOBBY_CAPACITY
+#include "ipx17a_race_roster.h"
+#endif
 
 #include <lib/mutex.h>
 #include <lib/nativewaitaudit.h>
@@ -22,6 +34,92 @@
 #include <unordered_map>
 #include <utility>
 
+#ifdef NFS_NETIPX16B
+namespace ipx16b {
+namespace {
+std::atomic<bool> enabled{false};
+#ifdef NFS_NETIPX17A_LOBBY_CAPACITY
+std::atomic<bool> dedicatedEnabled{false};
+#endif
+}
+
+unsigned lobbyCapacity(win32::WinApplication* app, uint32_t provider) {
+    if (!enabled.load(std::memory_order_relaxed) || provider != 1 ||
+        app->getMemory<uint32_t>(0x7a22e4) != 1)
+        return 8;
+#ifdef NFS_NETIPX17A_LOBBY_CAPACITY
+    if (dedicatedEnabled.load(std::memory_order_relaxed))
+        return dedicatedMachines;
+#endif
+    return legacyMachines;
+}
+
+unsigned lobbyCapacity(win32::WinApplication* app) {
+    return lobbyCapacity(app, app->getMemory<uint32_t>(0x55e71c));
+}
+
+bool nineInRace(win32::WinApplication* app) {
+    return lobbyCapacity(app) == legacyMachines && app->getMemory<uint16_t>(0x7a2276) == legacyMachines;
+}
+
+bool dedicatedLobbyCapacity(win32::WinApplication* app) {
+    return lobbyCapacity(app) == dedicatedMachines;
+}
+
+bool wireHasNinthSlot(win32::WinApplication* app) {
+#ifdef NFS_NETIPX17B
+    if (dedicatedLobbyCapacity(app)) {
+        const auto* first = &app->getMemory<uint16_t>(slotMapStorage);
+        return std::any_of(first + 8, first + playerCapacity,
+                           [](uint16_t machine) { return machine && machine != 0xffff; });
+    }
+#endif
+    return nineInRace(app) || (dedicatedLobbyCapacity(app) &&
+          app->getMemory<uint16_t>(0x7a2276) >= ninthRosterSlots + 1);
+}
+
+#ifdef NFS_NETIPX17B
+uint32_t liveSlotMap(win32::WinApplication* app) {
+    return dedicatedLobbyCapacity(app) ? slotMapStorage : legacyRosterMap;
+}
+
+unsigned lobbyMapRows(win32::WinApplication* app) {
+    return dedicatedLobbyCapacity(app) ? playerCapacity : (wireHasNinthSlot(app) ? ninthRosterSlots : 8);
+}
+
+unsigned departureGateWords(win32::WinApplication* app) {
+    const unsigned count = app->getMemory<uint16_t>(0x7a2276);
+    if (dedicatedLobbyCapacity(app) && count > ninthRosterSlots + 1 && count <= machines)
+        return count;
+    return nineInRace(app) ? ninthRosterSlots : 8;
+}
+
+unsigned appendRosterMap(win32::WinApplication* app, uint32_t payload) {
+    if (!dedicatedLobbyCapacity(app)) return stockRosterBytes;
+    const auto* map = &app->getMemory<uint16_t>(slotMapStorage);
+    if (std::all_of(map + ninthRosterSlots, map + playerCapacity,
+                    [](uint16_t machine) { return machine == 0xffff; }))
+        return stockRosterBytes;
+    std::memcpy(&app->getMemory<void>(payload + stockRosterBytes), map + ninthRosterSlots,
+                expandedRosterBytes - stockRosterBytes);
+    return expandedRosterBytes;
+}
+#endif
+
+extern "C" EMSCRIPTEN_KEEPALIVE int nfs_ipx16b_enable() {
+    enabled.store(true, std::memory_order_relaxed);
+    return 1;
+}
+
+#ifdef NFS_NETIPX17A_LOBBY_CAPACITY
+extern "C" EMSCRIPTEN_KEEPALIVE int nfs_ipx17a_lobby_capacity_enable() {
+    dedicatedEnabled.store(true, std::memory_order_relaxed);
+    return nfs_ipx16b_enable();
+}
+#endif
+}
+#endif
+
 namespace netipx1 {
 namespace {
 using namespace win32;
@@ -31,7 +129,17 @@ using Node = std::array<uint8_t, 6>;
 constexpr Node broadcast{255,255,255,255,255,255};
 constexpr unsigned header = 11, maxPayload = 1466, addressSize = 14;
 constexpr unsigned socketLimit = 16, queueLimit = 128;
-constexpr U peerArena = 0x7a22e8, peerRecordSize = 108, peerSlots = 7;
+#ifdef NFS_NETIPX16B
+constexpr U peerArena = ipx16b::peerRecords, peerRecordSize = ipx16b::peerRecordSize;
+constexpr U peers = ipx16b::peerPointers, gates = ipx16b::gates, acks = ipx16b::acknowledgements;
+constexpr U peerSlots = ipx16b::remoteCapacity;
+constexpr U phaseSlots = ipx16b::phaseCount;
+#else
+constexpr U peerArena = 0x7a22e8, peerRecordSize = 108;
+constexpr U peers = 0x7a21f0, gates = 0x7a22ca, acks = 0x7a22ba;
+constexpr U peerSlots = 7;
+constexpr U phaseSlots = 34;
+#endif
 constexpr U maxMachines = peerSlots + 1;
 struct Packet {
     std::array<uint8_t, header + maxPayload> bytes{};
@@ -55,6 +163,11 @@ unsigned startups = 0, drops = 0;
 thread_local int lastError = 0;
 std::atomic<unsigned> traces{0};
 std::atomic<unsigned> joinPacketTraces{0};
+#if defined(NFS_NETIPX17B) && !defined(SERVER_IPX17A_ROLE_PROBE)
+std::atomic<uint64_t> pendingNamedJoin{0};
+std::atomic<bool> namedRoomFrontend{false};
+thread_local const x86::CPU* resolvedRoomJoin = nullptr;
+#endif
 MethodPtr originalMetrics, originalReceiver;
 Packet browserBuffer;
 struct DiscoveryWait {
@@ -96,7 +209,7 @@ std::atomic<unsigned> discoveryWaitTraces{0};
 std::atomic<unsigned> joinWaitTraces{0};
 std::atomic<unsigned> setupWaitTraces{0};
 std::atomic<unsigned> blockingWaitTraces{0};
-std::array<std::array<std::atomic<unsigned>,maxMachines>,34> barrierHandoffTraces{};
+std::array<std::array<std::atomic<unsigned>,maxMachines>,phaseSlots> barrierHandoffTraces{};
 unsigned ingressTraces = 0;
 
 struct ReceiverDispatch {
@@ -404,6 +517,9 @@ int send(WinApplication* app, x86::CPU& cpu, U handle, P buffer, int length, int
     putPort(packet.bytes.data() + 8, port);
     if (length) std::memcpy(packet.bytes.data() + header, memory(app, buffer), length);
     bool requestDrain = false;
+#ifdef NFS_NETIPX17C_TRACE
+    double queuedAt = 0;
+#endif
     Node local{};
     {
         std::lock_guard<std::mutex> lock(mutex);
@@ -417,11 +533,18 @@ int send(WinApplication* app, x86::CPU& cpu, U handle, P buffer, int length, int
         if (destination == node) deliver(packet);
         else {
             if (outgoing.size() >= queueLimit) return fail(10055);
+#ifdef NFS_NETIPX17C_TRACE
+            if (ipx17c::fanoutCredit)
+                queuedAt = emscripten_get_now();
+#endif
             outgoing.push_back(packet);
             requestDrain = !drainScheduled;
             drainScheduled = true;
         }
     }
+#ifdef NFS_NETIPX17C_TRACE
+    ipx17c::onQueued(queuedAt, packet.bytes.data(), packet.size);
+#endif
     if (requestDrain) MAIN_THREAD_ASYNC_EM_ASM({ Module.netIpxDrain(); });
     packet.bytes[10] = destination == broadcast;
     trace("sendto", packet, cpu);
@@ -618,11 +741,29 @@ void enterCriticalSection(WinApplication* app, x86::CPU& cpu, Mutex** storage) {
             }
         }
     }
+#ifdef NFS_NETIPX17C_TRACE
+    if (ipx17c::fanoutCredit) {
+        const auto section = app->getMemory<U>(cpu.esp + 4);
+        const double began = emscripten_get_now();
+        kernel32::EnterCriticalSection(app, cpu, storage);
+        ipx17c::onCriticalSection(ipx17c::Stage::criticalEnter, began, section);
+        return;
+    }
+#endif
     kernel32::EnterCriticalSection(app, cpu, storage);
 }
 
 void leaveCriticalSection(WinApplication* app, x86::CPU& cpu, Mutex** storage) {
     if (!scopedSection(app, cpu, storage) || !(*storage)->heldByCurrentThread()) {
+#ifdef NFS_NETIPX17C_TRACE
+        if (ipx17c::fanoutCredit) {
+            const auto section = app->getMemory<U>(cpu.esp + 4);
+            const double began = emscripten_get_now();
+            kernel32::LeaveCriticalSection(app, cpu, storage);
+            ipx17c::onCriticalSection(ipx17c::Stage::criticalLeave, began, section);
+            return;
+        }
+#endif
         kernel32::LeaveCriticalSection(app, cpu, storage);
         return;
     }
@@ -751,9 +892,315 @@ extern "C" EMSCRIPTEN_KEEPALIVE unsigned nfs_ipx_pop() {
 extern "C" EMSCRIPTEN_KEEPALIVE void nfs_ipx_offline() {
     std::lock_guard<std::mutex> lock(mutex);
     online = false;
+#if defined(NFS_NETIPX17B) && !defined(SERVER_IPX17A_ROLE_PROBE)
+    pendingNamedJoin.store(0);
+#endif
     outgoing.clear();
     changed.notify_all();
 }
+
+#if defined(NFS_NETIPX17B) && !defined(SERVER_IPX17A_ROLE_PROBE)
+extern "C" EMSCRIPTEN_KEEPALIVE void nfs_ipx17d_named_room_frontend() {
+    namedRoomFrontend.store(true, std::memory_order_relaxed);
+}
+
+static bool namedRoomMenu(WinApplication* app, const x86::CPU& cpu) {
+    return namedRoomFrontend.load(std::memory_order_relaxed) && !cpu.terminate &&
+        app->executionContextHeld(cpu) && app->getMemory<U>(0x55e71c) == 1 &&
+        app->getMemory<U>(0x7a22e0) != 3;
+}
+
+bool requestRoomName(WinApplication* app, const x86::CPU& cpu) {
+#ifdef NFS_NETIPX18B_NATIVE_LOBBY
+    (void)app;
+    (void)cpu;
+    return false; // Keep the original 440040 → 444c20 dialog.
+#else
+    if (!namedRoomMenu(app, cpu)) return false;
+    MAIN_THREAD_ASYNC_EM_ASM({ Module['showIpxRoomName'](); });
+    return true;
+#endif
+}
+
+extern "C" EMSCRIPTEN_KEEPALIVE void nfs_ipx17d_select_room(uint32_t first, uint32_t last) {
+    pendingNamedJoin.store(last <= 0xffffu ? uint64_t(first) | (uint64_t(last) << 32) : 0);
+}
+
+struct NamedRoomList {
+    U widget = 0, rows = 0;
+    unsigned count = 0;
+    static constexpr unsigned stride = 64;
+};
+
+static NamedRoomList namedRoomList(WinApplication* app) {
+    const U widget = app->getMemory<U>(0x5556c8);
+    const U list = app->getMemory<U>(0x5f3ff0);
+    if (!range(widget, 0x50) || !range(list, 8)) return {};
+    const auto count = app->getMemory<uint16_t>(list);
+    const U rows = app->getMemory<U>(list + 4);
+    if (!count || count > 2 || count != app->getMemory<U>(widget + 0x48) ||
+        !range(rows, NamedRoomList::stride * count))
+        return {};
+    return {widget, rows, count};
+}
+
+static uint64_t namedRoomNode(WinApplication* app, U row) {
+    // 43fdfb reads the address at +0x2c. 4f5880 places the IPX node
+    // after the four network bytes and before the port.
+    const U address = row + 0x2c;
+    if (portAt(memory(app, address + 10)) != 0x4000) return 0;
+    const Node host = nodeAt(memory(app, address + 4));
+    uint64_t packed = 0;
+    for (unsigned byte = 0; byte < host.size(); ++byte)
+        packed |= uint64_t(host[byte]) << (8 * byte);
+    return packed;
+}
+
+bool requestRoomChoice(WinApplication* app, const x86::CPU& cpu) {
+    if (resolvedRoomJoin == &cpu) {
+        resolvedRoomJoin = nullptr;
+        return false;
+    }
+    if (!namedRoomMenu(app, cpu)) return false;
+    const auto list = namedRoomList(app);
+    std::array<std::array<U, 5>, 2> choices{};
+    for (unsigned i = 0; i < list.count; ++i) {
+        const U row = list.rows + i * NamedRoomList::stride;
+        const auto node = namedRoomNode(app, row);
+        choices[i] = {U(node), U(node >> 32), app->getMemory<U>(row),
+                      app->getMemory<U>(row + 4), app->getMemory<U>(row + 8)};
+    }
+    MAIN_THREAD_ASYNC_EM_ASM({
+        Module['showIpxRoomChoices']([[$0, $1, $2, $3, $4], [$5, $6, $7, $8, $9]]);
+    }, choices[0][0], choices[0][1], choices[0][2], choices[0][3], choices[0][4],
+       choices[1][0], choices[1][1], choices[1][2], choices[1][3], choices[1][4]);
+    return true;
+}
+
+bool selectNamedRoom(WinApplication* app, const x86::CPU& cpu) {
+    auto target = pendingNamedJoin.load();
+    if (!target || !namedRoomMenu(app, cpu)) return false;
+    const auto list = namedRoomList(app);
+    for (unsigned index = 0; index < list.count; ++index) {
+        if (namedRoomNode(app, list.rows + index * NamedRoomList::stride) != target) continue;
+        if (!pendingNamedJoin.compare_exchange_strong(target, 0)) return false;
+        app->getMemory<U>(list.widget + 0x44) = index;
+        app->getMemory<U>(list.widget + 0x4c) = index;
+        // The generated CALL enters 43fdd0 immediately. That entry consumes
+        // this marker before calling the original Join or yielding the VM.
+        resolvedRoomJoin = &cpu;
+        std::printf("[ipx17d-auto-join] row=%u count=%u node=%012llx\n",
+                    index, list.count, static_cast<unsigned long long>(target));
+        return true;
+    }
+    return false;
+}
+
+#ifdef NFS_NETIPX18B_NATIVE_LOBBY
+static std::atomic<unsigned> nativeRoomStatus{0};
+static std::atomic<unsigned> nativeRoomAssists{0xff};
+
+bool nativeRoomJoinWidget(WinApplication* app, const x86::CPU& cpu) {
+    const U widget = cpu.eax;
+    if (!namedRoomMenu(app, cpu) || cpu.ecx != app->getMemory<U>(0x559230) ||
+        !range(widget, 0x68) || app->getMemory<U>(widget) != 5 ||
+        app->getMemory<U>(widget + 0x64) != 0x43fdd0)
+        return false;
+    const U nextMenu = app->getMemory<U>(widget + 0x40);
+    constexpr char lobby[] = "mainmult";
+    return range(nextMenu, sizeof(lobby)) &&
+        std::memcmp(memory(app, nextMenu), lobby, sizeof(lobby)) == 0;
+}
+
+bool confirmNativeRoomName(WinApplication* app, const x86::CPU& cpu) {
+    if (!namedRoomMenu(app, cpu)) return false;
+    // 444c10 returns the typed text. The 44007c argument is the
+    // initial pilot name, which is separate from the edited text.
+    constexpr U name = 0x558b58;
+    if (!range(name, 12)) return true;
+    std::array<U, 3> words{};
+    std::memcpy(words.data(), memory(app, name), 12);
+    MAIN_THREAD_ASYNC_EM_ASM({
+        Module['createNativeIpxRoom']($0, $1, $2);
+    }, words[0], words[1], words[2]);
+    return true;
+}
+
+void traceNativeRoomName(WinApplication* app, const x86::CPU& cpu) {
+    if ((cpu.eax == 1 || cpu.eax == 3) && namedRoomMenu(app, cpu))
+        std::printf("[ipx18b-name] action=%u selection=%u\n", unsigned(cpu.eax),
+                    unsigned(app->getMemory<U>(0x558b3c)));
+}
+
+void traceNativeRoomMenu(WinApplication* app, const x86::CPU& cpu, U pc) {
+    static unsigned remaining = 24;
+    if (!remaining || !namedRoomFrontend.load(std::memory_order_relaxed) ||
+        !app->executionContextHeld(cpu)) return;
+    --remaining;
+    std::printf("[ipx18b-menu] pc=%x eax=%x phase=%u mode=%u dialog=%u ui=%x child=%u,%u\n",
+        pc, unsigned(cpu.eax), unsigned(app->getMemory<U>(0x7a22e0)),
+        unsigned(app->getMemory<U>(0x6fd3b0)), unsigned(app->getMemory<uint8_t>(0x558b10)),
+        unsigned(app->getMemory<U>(0x559230)), unsigned(app->getMemory<U>(0x558a70)),
+        unsigned(app->getMemory<U>(0x558a74)));
+}
+
+extern "C" EMSCRIPTEN_KEEPALIVE void nfs_ipx18b_lobby_status(unsigned status) {
+    nativeRoomStatus.store(status, std::memory_order_relaxed);
+    if (!status) nativeRoomAssists.store(0xff, std::memory_order_relaxed);
+}
+
+extern "C" EMSCRIPTEN_KEEPALIVE void nfs_ipx18b_lobby_assists(unsigned mask) {
+    nativeRoomAssists.store(mask, std::memory_order_relaxed);
+}
+
+static bool namedRoomLobby(WinApplication* app, const x86::CPU& cpu) {
+    return namedRoomFrontend.load(std::memory_order_relaxed) && !cpu.terminate &&
+        app->executionContextHeld(cpu) && app->getMemory<U>(0x55e71c) == 1 &&
+        app->getMemory<U>(0x7a22e0) == 3 && app->getMemory<U>(0x7a22e4) == 1 &&
+        app->getMemory<U>(0x6fd3b0) == 4 &&
+        app->getMemory<uint16_t>(0x7a2278) != 0 &&
+        app->getMemory<uint16_t>(0x7a22da) == 0;
+}
+
+static bool nativeRoomOwner() {
+    const unsigned status = nativeRoomStatus.load(std::memory_order_relaxed);
+    return status == 2 || status == 4 || status == 7 || status == 8;
+}
+
+bool nativeRoomMayEdit(WinApplication* app, const x86::CPU& cpu) {
+    return namedRoomLobby(app, cpu) && nativeRoomOwner();
+}
+
+bool applyNativeRoomAssistState(WinApplication* app, const x86::CPU& cpu) {
+    if (!namedRoomLobby(app, cpu) || app->getMemory<U>(0x6fd3b8) != 0) return false;
+    const unsigned mask = nativeRoomAssists.load(std::memory_order_relaxed);
+    if (mask >= 64) return false;
+    bool changed = false;
+    for (unsigned i = 0; i < lobby_options::assists.size(); ++i) {
+        auto option = app->getMemory<U>(lobby_options::assists[i]);
+        const unsigned value = (mask >> i) & 1;
+        if (option != value) {
+            option = value;
+            changed = true;
+        }
+    }
+    return changed;
+}
+
+static bool guestLabel(WinApplication* app, U address, const char* label) {
+    const auto length = std::strlen(label) + 1;
+    return range(address, length) && std::memcmp(memory(app, address), label, length) == 0;
+}
+
+static const char* roomControlName(WinApplication* app, U widget, U offset) {
+    if (!range(widget, offset + sizeof(U))) return nullptr;
+    const U name = app->getMemory<U>(widget + offset);
+    if (offset == 0x10) {
+        if (guestLabel(app, name, "hostonly MAIN_LOCATION_BUTTON")) return "Location";
+        if (guestLabel(app, name, "hostonly NET_CLASS_BUTTON")) return "Class";
+        if (guestLabel(app, name, "hostonly MAIN_OPPONENT_BUTTON")) return "Opponent";
+        if (guestLabel(app, name, "hostonly ASSISTS_BUTTON")) return "Assists";
+        constexpr const char* assistButtons[] = {"hostonly disable1", "hostonly disable3",
+            "hostonly disable5", "hostonly disable7", "hostonly disable9"};
+        for (const char* button : assistButtons)
+            if (guestLabel(app, name, button)) return "AssistOption";
+        if (guestLabel(app, name, "racenow")) return "Race";
+    } else {
+        if (guestLabel(app, name, "multracetype")) return "Mode";
+        if (guestLabel(app, name, "tracks")) return "Tracks";
+        if (guestLabel(app, name, "classLimiter")) return "Class";
+        if (guestLabel(app, name, "opcars")) return "Opponent";
+        constexpr const char* assistLists[] = {"braking", "collision", "traction", "bestline", "navigator", "steering"};
+        for (const char* list : assistLists)
+            if (guestLabel(app, name, list)) return "AssistOption";
+    }
+    return nullptr;
+}
+
+void refreshNativeRoomControl(WinApplication* app, const x86::CPU& cpu, U widget, U nameOffset) {
+    if (!namedRoomLobby(app, cpu)) return;
+    const char* name = roomControlName(app, widget, nameOffset);
+    if (!name || std::strcmp(name, "Race") == 0) return;
+    const auto mode = app->getMemory<U>(0x6fd3b8);
+    bool allowed = nativeRoomOwner();
+    if (std::strcmp(name, "Class") == 0)
+        allowed = allowed && lobby_options::permitted(lobby_options::classOp, 0, mode);
+    if (std::strcmp(name, "Opponent") == 0)
+        allowed = allowed && lobby_options::permitted(lobby_options::opponentOp, 0, mode);
+    if (std::strcmp(name, "Assists") == 0 || std::strcmp(name, "AssistOption") == 0)
+        allowed = allowed && mode == 0;
+    auto flags = app->getMemory<uint8_t>(widget + 4);
+    if (allowed) flags &= 0xfe;
+    else flags |= 1;
+}
+
+void traceNativeRoomControl(WinApplication* app, const x86::CPU& cpu, U widget, U nameOffset, U key) {
+    static unsigned remaining = 128; // Accessed while holding the guest VM.
+    if (!remaining || !key || !namedRoomLobby(app, cpu)) return;
+    if (const char* name = roomControlName(app, widget, nameOffset)) {
+        --remaining;
+        std::printf("[ipx18b-native-control] widget=%s key=%x flags=%x status=%u\n", name, key,
+                    unsigned(app->getMemory<uint8_t>(widget + 4)),
+                    nativeRoomStatus.load(std::memory_order_relaxed));
+    }
+}
+
+static void sendNativeRoomRequest(U operation, U value) {
+    MAIN_THREAD_ASYNC_EM_ASM({ Module['requestNativeRoomSetting']($0, $1); }, operation, value);
+}
+
+bool requestNativeRoomChoice(WinApplication* app, const x86::CPU& cpu, U destination, U ordinal) {
+    // These are the original destinations in the tracks and multracetype
+    // list descriptors. The lobby refresh continues to read EA's published values.
+    constexpr U track = 0x6fd4ac;
+    constexpr U mode = 0x5556d8;
+    const unsigned operation = lobby_options::operation(destination);
+    if (!operation && destination != track && destination != mode) return false;
+    if (!namedRoomLobby(app, cpu)) return false;
+    if (!nativeRoomOwner() || app->getMemory<U>(destination) == ordinal) return true;
+    if (operation) {
+        if (lobby_options::permitted(operation, ordinal, app->getMemory<U>(0x6fd3b8)))
+            sendNativeRoomRequest(operation, ordinal);
+    } else if (ordinal <= 1) {
+        sendNativeRoomRequest(destination == track ? 3 : 2, destination == track ? ordinal : 3 * ordinal);
+    }
+    return true;
+}
+
+bool cycleNativeRoomChoice(WinApplication* app, const x86::CPU& cpu, U destination,
+                           U labels, U enabled) {
+    const unsigned operation = lobby_options::operation(destination);
+    if ((operation != lobby_options::classOp && operation < lobby_options::firstAssistOp) ||
+        !namedRoomLobby(app, cpu))
+        return false;
+    const unsigned count = operation == lobby_options::classOp ? 4 : 2;
+    if (!nativeRoomOwner() || !range(labels, count * 2) || (enabled && !range(enabled, count * 2)))
+        return true;
+    const unsigned current = app->getMemory<U>(destination);
+    if (current >= count) return true;
+    for (unsigned step = 1; step < count; ++step) {
+        const unsigned choice = (current + step) % count;
+        if (app->getMemory<uint16_t>(labels + 2 * choice) &&
+            (!enabled || app->getMemory<uint16_t>(enabled + 2 * choice))) {
+            requestNativeRoomChoice(app, cpu, destination, choice);
+            break;
+        }
+    }
+    return true;
+}
+
+bool nativeRoomCanStart(WinApplication* app, const x86::CPU& cpu) {
+    return namedRoomLobby(app, cpu) && nativeRoomStatus.load(std::memory_order_relaxed) == 4;
+}
+
+bool requestNativeRoomStart(WinApplication* app, const x86::CPU& cpu) {
+    if (!nativeRoomCanStart(app, cpu)) return false;
+    sendNativeRoomRequest(4, 0);
+    return true;
+}
+#endif
+#endif
+
 void install(WinApplication& app) {
 #define IPX_IMPORT(address, method) app.replaceMethod(address, {"NET-IPX-1 " #method, &Wrapper<decltype(&method), &method>::stdcall})
     IPX_IMPORT(0x400a87, ioctl);
@@ -870,9 +1317,19 @@ BarrierScope::BarrierScope(WinApplication* app, const x86::CPU& cpu, unsigned ca
     for (const auto& rule : rules) {
         if (rule.site != callsite || rule.ticks != cpu.eax) continue;
         const U source = cpu.ecx;
+        U phase = rule.phase + (rule.indexed ? source : 0);
+#ifdef NFS_NETIPX16B
+        if (rule.indexed && ipx16b::nineInRace(app)) phase = ipx16b::resourcePhase(rule.phase, source);
+#endif
+#ifdef NFS_NETIPX17A_LOBBY_CAPACITY
+        if (rule.indexed && ipx17a::fullDedicatedRaceRoster(app, cpu)) {
+            if (!source || source > ipx16b::playerCapacity) return;
+            phase = ipx16b::resourcePhase(rule.phase, source - 1);
+        }
+#endif
         if ((rule.callerAction && cpu.esi != rule.callerAction) ||
             (rule.indexed && source >= maxMachines) ||
-            rule.phase + (rule.indexed ? source : 0) != cpu.edx) return;
+            phase != cpu.edx || phase >= phaseSlots) return;
         // The CALL pushes a return slot and the callee saves five registers.
         barrierCall = {app, &cpu, cpu.efs, cpu.esp - 24, callsite, cpu.edx, source, rule.role, rule.indexed};
         active = true;
@@ -894,6 +1351,45 @@ void barrierCheckpoint(WinApplication* app, const x86::CPU& cpu, unsigned pc) {
         app->getMemory<uint16_t>(0x7a22dc) != 0) return;
     const U machines = app->getMemory<uint16_t>(0x7a2276);
     if (machines < 2 || machines > maxMachines) return;
+#ifdef NFS_NETIPX16B
+    if (machines == ipx16b::legacyMachines && !ipx16b::nineInRace(app)
+#ifdef NFS_NETIPX17B
+        && !ipx16b::dedicatedLobbyCapacity(app)
+#endif
+        ) return;
+#endif
+#ifdef NFS_NETIPX17A_LOBBY_CAPACITY
+#ifdef NFS_NETIPX17B
+    if (ipx16b::dedicatedLobbyCapacity(app) && machines > 8) {
+#else
+    if (machines == ipx16b::dedicatedMachines) {
+#endif
+        if (!ipx17a::fullDedicatedRaceRoster(app, cpu)) return;
+        switch (barrierCall.site) {
+        case 0x49acb1: case 0x49acc0: case 0x49bb07: case 0x49bb83:
+        case 0x49bc3b: case 0x49bc5c: case 0x49acea: case 0x474cae:
+        case 0x4c5f05: case 0x4c5f9e:
+        case 0x4c6429: case 0x4c64c8:
+        case 0x4c56c7: case 0x4c590c: case 0x4c556e:
+            break;
+        case 0x4c588d: case 0x4c58af: case 0x4c5a0c: {
+            // Continue after native CLIENT retirement. Only the existing
+            // HOST/CLIENT barriers decide which live peer needs an ACK.
+            if (!range(gates, machines * sizeof(uint16_t))) return;
+            bool retired = false;
+            for (U machine = 1; machine < machines; ++machine) {
+                const auto gate = uint16_t(app->getMemory<uint16_t>(gates + 2 * machine));
+                if (gate > 2) return;
+                retired |= gate != 0;
+            }
+            if (!retired) return;
+            break;
+        }
+        default:
+            return;
+        }
+    }
+#endif
     const bool host = pc == 0x4a6ab0;
     const U local = app->getMemory<uint16_t>(0x7a2278);
     if (host != (app->getMemory<uint16_t>(0x7a22da) != 0) ||
@@ -919,7 +1415,6 @@ void barrierCheckpoint(WinApplication* app, const x86::CPU& cpu, unsigned pc) {
     if (host) {
         // EA advances ESI after each remote and uses the same index to look
         // up its connection, eligibility gate and ACK mailbox.
-        constexpr U peers = 0x7a21f0, gates = 0x7a22ca, acks = 0x7a22ba;
         if (peer == 0 || peer >= machines || !range(peers + 4, (machines - 1) * 4) ||
             app->getMemory<uint16_t>(gates + 2 * peer) != 0 ||
             app->getMemory<uint16_t>(acks + 2 * peer) == barrierCall.phase) return;

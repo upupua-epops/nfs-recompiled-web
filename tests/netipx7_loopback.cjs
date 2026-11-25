@@ -17,8 +17,11 @@ const profiles = {
 };
 
 function createLab({ profile = 'control', port = 0, deferred = false, origins = [undefined], log = () => {},
-                     trace = () => {} } = {}) {
+                     trace = () => {}, observe = null, maxEndpoints = 2, ipxNine = false,
+                     dedicatedIpx = false, expandedIpx = false, roomFrames = null } = {}) {
   if (!Object.hasOwn(profiles, profile)) throw Error('Unknown IPX test profile');
+  if (dedicatedIpx && (ipxNine || profile !== 'control' || deferred))
+    throw Error('Dedicated IPX requires the loopback control profile');
   const peers = new Map();
   const links = new Map();
   let assigned = 0;
@@ -35,6 +38,8 @@ function createLab({ profile = 'control', port = 0, deferred = false, origins = 
       }
       const sender = peers.get(source);
       const receiver = peers.get(destination);
+      if (roomFrames?.allowNative && !roomFrames.allowNative(source, destination, packet))
+        return;
       routes++;
       const key = sender.id + '>' + receiver.id;
       let link = links.get(key);
@@ -56,6 +61,7 @@ function createLab({ profile = 'control', port = 0, deferred = false, origins = 
       } else if (!delay) {
         output(destination, packet);
         link.forwarded++;
+        if (observe) observe(key, packet, now, performance.now());
         trace({ event: 'forward', key, sequence, age: 0, delay });
       } else {
         if (link.queue.length >= 256) throw Error('IPX lab queue bound reached');
@@ -88,6 +94,8 @@ function createLab({ profile = 'control', port = 0, deferred = false, origins = 
     return {
       ...session,
       message(client, packet) {
+        if (roomFrames?.receive(client, packet, peers, output)) return;
+        roomFrames?.beforeNative?.(client, packet, peers);
         source = client;
         routes = 0;
         try {
@@ -101,6 +109,7 @@ function createLab({ profile = 'control', port = 0, deferred = false, origins = 
       },
       close(client) {
         const peer = peers.get(client);
+        roomFrames?.close(client);
         session.close(client);
         peers.delete(client);
         for (const [key, link] of links) {
@@ -130,14 +139,15 @@ function createLab({ profile = 'control', port = 0, deferred = false, origins = 
   entry.exports = { ...nativeIpx, createSession: instrument };
   let relay;
   try {
-    relay = createRelay({ port, origins, maxEndpoints: 2, experimental: true,
-                          ipxSession: 'ipx2', log: error => log({ event: 'error', error }) });
+    relay = createRelay({ port, origins, maxEndpoints, experimental: true, ipxNine,
+                          ipxSession: expandedIpx ? 'ipx17b' : dedicatedIpx ? 'ipx17a' : ipxNine ? 'ipx9' : 'ipx2',
+                          log: error => log({ event: 'error', error }) });
   } finally {
     entry.exports = nativeIpx;
   }
   return { ...relay, arm() {
-    if (!deferred || armed || peers.size !== 2) return false;
-    if ([...peers.values()].map(peer => peer.slot).join(',') !== '1,2') return false;
+    if (!deferred || armed || peers.size !== maxEndpoints) return false;
+    if ([...peers.values()].some((peer, index) => peer.slot !== index + 1)) return false;
     armed = true;
     log({ event: 'armed', profile, nodes: [...peers.values()].map(peer => peer.id) });
     return true;

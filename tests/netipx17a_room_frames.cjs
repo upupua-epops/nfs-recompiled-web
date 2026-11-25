@@ -1,0 +1,104 @@
+'use strict';
+
+// The room control messages are separate from Windows IPX datagrams. Only the
+// dedicated loopback fixture passes these frames to this handler.
+function createRoomFrames(token, log, startHost = null, {nativeOptions = false} = {}) {
+  const secret = Buffer.from(token, 'hex');
+  if (secret.length !== 16 || token !== secret.toString('hex')) throw Error('Invalid room host key');
+  let host;
+  let starting = false;
+  // The reservation outlives the IPX socket until the native HOST exits.
+  let reservation = null;
+  let creatorAdmitted = false;
+  const roomState = (output, client, status) => output(client, Buffer.from([0x17, 0x41, 22, 0, status]));
+  const publish = (output, peers, status) => {
+    for (const client of peers.keys()) if (client !== host) roomState(output, client, status);
+  };
+  const panels = new Set();
+  return {
+    receive(client, packet, peers, output) {
+      if (packet[0] !== 0x17 || packet[1] !== 0x41) return false;
+      const op = packet[2], id = packet[3], value = packet[4];
+      const peer = peers.get(client);
+      if (!peer) return true;
+      if (startHost && op === 5 && packet.length === 5 && id && value === 0 && client !== host) {
+        if (reservation) {
+          roomState(output, client, reservation.creator === client && !host ? 1 : 2);
+          return true;
+        }
+        const pending = { creator: client, node: peer.id };
+        reservation = pending;
+        creatorAdmitted = false;
+        publish(output, peers, 1);
+        log({ event: 'room-create-request', node: pending.node });
+        Promise.resolve().then(() => startHost(pending.node)).catch(error => {
+          log({ event: 'room-host-process-error', message: error.message });
+        }).finally(() => {
+          if (reservation !== pending) return;
+          reservation = null;
+          creatorAdmitted = false;
+          host = undefined;
+          starting = false;
+          panels.clear();
+          publish(output, peers, 0);
+        });
+      } else if (startHost && !host && op === 1 && packet.length === 5 && id && value === 0) {
+        roomState(output, client, reservation ? 1 : 0);
+      } else if (op === 0 && packet.length === 19 && !host &&
+                 (!startHost || reservation) && secret.equals(packet.subarray(3))) {
+        host = client;
+        log({ event: 'room-host-bound', node: peer.id });
+        if (startHost) publish(output, peers, 2);
+      } else if (startHost && op === 7 && client !== host && packet.length === 5 && id && value === 0) {
+        if (!host || !starting) output(client, Buffer.from([0x17, 0x41, 23, id, 6]));
+        else if (reservation?.creator !== client) output(client, Buffer.from([0x17, 0x41, 23, id, 1]));
+        else output(host, Buffer.concat([packet, Buffer.from(peer.id, 'hex')]));
+        log({ event: 'room-end-request', node: peer.id, id, creator: reservation?.creator === client });
+      } else if (client !== host && packet.length === 5 && id &&
+                 (op >= 1 && op <= 4 || nativeOptions && op >= 32 && op <= 39)) {
+        if (starting) output(client, Buffer.from([0x17, 0x41, 21, 0, 3]));
+        else if (host) {
+          panels.add(client);
+          output(host, Buffer.concat([packet, Buffer.from(peer.id, 'hex')]));
+          if (op !== 1) log({ event: 'room-request', node: peer.id, op, id, value });
+        } else output(client, Buffer.from([0x17, 0x41, op + 16, id, 0]));
+      } else if (client === host && packet.length === 11 && id &&
+                 (op >= 17 && op <= 20 || (startHost && starting && op === 23) ||
+                  nativeOptions && op >= 48 && op <= 56)) {
+        const node = packet.subarray(5).toString('hex');
+        const destination = [...peers].find(([, peer]) => peer.id === node)?.[0];
+        if (destination && destination !== host) output(destination, packet.subarray(0, 5));
+        if (startHost && !creatorAdmitted && op === 17 && (value === 2 || value === 4)
+            && destination === reservation?.creator) {
+          creatorAdmitted = true;
+          log({ event: 'room-creator-native-admission', node });
+        }
+        if (op !== 17 && op !== 56) log({ event: 'room-result', node, op: op - 16, id, value });
+        if (op === 20 && value === 5 && !starting) {
+          starting = true;
+          for (const panel of panels) output(panel, Buffer.from([0x17, 0x41, 21, 0, 3]));
+          log({ event: 'room-controls-stopped', panels: panels.size });
+          panels.clear();
+        }
+      }
+      return true;
+    },
+    allowNative(source, destination) {
+      if (!startHost || !host || creatorAdmitted) return true;
+      // Only the reserved creator can exchange EA discovery/Join with this
+      // HOST until a live native roster confirms that the creator joined.
+      return source === host ? destination === reservation?.creator
+        : destination !== host || source === reservation?.creator;
+    },
+    close(client) {
+      panels.delete(client);
+      if (client === host) {
+        host = undefined;
+        starting = false;
+        panels.clear();
+      }
+    },
+  };
+}
+
+module.exports = { createRoomFrames };

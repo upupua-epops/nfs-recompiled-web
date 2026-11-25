@@ -1,0 +1,49 @@
+"""Verify the 16B-derived MEMFS Safari client for the separate 17A relay."""
+
+from hashlib import file_digest
+import json
+import os
+from pathlib import Path
+import sys
+
+
+def main():
+    checkout = Path(__file__).resolve().parents[1]
+    name = sys.argv[1] if len(sys.argv) == 2 else 'ipx17a-client'
+    expanded = name.startswith('ipx17b-client-')
+    reference_path = (checkout / 'build/ipx17a-client-room-v42/build-info.json' if expanded else
+                      checkout.parents[1] / 'net-ipx-16b/checkout/build/ipx16b/build-info.json')
+    reference = json.loads(Path(os.environ.get("NET_IPX_CLIENT_REFERENCE", reference_path)).read_text())
+    build = checkout / 'build' / name
+    cache = (build / 'CMakeCache.txt').read_text()
+    assert all(flag in cache for flag in ('NFS_GLIDE3_PERSISTENT_STORAGE:BOOL=OFF', 'NFS_NETIPX16B:BOOL=ON'))
+    if name != 'ipx17a-client':
+        assert 'NFS_NETIPX17A:BOOL=ON' in cache
+    wide = 'NFS_NETIPX17A_WIDE_START:BOOL=ON' in cache
+    bid = (build / 'web-build-id.txt').read_text().strip()
+    assert bid.startswith('nfs3-glide3-fullhd-ipx-17b-' if expanded else 'nfs3-glide3-fullhd-ipx-17a-client-')
+    if expanded:
+        assert 'NFS_NETIPX17B:BOOL=ON' in cache
+    artifacts = {}
+    for name in reference['artifacts']:
+        with (build / name).open('rb') as data:
+            artifacts[name] = {'size': (build / name).stat().st_size, 'sha256': file_digest(data, 'sha256').hexdigest()}
+    assert artifacts['nfs3hp.data'] == reference['artifacts']['nfs3hp.data']
+    route = '8064/netipx1/ipx17a' if wide else '8063/netipx1/ipx9'
+    net_ipx = {**reference['netIpx1'], 'url': f'ws://127.0.0.1:{route}', 'capacity': 10 if wide else 9}
+    if wide:
+        net_ipx['dedicatedLobby'] = True
+    if expanded:
+        net_ipx.update(url='ws://127.0.0.1:8067/netipx1/ipx17b', capacity=17, dedicatedProfile='ipx17b')
+    if 'NFS_NETIPX17D_TRAFFIC_STORAGE:BOOL=ON' in cache:
+        assert expanded and wide
+        net_ipx['trafficStorage'] = 'hometown-single-race-original-n16-v5'
+    manifest = {**reference, 'id': bid, 'scope': '17B loopback dedicated experiment' if expanded else '17A loopback CPU-host experiment, Safari client',
+                'netIpx1': net_ipx, 'artifacts': artifacts}
+    with (build / 'build-info.json').open('x') as output:
+        json.dump(manifest, output, indent=2)
+    print(bid)
+
+
+if __name__ == '__main__':
+    main()

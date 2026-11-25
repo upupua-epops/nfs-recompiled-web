@@ -45,9 +45,14 @@ void phase(unsigned value){
 bool drivingInput(){return driving.load(std::memory_order_relaxed);}
 void ipxInputSample(unsigned stage, unsigned slot, uint32_t frame, uint32_t input, uint32_t consumer){
     // Native IPX witnesses record changes in axes only. The full word is evidence.
-    static std::atomic<uint32_t> last[5][8]{};
+#ifdef NFS_NETIPX16B
+    constexpr unsigned slots = 9;
+#else
+    constexpr unsigned slots = 8;
+#endif
+    static std::atomic<uint32_t> last[5][slots]{};
     const unsigned index = stage == 37 ? 4 : stage - 31;
-    if(slot<8 && index<5 && (stage<=34 || stage==37) &&
+    if(slot<slots && index<5 && (stage<=34 || stage==37) &&
        last[index][slot].exchange(input&0xffffff,std::memory_order_relaxed)!=(input&0xffffff))
         event(stage,slot,frame,(uint64_t(consumer)<<32)|input);
 }

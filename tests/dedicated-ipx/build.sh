@@ -1,0 +1,48 @@
+#!/bin/bash
+set -eo pipefail
+checkout="$(cd "$(dirname "$0")/../.." && pwd)"
+project="$(cd "${NET_IPX_PROJECT_INPUTS:?set the restored local project input directory}" && pwd)"
+sdk="$(cd "${NFS_EMSDK:?set the Emscripten SDK directory}" && pwd)"
+target="${1:?host or client}"
+version="${2:?new build suffix}"
+[[ "$version" =~ ^[a-z0-9-]+$ ]] || exit 2
+cd "$checkout"
+. "$sdk/emsdk_env.sh"
+cache="$checkout/local/dedicated-ipx"
+export EM_CACHE="$cache/emscripten-cache" EM_PORTS="$cache/emscripten-ports"
+mkdir -p "$EM_CACHE" "$EM_PORTS"
+set -u
+driver="$project/build/modern-glide3-driver-generation-1080-v1"
+game="$project/local/web-data-glide3-five-fog-v1"
+python="$sdk/python/3.13.3_64bit/bin/python3"
+output="$checkout/build/ipx17b-$target-$version"
+test ! -e "$output"
+case "$target" in
+  host)
+    export PYTHONPATH="$checkout/disasm:$project/python"
+    fragments="$cache/driver-$version.cpp"
+    (set -C; cat "$driver"/src/modern_glide3_probe/disassembly/modern_glide3_thrash.[0-9].cpp > "$fragments")
+    "$python" -B experiments/netipx1/server-1b/build_simhts_probe.py "$project" "$game/nfs3.exe" "$output" \
+      --frd --exact-x87-copy --cpu-textures --sfx-material --live-ipx --ipx17c-clock-trace \
+      --ipx17a-core "$project/build/server-1b/libnfs_core.a" --ipx17a-lobby-capacity --ipx17b \
+      --separate-scene-emission "$fragments" --separate-hud-emission --separate-overlay-emission \
+      --native-race-input --native-pause-input --separate-pause-emission --separate-frontend-emission \
+      --ipx18a-grid --ipx18b-room-options
+    ;;
+  client)
+    emcmake cmake -S . -B "$output" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+      -DNFS3_VARIANT=modern -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
+      -DNFS3_MODERN_DISASSEMBLY_DIR="$project/build/glide3-graphics-defaults-profile-v1" \
+      -DNFS3_WEB_DATA_DIR="$game" -DNFS_GLIDE3_GENERATED_DIR="$driver" \
+      -DNFS_GLIDE3_GAME_PREVIEW=ON -DNFS_GLIDE3_IPX=ON -DNFS_GLIDE3_HOST_RANGE_TIMING=ON \
+      -DNFS_GLIDE3_PERSISTENT_STORAGE=OFF -DNFS_NETIPX16B=ON -DNFS_NETIPX17A=ON \
+      -DNFS_NETIPX17A_WIDE_START=ON -DNFS_NETIPX17B=ON -DNFS_NETIPX_MC1_WIRE=ON \
+      -DNFS_NETIPX18A_GRID=ON -DNFS_NETIPX18B_NATIVE_LOBBY=ON -DNFS_NETIPX17D_TRAFFIC_STORAGE=OFF \
+      -DNFS_WEB_PERFORMANCE=ON -DNFS_WEB_FLAVOR="glide3-fullhd-ipx-17b-$version" \
+      -DWITH_MMX=ON -DWITH_PEDANTIC_FPU=OFF
+    cmake --build "$output" --target nfs3hp --parallel "${NET_IPX_BUILD_JOBS:-6}"
+    NET_IPX_CLIENT_REFERENCE="${NET_IPX_CLIENT_REFERENCE:?set the pinned v42 client build-info.json}" \
+      python3 -B tests/netipx17a_client_manifest.py "ipx17b-client-$version"
+    ;;
+  *) exit 2 ;;
+esac

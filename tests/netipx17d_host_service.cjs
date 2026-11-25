@@ -1,0 +1,69 @@
+'use strict';
+
+const { spawn } = require('node:child_process');
+const { mkdirSync, openSync, closeSync } = require('node:fs');
+const path = require('node:path');
+
+function hostService({ wasm, evidence, key, port, log, maxRooms = 1, legacyRoomRoster = false }) {
+  const checkout = path.resolve(__dirname, '..');
+  const project = process.env.NET_IPX_PROJECT_INPUTS || path.resolve(checkout, '../../..');
+  const data = path.join(project, 'local/web-data-glide3-five-fog-v1');
+  const track = path.join(project, 'local/resource-audit-egqtxajs/original-cd-files/GAMEDATA/TRACKS/TRK000');
+  mkdirSync(evidence, { recursive: true, mode: 0o700 });
+  const processes = new Map();
+  let sequence = 0;
+  function start(owner, { roomName, roomKey = key } = {}) {
+    if (processes.size >= maxRooms) throw Error('Native HOST limit reached');
+    const file = path.join(evidence, `host-${++sequence}.log`);
+    const fd = openSync(file, 'wx', 0o600);
+    try {
+      const child = spawn(process.execPath, ['experiments/netipx1/server-1b/simhts_probe.cjs',
+        wasm, path.join(track, 'SIMHTS.DAT'), path.join(data, 'nfs3.ini'),
+        ...['TR00.COL', 'TR00.CCM', 'TR00.FRD', 'TR000.QFS'].map(name => path.join(track, name)),
+        '--live-ipx-native-cpu-thrash'], {
+        cwd: checkout, stdio: ['pipe', fd, fd],
+        env: { ...process.env, NET_IPX_ROOM_OWNER: owner, NET_IPX_17A_CREATOR_KEY: roomKey,
+          ...(roomName === undefined ? {} : { NET_IPX_ROOM_NAME: roomName }),
+          NET_IPX_17A: '1', NET_IPX_17A_REQUIRE_SLOT_FREE: '1', NET_IPX_17A_SLOTLESS_CREATE: '1',
+          NET_IPX_17A_OBSERVE_FIRST_JOIN: '1', NET_IPX_17A_DEDICATED_LOBBY: '1',
+          NET_IPX_17A_WIDE_LOBBY: legacyRoomRoster ? '0' : '1', NET_IPX_17A_LOBBY_EMPTY_GRACE: '1',
+          NET_IPX_17A_TEST_START_BOUNDARY: '1', NET_IPX_17A_TEST_RACE_CONFIGURATION: '1',
+          NET_IPX_17A_TEST_LOAD_WORLD: '1', NET_IPX_17A_TEST_NO_LOCAL_VIEW: '1',
+          NET_IPX_17A_TEST_RACE_PREFIX: '1', NET_IPX_17A_TEST_RACE_SYNC: '1',
+          NET_IPX_17A_TEST_CREDIT_BOUNDARY: '1', NET_IPX_17A_TEST_COMMAND_CLOCK: '1',
+          NET_IPX_17A_TEST_COMMAND_RECEIVE: '1', NET_IPX_17A_TEST_ACTIVE_RACE: '1',
+          NET_IPX_17A_OBSERVE_LAST_RACE_QUIT: '1', NET_IPX_17A_OBSERVE_RACE_VACANCY: '1',
+          NET_IPX_17A_EXPIRE_RACE_VACANCY: '1', NET_IPX_17A_START_TRACK1: '1',
+          NET_IPX_17D_TRAFFIC: 'off',
+          NET_SERVER_1B_DIRECT_LOBBY: '1', NET_SERVER_1B_NATIVE_START: '0',
+          NET_SERVER_1B_GAME_DATA: data, NET_SERVER_1B_IPX_URL: `ws://127.0.0.1:${port}/netipx1/ipx17b`,
+          SDL_VIDEO_DRIVER: 'dummy', SDL_AUDIO_DRIVER: 'dummy' },
+      });
+      log({ event: 'room-host-spawn', node: owner, pid: child.pid, file, roomName });
+      const exit = new Promise(resolve => child.once('close', (status, signal) => {
+        processes.delete(child);
+        log({ event: 'room-host-exit', status, signal, node: owner, file, roomName });
+        resolve();
+      }));
+      processes.set(child, exit);
+      child.once('error', error => log({ event: 'room-host-process-error', message: error.message }));
+      return exit;
+    } finally {
+      closeSync(fd);
+    }
+  }
+  return {
+    start,
+    async stop() {
+      await Promise.all([...processes].map(async ([child, exit]) => {
+        child.kill('SIGTERM');
+        const timeout = setTimeout(() => {
+          if (processes.has(child)) child.kill('SIGKILL');
+        }, 3000);
+        try { await exit; } finally { clearTimeout(timeout); }
+      }));
+    },
+  };
+}
+
+module.exports = { hostService };

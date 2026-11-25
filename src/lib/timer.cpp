@@ -13,6 +13,10 @@
 # define localtime_r(a,b)  localtime_s(b,a)
 #endif
 
+#ifdef NFS_NETIPX_MC1_WIRE
+#include <lib/mc2_trace.h>
+#endif
+
 namespace win32
 {
 #ifdef __EMSCRIPTEN__
@@ -113,7 +117,13 @@ private:
                 webperf::add(webperf::TimerDispatches);
                 const double lateness = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now()-timer->deadline).count();
                 webperf::sample(webperf::TimerLate, lateness);
-                webperf::timerDue(webperf::now(),lateness);
+                const double dispatchedAt = webperf::now();
+                webperf::timerDue(dispatchedAt, lateness);
+#ifdef NFS_NETIPX_MC1_WIRE
+                if (timer->callback == 0x48ed30)
+                    mc2trace::observe(mc2trace::timerDispatch, dispatchedAt, SDL_GetCurrentThreadID(),
+                                      timer->callback, lateness);
+#endif
                 x86::CPU cpu{};
 #ifdef NFS_WEB_DIAGNOSTICS
                 if (reports++ < 12) SDL_Log("[timer] pthread callback address=0x%08x thread=%llu",

@@ -60,7 +60,7 @@ if(cadenceAuditEnabled){
 let lastGraphicsAt=null;
 let mprotectTotal=0,mprotectWindow=0;
 const diagnosticFailures=new Set();let diagnosticWindow=null;
-let logReceived=0,logBytes=0,domUpdates=0,domMs=0,appendMs=0,diagnosticsReady=false,diagnosticsStopped=false;
+let logReceived=0,logBytes=0,domUpdates=0,domMs=0,appendMs=0,diagnosticsReady=false,diagnosticsStopped=false,trafficStorageProbe=false;
 function recent(count=used){const size=Math.min(count,used);return Array.from({length:size},(_,i)=>ring[(next-size+i+ring.length)%ring.length]);}
 Object.defineProperty(window,'previewLog',{get:()=>recent()});
 function record(...args){
@@ -209,6 +209,7 @@ var Module={canvas:document.querySelector('#canvas'),noInitialRun:true,print:rec
   if(!crossOriginIsolated)throw Error('Cross-origin isolation required');
   const response=await fetch('build-info.json',{cache:'no-store'}),info=await response.json();
   if(info.id!==previewBuild||info.storage!==storageMode)throw Error('Preview identity/storage mismatch');
+  trafficStorageProbe=Boolean(info.netIpx1?.trafficStorage);
   for(const [name,artifact] of Object.entries(info.artifacts)){
    // The data package is checked on staging/HTTP; avoid an additional 480MB
    // browser copy for hashing it. WASM/JS/symbols are checked here explicitly.
@@ -234,7 +235,8 @@ var Module={canvas:document.querySelector('#canvas'),noInitialRun:true,print:rec
   }
   if(info.netIpx1) {
    if(typeof connectNetIpx!=='function')throw Error('NET-IPX-1 transport missing');
-   const connection=connectNetIpx(Module,info.netIpx1.url,record);
+   const room=info.netIpx1.creatorControl ? createIpxRoomControls(Module,document.querySelector('#game-toolbar'),record,info.netIpx1.playerCreatesRoom===true,info.netIpx1.namedRooms===true) : null;
+   const connection=connectNetIpx(Module,info.netIpx1.url,record,room,info.netIpx1.legacyRoomRoster===true);
    if(info.netIpx1.defaultProvider==='IPX'){
     connection.catch(error=>{
      const status=document.querySelector('#net-ipx-status');
@@ -247,7 +249,7 @@ var Module={canvas:document.querySelector('#canvas'),noInitialRun:true,print:rec
   const restored=await storageProfile.initialize(info);
   diagnosticsReady=true;raceVisibility();document.querySelector('#status').textContent=restored?'Ready — '+storageProfile.session():'Local saves blocked — retry by reload or explicitly continue without saving';document.querySelector('#start').disabled=!storageProfile.canStart();
  }catch(e){record('[coherence-error]',e.stack||e);document.querySelector('#status').textContent='Preview verification failed';}},
- onAbort:reason=>{diagnosticsStopped=true;record('[preview-abort]',reason);document.querySelector('#status').textContent='Stopped at explicit failure — download log';},
+ onAbort:reason=>{if(!diagnosticsStopped&&trafficStorageProbe)record('[traffic-abort-stack]',new Error().stack);diagnosticsStopped=true;record('[preview-abort]',reason);document.querySelector('#status').textContent='Stopped at explicit failure — download log';},
  onExit:code=>{diagnosticsStopped=true;record('[preview-exit]',code);document.querySelector('#status').textContent='Exited '+code;}
 };
 const fullscreen=createNfsFullscreen({window,document,canvas:Module.canvas,log:record,

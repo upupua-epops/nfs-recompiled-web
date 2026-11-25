@@ -1,11 +1,32 @@
-function connectNetIpx(module, url, log) {
+function connectNetIpx(module, url, log, room = null, legacyRoomRoster = false) {
   return new Promise((resolve, reject) => {
+    const endpoint = new URL(url);
+    const ipxNine = endpoint.pathname === '/netipx1/ipx9';
+    const expandedLobby = endpoint.pathname === '/netipx1/ipx17b';
+    const dedicatedLobby = expandedLobby || endpoint.pathname === '/netipx1/ipx17a';
+    if (room && !dedicatedLobby && !(ipxNine && endpoint.port === '8065')) {
+      reject(new Error('Room controls require the dedicated loopback profile'));
+      return;
+    }
+    if (ipxNine && (endpoint.protocol !== 'ws:' || endpoint.hostname !== '127.0.0.1' ||
+        !['8060', '8063', '8065'].includes(endpoint.port) || typeof module._nfs_ipx16b_enable !== 'function' ||
+        !module._nfs_ipx16b_enable())) {
+      reject(new Error('IPX9 requires an isolated loopback MEMFS build'));
+      return;
+    }
+    const enableLobby = legacyRoomRoster ? module._nfs_ipx16b_enable : module._nfs_ipx17a_lobby_capacity_enable;
+    if (dedicatedLobby && (endpoint.protocol !== 'ws:' || endpoint.hostname !== '127.0.0.1' ||
+        endpoint.port !== (expandedLobby ? '8067' : '8064') || (legacyRoomRoster && (!expandedLobby || !room)) ||
+        typeof enableLobby !== 'function' || !enableLobby())) {
+      reject(new Error('Dedicated IPX requires the matching loopback profile'));
+      return;
+    }
     const socket = new WebSocket(url);
     socket.binaryType = 'arraybuffer';
     const buffer = module._nfs_ipx_buffer();
     let ready = false;
     let localNode = '', joinTraces = 0;
-    const netIpx2 = new URL(url).pathname.endsWith('/ipx2');
+    const netIpx2 = endpoint.pathname.endsWith('/ipx2') || ipxNine || dedicatedLobby;
     const formatNode = bytes => Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
     const traceJoin = (edge, bytes, egress) => {
       const size = bytes.length - 11;
@@ -29,6 +50,7 @@ function connectNetIpx(module, url, log) {
         }
         // Copy out of shared WASM memory before calling WebSocket.send.
         const bytes = module.HEAPU8.slice(buffer, buffer + size);
+        module.netIpxObserveSend?.(bytes);
         socket.send(bytes);
         traceJoin('ws-sent', bytes, true);
       }
@@ -36,6 +58,10 @@ function connectNetIpx(module, url, log) {
     socket.onmessage = (event) => {
       if (!(event.data instanceof ArrayBuffer)) { socket.close(); return; }
       const bytes = new Uint8Array(event.data);
+      if (ready && room && bytes[0] === 0x17 && bytes[1] === 0x41) {
+        room.receive(bytes);
+        return;
+      }
       if ((!ready && (bytes.length !== 6 || bytes[0] !== 2 || bytes[1] !== 0)) ||
           (ready && (bytes.length < 11 || bytes.length > 1477))) { socket.close(); return; }
       if (ready) traceJoin('ws-received', bytes, false);
@@ -46,15 +72,265 @@ function connectNetIpx(module, url, log) {
         ready = true;
         localNode = formatNode(bytes);
         log('[netipx1] ready', new URL(url).pathname, 'node=' + localNode);
-        resolve();
+        room?.open(packet => {
+          if (socket.readyState !== WebSocket.OPEN || socket.bufferedAmount > 128 * 1024) return false;
+          socket.send(packet);
+          return true;
+        });
+        resolve(() => socket.close(1000));
       }
     };
     socket.onerror = () => socket.close();
     socket.onclose = () => {
       clearTimeout(deadline);
       module._nfs_ipx_offline();
+      room?.close?.();
       log('[netipx1] relay closed');
       if (!ready) reject(new Error('Connect the NET-IPX-1 relay before starting'));
     };
   });
+}
+
+function createIpxRoomControls(module, toolbar, log, playerCreatesRoom = false, namedRooms = false) {
+  const nativeSettings = namedRooms && typeof module._nfs_ipx18b_lobby_status === 'function';
+  const panel = document.createElement('fieldset');
+  panel.hidden = true;
+  panel.innerHTML = `<legend>Race room</legend>
+    <button type="button" id="room-create" hidden>Create</button>
+    ${nativeSettings ? '' : `<label>Track <select id="room-track"><option value="0">Hometown</option><option value="1">Track 2</option></select></label>
+    <label>Mode <select id="room-mode"><option value="0">Single Race</option><option value="3">Hot Pursuit</option></select></label>
+    <button type="button" id="room-start">Start race</button>`}
+    <button type="button" id="room-end" hidden>End race for everyone</button>
+    <span id="room-status" role="status"></span>`;
+  toolbar.append(panel);
+  const track = panel.querySelector('#room-track'), mode = panel.querySelector('#room-mode');
+  const create = panel.querySelector('#room-create');
+  const nameDialog = namedRooms && !nativeSettings ? document.createElement('dialog') : null;
+  if (nameDialog) {
+    nameDialog.id = 'room-name-dialog';
+    nameDialog.innerHTML = `<form><label>Room name
+      <input id="room-name" required maxlength="11" pattern="[A-Za-z0-9][A-Za-z0-9 _\\-]{0,10}" autocomplete="off">
+      </label><button type="submit">Create</button><button type="button">Cancel</button></form>`;
+    panel.append(nameDialog);
+    module.showIpxRoomName = () => {
+      if (create.hidden || create.disabled || nameDialog.open) return;
+      nameDialog.querySelector('input').value = '';
+      nameDialog.showModal();
+    };
+    nameDialog.querySelector('button[type="button"]').onclick = () => nameDialog.close();
+    nameDialog.querySelector('form').onsubmit = event => {
+      event.preventDefault();
+      const name = nameDialog.querySelector('input').value.trim();
+      if (!/^[A-Za-z0-9][A-Za-z0-9 _-]{0,10}$/.test(name)) return;
+      if (request(5, 0, new TextEncoder().encode(name))) create.disabled = true;
+      nameDialog.close();
+    };
+  }
+  if (namedRooms) {
+    create.style.display = 'none';
+    module._nfs_ipx17d_named_room_frontend();
+    const joinDialog = document.createElement('dialog');
+    joinDialog.id = 'room-join-dialog';
+    joinDialog.innerHTML = `<form><label>Room <select required></select></label>
+      <button type="submit">Join</button><button type="button">Cancel</button></form>`;
+    panel.append(joinDialog);
+    const list = joinDialog.querySelector('select');
+    const join = joinDialog.querySelector('button[type="submit"]');
+    let choices = [];
+    module.showIpxRoomChoices = records => {
+      if (nameDialog?.open || joinDialog.open) return;
+      choices = records.flatMap(([first, last, ...words]) => {
+        if (!first && !last) return [];
+        const bytes = new DataView(new ArrayBuffer(12));
+        words.forEach((word, index) => bytes.setUint32(index * 4, word, true));
+        const name = new TextDecoder().decode(bytes.buffer).split('\0', 1)[0];
+        return /^[A-Za-z0-9][A-Za-z0-9 _-]{0,10}$/.test(name) ? [{first, last, name}] : [];
+      });
+      list.replaceChildren(...choices.map(({name}, index) => new Option(name, index)));
+      join.disabled = choices.length === 0;
+      joinDialog.showModal();
+    };
+    joinDialog.querySelector('button[type="button"]').onclick = () => joinDialog.close();
+    joinDialog.querySelector('form').onsubmit = event => {
+      event.preventDefault();
+      const selected = choices[list.selectedIndex];
+      if (!selected) return;
+      module._nfs_ipx17d_select_room(selected.first, selected.last);
+      log('[room-join-selected]', selected.name);
+      joinDialog.close();
+    };
+  }
+  const start = panel.querySelector('#room-start'), status = panel.querySelector('#room-status');
+  const end = panel.querySelector('#room-end');
+  let send, timer, endTimeout, serial = 0, lastStatus = 0, transportState = 0;
+  let endRequest = 0, racing = false, confirmEnd = false;
+  const request = (op, value = 0, suffix = []) => {
+    serial = serial % 255 + 1;
+    return send?.(Uint8Array.of(0x17, 0x41, op, serial, value, ...suffix)) ? serial : 0;
+  };
+  module.netIpxRoomRequest = request;
+  if (nativeSettings) {
+    module.createNativeIpxRoom = (...words) => {
+      if (!send || transportState || create.disabled) return;
+      const raw = new Uint8Array(12);
+      const data = new DataView(raw.buffer);
+      words.forEach((word, index) => data.setUint32(index * 4, word, true));
+      const end = raw.indexOf(0);
+      const name = String.fromCharCode(...raw.subarray(0, end < 0 ? raw.length : end)).trim();
+      if (!/^[A-Za-z0-9][A-Za-z0-9 _-]{0,10}$/.test(name)) {
+        status.textContent = 'Choose a room name with up to 11 letters or digits.';
+        return;
+      }
+      if (request(5, 0, Array.from(name, c => c.charCodeAt(0)))) create.disabled = true;
+    };
+  }
+  const setSettingsAvailability = (settings, launch) => {
+    if (nativeSettings) return;
+    track.disabled = mode.disabled = !settings;
+    start.disabled = !launch;
+  };
+  if (nativeSettings) {
+    module.requestNativeRoomSetting = (op, value) => {
+      if (!racing && ((op === 2 && (value === 0 || value === 3))
+          || (op === 3 && (value === 0 || value === 1)) || (op === 4 && value === 0)
+          || (op === 32 && value >= 0 && value <= 3)
+          || (op === 33 && value >= 0 && value < 53)
+          || (op >= 34 && op <= 39 && (value === 0 || value === 1)))) request(op, value);
+    };
+  } else {
+    track.onchange = () => request(3, Number(track.value));
+    mode.onchange = () => request(2, Number(mode.value));
+    start.onclick = () => request(4);
+  }
+  end.onclick = () => {
+    if (!confirmEnd) {
+      confirmEnd = true;
+      end.textContent = 'Confirm End for everyone';
+      status.textContent = 'Pause with Escape, then confirm.';
+      return;
+    }
+    confirmEnd = false;
+    end.textContent = 'End race for everyone';
+    endRequest = request(7);
+    if (!endRequest) return;
+    end.disabled = true;
+    endTimeout = setTimeout(() => {
+      endRequest = 0;
+      end.disabled = false;
+      status.textContent = 'Pause with Escape, then try again.';
+    }, 5000);
+  };
+  create.onclick = () => {
+    if (request(5)) create.disabled = true;
+  };
+  return {
+    open(output) {
+      send = output;
+      request(1);
+      timer = setInterval(() => request(1), 800);
+    },
+    receive(bytes) {
+      if (nativeSettings && !racing && (transportState === 2 || lastStatus) && bytes.length === 5) {
+        if (bytes[2] === 56 && bytes[4] < 64) {
+          module._nfs_ipx18b_lobby_assists(bytes[4]);
+          return;
+        }
+        if (bytes[2] >= 48 && bytes[2] <= 55) {
+          status.textContent = bytes[4] & 0x80 ? 'Race setting accepted.'
+            : bytes[4] === 1 ? 'Only the room creator can do this.' : 'That setting is unavailable in this mode.';
+          return;
+        }
+      }
+      if (namedRooms && bytes.length === 5 && bytes[2] === 25) {
+        create.disabled = false;
+        status.textContent = bytes[4] === 1 ? 'Choose a room name with up to 11 letters or digits.'
+          : 'That room name is in use or the room limit was reached.';
+        return;
+      }
+      if (namedRooms && bytes.length === 11 && bytes[2] === 24) {
+        const node = bytes.slice(5);
+        const words = new DataView(node.buffer, node.byteOffset, node.byteLength);
+        module._nfs_ipx17d_select_room(words.getUint32(0, true), words.getUint16(4, true));
+        status.textContent = 'Joining the created room.';
+        log('[room-create-ready]', formatNode(node));
+        return;
+      }
+      if (playerCreatesRoom && bytes.length === 5 && bytes[2] === 23 && bytes[3] === endRequest) {
+        clearTimeout(endTimeout);
+        endRequest = 0;
+        end.disabled = bytes[4] === 5;
+        status.textContent = bytes[4] === 5 ? 'Ending the race.' : 'Only the creator can end a paused race.';
+        return;
+      }
+      if (playerCreatesRoom && bytes.length === 5 && bytes[2] === 22 && bytes[3] === 0) {
+        const state = bytes[4];
+        if (namedRooms && state === 0 && (transportState || lastStatus || racing))
+          module._nfs_ipx17d_select_room(0, 0);
+        transportState = state;
+        panel.hidden = false;
+        create.hidden = state !== 0;
+        create.disabled = state !== 0;
+        clearTimeout(endTimeout);
+        endRequest = 0;
+        end.hidden = true;
+        end.disabled = false;
+        confirmEnd = false;
+        end.textContent = 'End race for everyone';
+        racing = false;
+        setSettingsAvailability(false, false);
+        if (nativeSettings) module._nfs_ipx18b_lobby_status(0);
+        status.textContent = state === 0 ? 'No race room.' :
+          state === 1 ? 'Starting the dedicated host.' : 'Join the race room through Games Available.';
+        lastStatus = 0;
+        return;
+      }
+      if (bytes.length === 5 && (bytes[2] === 21 || (bytes[2] === 20 && bytes[4] === 5))) {
+        if (playerCreatesRoom && !racing) {
+          racing = true;
+          create.hidden = true;
+          end.hidden = bytes[2] !== 20;
+          setSettingsAvailability(false, false);
+          if (nativeSettings) module._nfs_ipx18b_lobby_status(0);
+          status.textContent = 'Race started.';
+        } else if (!playerCreatesRoom) {
+          clearInterval(timer);
+          panel.hidden = true;
+          send = undefined;
+        }
+        return;
+      }
+      if (bytes.length !== 5 || bytes[2] < 17 || bytes[2] > 20) return;
+      const result = bytes[4];
+      const interceptorRequired = result === 7 || result === 9
+        ? 'Open Player Car in the game, choose an interceptor, then select Ready to Race.'
+        : result === 8 ? 'Each player must choose an interceptor in Player Car before you can start.' : '';
+      if (bytes[2] === 17) {
+        panel.hidden = !playerCreatesRoom && (result === 0 || result === 3);
+        create.hidden = true;
+        setSettingsAvailability([2, 4, 7, 8].includes(result), result === 4);
+        if (nativeSettings && !racing) module._nfs_ipx18b_lobby_status(result);
+        if (result !== lastStatus) {
+          status.textContent = interceptorRequired || (result === 0 ? 'Join the race room through Games Available.' : result === 1 ? 'Only the room creator can change settings.'
+            : result === 4 ? 'Ready to start.' : 'Waiting for players to be ready.');
+          lastStatus = result;
+        }
+        return;
+      }
+      if (!(result & 0x80)) {
+        status.textContent = interceptorRequired || (result === 0 ? 'Join the room first.' : result === 1 ? 'Only the room creator can do this.'
+          : result === 6 ? 'These race settings are unavailable in this preview.' : 'Wait for all players to be ready.');
+        return;
+      }
+      const setting = bytes[2] === 18 ? 'mode' : 'track';
+      status.textContent = `Race ${setting} accepted.`;
+      log('[ipx17a-room-result]', `op=${bytes[2] - 16} id=${bytes[3]} selected=${result & 0x7f}`);
+    },
+  close() {
+    clearInterval(timer);
+    clearTimeout(endTimeout);
+    panel.hidden = true;
+    send = undefined;
+    if (nativeSettings) module._nfs_ipx18b_lobby_status(0);
+  },
+  };
 }

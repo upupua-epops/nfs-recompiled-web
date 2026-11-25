@@ -10,6 +10,27 @@ void lobbyJoinCheckpoint(win32::WinApplication*, const x86::CPU&);
 void barrierCheckpoint(win32::WinApplication*, const x86::CPU&, unsigned pc);
 void receiverCheckpoint(win32::WinApplication*, const x86::CPU&, unsigned stage);
 void dispatchReceivedPacket(win32::WinApplication*, x86::CPU&);
+bool requestRoomName(win32::WinApplication*, const x86::CPU&);
+bool requestRoomChoice(win32::WinApplication*, const x86::CPU&);
+bool selectNamedRoom(win32::WinApplication*, const x86::CPU&);
+#ifdef NFS_NETIPX18B_NATIVE_LOBBY
+bool confirmNativeRoomName(win32::WinApplication*, const x86::CPU&);
+bool nativeRoomJoinWidget(win32::WinApplication*, const x86::CPU&);
+void traceNativeRoomName(win32::WinApplication*, const x86::CPU&);
+void traceNativeRoomMenu(win32::WinApplication*, const x86::CPU&, unsigned pc);
+void refreshNativeRoomControl(win32::WinApplication*, const x86::CPU&, unsigned widget,
+                              unsigned listNameOffset);
+void traceNativeRoomControl(win32::WinApplication*, const x86::CPU&, unsigned widget,
+                            unsigned nameOffset, unsigned key);
+bool requestNativeRoomChoice(win32::WinApplication*, const x86::CPU&, unsigned destination,
+                             unsigned ordinal);
+bool cycleNativeRoomChoice(win32::WinApplication*, const x86::CPU&, unsigned destination,
+                           unsigned labels, unsigned enabled);
+bool nativeRoomMayEdit(win32::WinApplication*, const x86::CPU&);
+bool applyNativeRoomAssistState(win32::WinApplication*, const x86::CPU&);
+bool nativeRoomCanStart(win32::WinApplication*, const x86::CPU&);
+bool requestNativeRoomStart(win32::WinApplication*, const x86::CPU&);
+#endif
 enum class IpxWaitPurpose { Discovery, Connect, PeerSetup };
 
 class ClientJoinScope {

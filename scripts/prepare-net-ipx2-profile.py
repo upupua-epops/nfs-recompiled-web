@@ -2,6 +2,7 @@
 """Derive the IPX-only socket setup call from the verified Modern translation."""
 
 import argparse
+import runpy
 from pathlib import Path
 
 from modern_inputs import PROJECT, verify_generation
@@ -62,10 +63,16 @@ def observe_discovery(source, part):
         if source.count(marker) != 1:
             raise ValueError(f'Pinned IPX discovery checkpoint changed: {pc:x}')
         limit = 384 if pc in (0x4a6b60, 0x4a6c33, 0x4a6c8b, 0x4a6ccd) else 4
+        limit_decl = (f'        constexpr unsigned logLimit = {limit};\n')
+        if pc in (0x4a6b60, 0x4a6c8b):
+            limit_decl = ('#ifdef NFS_NETIPX17B\n'
+                          '        constexpr unsigned logLimit = 1024;\n'
+                          '#else\n' + limit_decl + '#endif\n')
         source = source.replace(marker,
             '    {\n'
+            + limit_decl +
             '        static std::atomic<unsigned> observed{0};\n'
-            f'        if (observed.fetch_add(1, std::memory_order_relaxed) < {limit})\n'
+            '        if (observed.fetch_add(1, std::memory_order_relaxed) < logLimit)\n'
             f'            netipx1::discoveryCheckpoint(app, cpu, 0x{pc:x});\n'
             '    }\n' + marker)
     return '#include <atomic>\n#include "guest.h"\n' + source
@@ -157,7 +164,7 @@ def observe_barrier_wait(source):
     return source
 
 
-def observe_race_input(source):
+def observe_race_input(source, ipx16b=False):
     # The original guest owns these cursors. Each sample runs before its pinned
     # instruction while the same translated execution still owns the VM.
     callsites = (
@@ -167,19 +174,24 @@ def observe_race_input(source):
         (0x4c65ea, '8b45fc', 34, 'uint32_t(cpu.ebx)', 'cursor', '0x7d3714 + 512 * slot + 4 * (cursor & 127)'),
         (0x4c680e, '5f', 37, 'uint32_t(cpu.edx)', 'u32(0x7d5714)', '0x7d36f0 + 4 * slot'),
     )
+    cursors = 'ipx16b::slotCursors' if ipx16b else '0x7d5718'
+    slot_limit = 'ipx16b::machines' if ipx16b else '8'
     for pc, encoding, stage, slot, frame, address in callsites:
         marker = f'    // {pc:08x}  {encoding} '
         if source.count(marker) != 1:
             raise ValueError(f'Pinned IPX input observation changed: {pc:x}')
         host = '!= 0' if stage in (32, 33, 37) else '== 0'
+        if ipx16b:
+            frame = frame.replace('0x7d5718', cursors)
+            address = address.replace('0x7d3714', 'ipx16b::ringData').replace('0x7d36f0', 'ipx16b::activeCommands')
         witness = (
             '    if (win32::pauseaudit::drivingInput()) {\n'
             '        const auto u32 = [&](uint32_t addr) { return app->getMemory<uint32_t>(addr); };\n'
             f'        if (u32(0x6fd3b0) > 1 && u32(0x7a22e4) == 1 && app->getMemory<uint16_t>(0x7a22da) {host}) {{\n'
             + ('            const auto local = u32(0x6fd4f4);\n' if stage == 31 else '')
             + f'            const auto slot = {slot};\n'
-            '            if (slot < 8 && slot < u32(0x6fd514)) {\n'
-            + ('                const auto cursor = u32(0x7d5718 + 4 * slot);\n' if stage in (32, 34) else '')
+            f'            if (slot < {slot_limit} && slot < u32(0x6fd514)) {{\n'
+            + (f'                const auto cursor = u32({cursors} + 4 * slot);\n' if stage in (32, 34) else '')
             + f'                const uint32_t address = {address};\n'
             '                if (win32::MemMap::containsRange(address, 4))\n'
             f'                    win32::pauseaudit::ipxInputSample({stage}, slot, {frame}, u32(address), u32(0x7d5714));\n'
@@ -237,24 +249,115 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('generation', type=Path)
     parser.add_argument('output', type=Path)
+    parser.add_argument('--mc1-hp', action='store_true')
+    parser.add_argument('--mc1-wire', action='store_true')
+    parser.add_argument('--ipx16b', action='store_true')
+    parser.add_argument('--ipx17a', action='store_true')
+    parser.add_argument('--ipx17a-wide-start', action='store_true')
+    parser.add_argument("--ipx17b", action="store_true")
+    parser.add_argument('--ipx17d-traffic-pe', type=Path)
+    parser.add_argument('--ipx18a-grid-pe', type=Path)
+    parser.add_argument('--ipx18b-native-lobby-pe', type=Path)
     args = parser.parse_args()
+    if args.ipx17d_traffic_pe and not args.ipx17b:
+        parser.error('traffic storage requires the dedicated 17B profile')
+    if args.ipx18a_grid_pe and (not args.ipx17b or args.ipx17d_traffic_pe):
+        parser.error('NET-IPX-18A requires the dedicated 17B profile with traffic storage disabled')
+    if args.ipx18b_native_lobby_pe and not args.ipx18a_grid_pe:
+        parser.error('NET-IPX-18B requires the isolated 18A profile')
+    if args.ipx17b and not args.ipx17a_wide_start:
+        parser.error("--ipx17b requires --ipx17a-wide-start")
+    if args.ipx17a and not args.ipx16b:
+        parser.error('NET-IPX-17A requires NET-IPX-16B')
+    if args.ipx17a_wide_start and not args.ipx17a:
+        parser.error('ten-machine Start requires NET-IPX-17A')
     output = args.output.resolve()
     source = args.generation.resolve() / output.name
-    if (output.name not in CHECKPOINTS or output.parent.name != 'net-ipx2' or
+    profile_parts = ('nfs3hp.0.cpp', 'nfs3hp.29.cpp') if args.mc1_hp else ()
+    if args.mc1_wire:
+        profile_parts += ('nfs3hp.7.cpp', 'nfs3hp.35.cpp', 'nfs3hp.36.cpp', 'nfs3hp.38.cpp', 'nfs3hp.48.cpp')
+    if args.ipx16b:
+        from netipx16b_profile import PARTS
+        profile_parts += tuple(PARTS)
+    if args.ipx17a_wide_start:
+        from netipx17a_race_profile import OPTION_WRITES
+        profile_parts += tuple(OPTION_WRITES)
+    if args.ipx18b_native_lobby_pe:
+        from netipx18b_lobby_profile import PARTS as native_lobby_parts
+        profile_parts += native_lobby_parts
+    storage_sites = {}
+    if args.ipx17d_traffic_pe:
+        from netipx17d_traffic_storage_profile import load_sites
+        host_builder = PROJECT / 'experiments/netipx1/server-1b/build_simhts_probe.py'
+        pe_reader = runpy.run_path(str(host_builder))['pe_reader']
+        storage_sites = load_sites(source.parent, pe_reader(args.ipx17d_traffic_pe))
+        profile_parts += tuple(storage_sites)
+    if ((output.name not in CHECKPOINTS and output.name not in profile_parts) or output.parent.name != 'net-ipx2' or
             not output.is_relative_to(PROJECT / 'build') or output.parent == source.parent):
         parser.error('Use a separate build/<name>/net-ipx2/ translation destination')
     verify_generation(source.parent)
     translation = source.read_text()
-    if source.name == 'nfs3hp.42.cpp':
-        translation = observe_receiver(adapt_socket_controls(translation))
-    translation = observe_tick_wait(observe_discovery(translation, source.name), source.name)
-    translation = admit_barriers(translation, source.name)
-    if source.name == 'nfs3hp.25.cpp':
-        translation = admit_lobby_join(translation)
-    elif source.name == 'nfs3hp.27.cpp':
-        translation = observe_barrier_wait(translation)
-    elif source.name == 'nfs3hp.30.cpp':
-        translation = observe_vm_owner(observe_race_input(translation))
+    if output.name in CHECKPOINTS:
+        if source.name == 'nfs3hp.42.cpp':
+            translation = observe_receiver(adapt_socket_controls(translation))
+        translation = observe_tick_wait(observe_discovery(translation, source.name), source.name)
+        translation = admit_barriers(translation, source.name)
+        if source.name == 'nfs3hp.25.cpp':
+            translation = admit_lobby_join(translation)
+        elif source.name == 'nfs3hp.27.cpp':
+            translation = observe_barrier_wait(translation)
+        elif source.name == 'nfs3hp.30.cpp':
+            translation = observe_vm_owner(observe_race_input(translation, args.ipx16b))
+    if args.mc1_hp:
+        from netipx_mc1_hp_profile import instrument
+        translation = instrument(translation, output.name)
+    if args.mc1_wire:
+        from netipx_mc1_wire_profile import instrument
+        translation = instrument(translation, output.name)
+    if args.ipx16b:
+        from netipx16b_profile import instrument
+        translation = instrument(translation, output.name, extended=args.ipx17b)
+    if args.ipx17a:
+        from netipx17a_race_profile import instrument
+        translation = instrument(translation, output.name, client_credit=True, wide_start=args.ipx17a_wide_start, extended=args.ipx17b)
+    if args.ipx17b and output.name == 'nfs3hp.11.cpp':
+        clear = '    // 0044087b  31c0                   -xor eax, eax\n    cpu.eax ^= x86::reg32(x86::sreg32(cpu.eax));\n'
+        create = '    // 00440046  b80e000000             -mov eax, 0xe\n'
+        return_create = '    // 0044009c  31c0                   -xor eax, eax\n'
+        join = 'L_entry_0x0043fdd0:\n    // 0043fdd0  51                     -push ecx\n'
+        if (any(translation.count(site) != 1 for site in (clear, create, return_create, join)) or
+                '    // 004408c8  c7406440004400 ' not in translation or
+                '    // 0043fe22  e8d9e90500 ' not in translation):
+            raise ValueError('unexpected native IPX Games Available or Join boundary')
+        translation = translation.replace(create,
+            '    if (netipx1::requestRoomName(app, cpu)) goto L_0x0044009c;\n' + create)
+        translation = translation.replace(return_create, 'L_0x0044009c:\n' + return_create)
+        translation = translation.replace(join,
+            'L_entry_0x0043fdd0:\n'
+            '    if (netipx1::requestRoomChoice(app, cpu)) {\n'
+            '        cpu.eax = 0;\n'
+            '        cpu.esp += 4;\n'
+            '        return;\n'
+            '    }\n' + join.split('\n', 1)[1])
+        translation = translation.replace(clear,
+            '    if (netipx1::selectNamedRoom(app, cpu)) {\n'
+            '        cpu.esp -= 4;\n'
+            '        sub_43fdd0(app, cpu);\n'
+            '        if (cpu.terminate) return;\n'
+            '    } else {\n' + clear + '    }\n')
+    if output.name in storage_sites:
+        from netipx17d_traffic_storage_profile import instrument
+        translation = instrument(translation, storage_sites[output.name])
+    if args.ipx18a_grid_pe and output.name == 'nfs3hp.7.cpp':
+        from netipx18a_grid_profile import instrument
+        host_builder = PROJECT / 'experiments/netipx1/server-1b/build_simhts_probe.py'
+        pe_reader = runpy.run_path(str(host_builder))['pe_reader']
+        translation = instrument(translation, output.name, pe_reader(args.ipx18a_grid_pe))
+    if args.ipx18b_native_lobby_pe and output.name in native_lobby_parts:
+        from netipx18b_lobby_profile import instrument
+        host_builder = PROJECT / 'experiments/netipx1/server-1b/build_simhts_probe.py'
+        pe_reader = runpy.run_path(str(host_builder))['pe_reader']
+        translation = instrument(translation, output.name, pe_reader(args.ipx18b_native_lobby_pe))
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(translation)
 

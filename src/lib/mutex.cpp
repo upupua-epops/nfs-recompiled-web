@@ -1,6 +1,9 @@
 #include <lib/nativewaitaudit.h>
 #include <lib/webperformance.h>
 #include <lib/mutex.h>
+#ifdef NFS_NETIPX_MC1_WIRE
+#include <lib/mc2_trace.h>
+#endif
 #include <lib/thread.h>
 #include <lib/pauseaudit.h>
 #include <SDL3/SDL.h>
@@ -74,6 +77,11 @@ void Mutex::lockImpl()
     if (m_admission && (!m_count || m_hostOwner != host))
     {
         const auto ticket = m_nextTicket++;
+#ifdef NFS_NETIPX_MC1_WIRE
+        if (m_name == "ExecutionContext" && (mc2trace::peerCall || pauseaudit::entry() == 0x48ed30)
+            && mc2trace::observer.load(std::memory_order_relaxed))
+            mc2trace::observe(mc2trace::queued, webperf::now(), host, pauseaudit::entry(), ticket);
+#endif
         if(m_count && m_queuedObserver)SDL_SignalSemaphore(m_queuedObserver);
         nativewaitaudit::mutex(this,true,m_hostOwner.load(),m_ownerEntry,m_count,unsigned(m_nextTicket-m_servingTicket-(m_count?1:0)));
         // Wait releases ONLY the admission metadata lock. The graphics lease
@@ -100,6 +108,14 @@ void Mutex::lockImpl()
         m_owner = Thread::currentThreadId();
         m_hostOwner = host;
         m_ownerEntry = pauseaudit::entry();
+#ifdef NFS_NETIPX_MC1_WIRE
+        if (vm) {
+            if (const auto collect = mc2trace::waitObserver.load(std::memory_order_acquire))
+                collect(acquiredAt - began);
+            if (mc2trace::peerCall || m_ownerEntry == 0x48ed30)
+                mc2trace::observe(mc2trace::acquired, acquiredAt, host, m_ownerEntry, m_servingTicket);
+        }
+#endif
 #ifdef NFS_WEB_PERFORMANCE
         if(vm)webperf::ownerAcquired(acquiredAt,host,m_ownerEntry);
 #endif
@@ -125,6 +141,10 @@ void Mutex::unlock()
             const double end=webperf::now();
             const double elapsed=end-m_holdStart;
             webperf::ownerReleased(end);
+#ifdef NFS_NETIPX_MC1_WIRE
+            if (const auto collect = mc2trace::holdObserver.load(std::memory_order_acquire))
+                collect(m_holdStart, end, m_hostOwner, m_ownerEntry, m_servingTicket);
+#endif
             webperf::sample(webperf::VmHold,elapsed);
             if(elapsed>=16)webperf::pacingSpan(webperf::VmHold,m_holdStart,end);
             if(m_admission)pauseaudit::hold(m_hostOwner,m_ownerEntry,elapsed);

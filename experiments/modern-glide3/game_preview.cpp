@@ -21,12 +21,28 @@
 #ifdef NFS_NET4D3_READINESS
 #include "net4d3/admission.h"
 #endif
+#ifdef NFS_NETIPX16B
+#include "netipx1/ipx16b_layout.h"
+#endif
+
+#ifdef NFS_NETIPX17D_TRAFFIC_STORAGE
+#include "netipx1/ipx17d_traffic_layout.h"
+#endif
 
 std::vector<win32::Section> glide3GameSections(std::vector<win32::Section> original) {
-    for(const auto& section:driver_probe::sections()) {
-        if(section.baseAddress<0x1000000)continue; // guards replaced by actual game images
+    const auto addSection = [&original](const win32::Section& section) {
         for(const auto& prior:original)NFS2_ASSERT(uint64_t(section.baseAddress)+section.size<=prior.baseAddress || uint64_t(prior.baseAddress)+prior.size<=section.baseAddress);
         original.push_back(section);
+    };
+#ifdef NFS_NETIPX16B
+    addSection({nullptr, ipx16b::sectionBase, ipx16b::sectionSize});
+#endif
+#ifdef NFS_NETIPX17D_TRAFFIC_STORAGE
+    addSection({nullptr, ipx17d::arenaBase, ipx17d::arenaSize});
+#endif
+    for(const auto& section:driver_probe::sections()) {
+        if(section.baseAddress<0x1000000)continue; // guards replaced by actual game images
+        addSection(section);
     }
     std::fprintf(stderr,"[glide3-game-map] combined sections=%zu end=0x%llx, mapped before guest heap\n",original.size(),(unsigned long long)(uint64_t(original.back().baseAddress)+original.back().size));
     return original;

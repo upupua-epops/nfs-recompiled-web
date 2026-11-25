@@ -8,10 +8,15 @@ function pack(op,id=0,a=0,b=0,data=Buffer.alloc(0)){
 }
 function unpack(p){if(p.length<24||p.length>24+CHUNK||p.readUInt32LE(0)!==MAGIC||p.readUInt32LE(20)!==p.length-24)throw Error('Invalid envelope');return {op:p.readUInt32LE(4),id:p.readUInt32LE(8),a:p.readUInt32LE(12),b:p.readUInt32LE(16),data:p.subarray(24)};}
 function frame(p,opcode=2){const header=Buffer.alloc(p.length<126?2:4);header[0]=0x80|opcode;if(p.length<126)header[1]=p.length;else{header[1]=126;header.writeUInt16BE(p.length,2);}return Buffer.concat([header,p]);}
-function createRelay({port=8002,origins=['http://127.0.0.1:8001'],log=console.log,maxEndpoints=2,experimental=false,ipxSession=null}={}){
+function createRelay({port=8002,origins=['http://127.0.0.1:8001'],log=console.log,maxEndpoints=2,experimental=false,ipxSession=null,ipxNine=false}={}){
  // Explicit transport-only NET-4A profile. Historical callers retain two peers.
+ if(ipxNine&&(!experimental||ipxSession!=='ipx9'||![8,9].includes(maxEndpoints)))throw Error('IPX9 requires its isolated 8/9 endpoint profile');
+ const ipxDedicated=ipxSession==='ipx17a', ipxExpanded=ipxSession==='ipx17b';
+ if(ipxExpanded&&(!experimental||port!==8067||![10,11,13,17].includes(maxEndpoints)))
+  throw Error('IPX17B requires its isolated test endpoint capacity');
+ if(ipxDedicated&&(!experimental||maxEndpoints!==10))throw Error('IPX17A requires its isolated 10 endpoint profile');
  if(experimental){
-  if(!Number.isInteger(maxEndpoints)||maxEndpoints<2||maxEndpoints>8)throw Error('Experimental endpoint capacity must be 2..8');
+  if(!Number.isInteger(maxEndpoints)||maxEndpoints<2||(!ipxNine&&!ipxDedicated&&!ipxExpanded&&maxEndpoints>8))throw Error('Experimental endpoint capacity must be 2..8');
  }else if(maxEndpoints!==2&&maxEndpoints!==3)throw Error('Only audited endpoint capacities 2/3 are available');
  const multipeer=maxEndpoints===3;
  const multipleClients=experimental?maxEndpoints>2:multipeer;

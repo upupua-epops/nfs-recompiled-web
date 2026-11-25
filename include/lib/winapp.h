@@ -18,6 +18,10 @@ class Mutex;
 class RegistryValue;
 class Library;
 
+#ifdef NFS_NETIPX17B_VIEW_WATCH
+void observeDedicatedViewAccess(const x86::reg8* memory, uint32_t address, const char* file, unsigned line);
+#endif
+
 typedef void (*MethodPtr)(WinApplication* application, x86::CPU& cpu);
 
 struct Method
@@ -170,7 +174,21 @@ public:
     void addRegistryKey(x86::reg32 root, const char* keyname, const char* valuename, RegistryValue* value);
 
     template< typename T >
+#ifdef NFS_NETIPX17B_VIEW_WATCH
+    inline MemoryAccessor<T> getMemory(x86::reg32 address, const char* file = __builtin_FILE(),
+                                       unsigned line = __builtin_LINE())
+    {
+#ifdef NFS_NETIPX17D_TRAFFIC_STORAGE
+        if (address >= 0x6fdbe8 && address < 0x6fdc2c)
+#else
+        if (address >= 0x7cda60 && address <= 0x7cda6b)
+#endif
+            observeDedicatedViewAccess(m_memory, address, file, line);
+        return MemoryAccessor<T>{m_memory + address};
+    }
+#else
     inline MemoryAccessor<T> getMemory(x86::reg32 address) { return MemoryAccessor<T>{m_memory + address}; }
+#endif
 
     void registerMethod(x86::reg32 pointer, Method method);
     // Install a narrowly scoped adapter before execute(), never during guest execution.

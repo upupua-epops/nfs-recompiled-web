@@ -1,4 +1,4 @@
-"""Redirect the enlarged storage in the isolated 24-entity dedicated profile."""
+"""Redirect the enlarged storage in the isolated dedicated profile."""
 from collections import defaultdict
 from pathlib import Path
 import json
@@ -9,8 +9,14 @@ from netipx16b_profile import change_operand
 # The classification and pointer tables have explicit +/- one-entry operands.
 # Resolve by instruction role, not by whichever adjacent arena owns the number.
 ranges = (
+    # Five operands of the per-vehicle behavior row. Its legacy array ends at
+    # 0x56ebb0, where independent traffic globals start.
+    (0x56ea70, 5 * 4, 'vehicleBehavior'),
+    (0x56ea10, 1, 'policeAssignments'),
+    (0x7dd850, 0x280, 'policeRoadblocks'),
     (0x6fd52c, 16 * 108, 'configRows'),
     (0x5e1120, 1, 'carObjects'), (0x5eabe0, 1, 'carWorkspace'),
+    (0x5efa88, 16 * 4, 'policeCars'),
     (0x5efac8, 16 * 4, 'allCars'),
     (0x5efb08, 16 * 4, 'sharedActors'),
     (0x5efb48, 16 * 4, 'traffic'),
@@ -18,13 +24,32 @@ ranges = (
     (0x5efcc8, 16 * 4, 'previousClassification'),
     (0x5efd48, 16 * 4, 'teardown'),
     (0x5efe10, 20 * 4, 'collisionCandidates'),
+    # Exact operand: the adjacent decompressor uses 0x7a3e0f as its one-based alias.
+    (0x7a3dd0, 1, 'pendingVehicleEvents'),
 )
-aliases = {0x5efac4: 'allCars', 0x5efc84: 'classified', 0x5efcc4: 'previousClassification'}
+aliases = {
+    0x5efac4: 'allCars',
+    0x5efc84: 'classified',
+    0x5efcc4: 'previousClassification',
+    # 4bcb90 clears the pending events with a one-based index.
+    0x7a3dcc: 'pendingVehicleEvents',
+}
 expanded_sizes = {
     0x42c6e0: ('83f810', 16, 'capacity'),
     0x42c729: ('bac09a0000', 0x9ac0, 'capacity * ipx17d::carStride'),
     0x42c738: ('bac04a0000', 0x4ac0, 'capacity * ipx17d::workspaceStride'),
+    0x4bcbd4: ('83f810', 16, 'capacity'),
+    0x4c9d74: ('ba80020000', 0x280, 'policeRegisterCapacity * ipx17d::policeRoadblockStride'),
+    0x4c9d94: ('ba80020000', 0x280, 'policeRegisterCapacity * ipx17d::policeRoadblockStride'),
+    0x4c9db4: ('ba80020000', 0x280, 'policeRegisterCapacity * ipx17d::policeRoadblockStride'),
 }
+pursuit_hooks = (
+    (0x474b15, '31c9', 'ipx17d::applyPursuitPopulation(app, cpu);'),
+    (0x4018c9, '89b228070000',
+     'if (!ipx17d::pursuitTargetHasRoom(app, uint32_t(cpu.ebx))) goto L_0x00401a0c;'),
+    (0x403f8e, 'a188fd5e00',
+     'if (!ipx17d::pursuitTargetHasRoom(app, uint32_t(cpu.ecx))) goto L_0x0040405d;'),
+)
 # 40c4f0 keeps one DWORD per human in its traffic-partition chooser.
 # Native uses both one-based and zero-based forms of the same stack array.
 # The 16th write otherwise lands on saved EBP. The epilogue resets ESP from EBP.
@@ -51,11 +76,16 @@ resource_records = (
     (0x47824c, '8b86001a0000', 'cpu.esi + x86::reg32(6656) /* 0x1a00 */', 'read'),
     (0x47825b, '8dbeec190000', 'cpu.edi', 'pointer'),
 )
-traffic_file_witnesses = (
-    (0x40e01c, 'e8aff80000', 'beforeTrafficFile'),
-    (0x40e021, '89c1', 'afterTrafficPath'),
-    (0x41d8eb, 'e8a01d0c00', 'beforeTrackPathFormat'),
-)
+# Redirect the runtime accesses and leave the legacy image's reset and I/O in place.
+replay_anchors = {
+    0x4bcbe5: '31c9',
+    0x4bd20e: 'e82d1e0100',
+    0x4bd373: '89f0',
+    0x4bdb32: '89fa',
+    0x4bdb40: '3b88483f7c00',
+    0x4bdb48: '8988483f7c00',
+    0x4bdd34: '8b89483f7c00',
+}
 instruction = re.compile(r'^    // (00[0-9a-f]{6})  ([a-f0-9]+) +([^\n]+)', re.M)
 address = re.compile(r'\b0x([0-9a-f]{6,8})\b')
 
@@ -99,13 +129,51 @@ def load_sites(generation, read_pe):
                 raise ValueError(f'unexpected PE bytes at {pc:#x}')
             result[part][pc] = raw, old, dest
     for pc, raw, *_ in (*traffic_partition_frame, *configuration_transfer, *resource_records,
-                         *traffic_file_witnesses,
+                         *pursuit_hooks,
                          (0x40c501, '8b1dc8fa5e00'), (0x4781cf, '8b45fc'),
+                         (0x4bd9d9, 'c1e202'), (0x4bda42, '3b1d9cfd5e00'),
+                         (0x4046ae, '8d148d00000000'),
                          (0x474d12, 'b840bb6f00'), (0x474d17, 'e894340000'),
-                         (0x478263, 'a5')):
+                         (0x478263, 'a5'), *replay_anchors.items()):
         if read_pe(pc, len(raw) // 2).hex() != raw:
             raise ValueError(f'unexpected traffic partition frame at {pc:#x}')
     return result
+
+
+def instrument_replay_history(source):
+    def edit(pc, transform):
+        nonlocal source
+        marker = f'    // {pc:08x}  {replay_anchors[pc]} '
+        if source.count(marker) != 1:
+            raise ValueError(f'unexpected replay history boundary at {pc:#x}')
+        start = source.index(marker)
+        end = source.index('    // ', start + len(marker))
+        source = source[:start] + transform(source[start:end]) + source[end:]
+
+    def replace_address(body, registers, old_register):
+        operand = f'{old_register} + x86::reg32(8142664) /* 0x7c3f48 */'
+        if body.count(operand) != 1:
+            raise ValueError('unexpected replay history operand')
+        return body.replace(operand, f'ipx17d::replayHistoryAddress({registers})')
+
+    edit(0x4bcbe5, lambda body: '    ipx17d::resetReplayExtension(app, 11);\n' + body)
+    edit(0x4bd373, lambda body: '    if (cpu.esi) ipx17d::resetReplayExtension(app, 0);\n' + body)
+    edit(0x4bd20e, lambda body:
+        '    if (ipx17d::replayNeedsWideRows(app)) {\n'
+        '        std::fputs("[ipx-replay] Legacy file cannot store this race history\\n", stderr);\n'
+        '        goto L_0x004bd2ca;\n'
+        '    }\n' + body)
+    edit(0x4bdb32, lambda body:
+        '    if (!ipx17d::replayHistoryAddress(cpu.edi, cpu.ebx)) std::abort();\n'
+        '    if (uint32_t(cpu.ebx) >= ipx17d::replayLegacyRows)\n'
+        '        app->getMemory<uint32_t>(ipx17d::replayHasWideHistory) = 1;\n' + body)
+    for pc in (0x4bdb40, 0x4bdb48):
+        edit(pc, lambda body: replace_address(body, 'cpu.edi, cpu.ebx', 'cpu.eax'))
+    edit(0x4bdd34, lambda body:
+        '    if (!ipx17d::replayHistoryAddress(cpu.edx, cpu.esi)) goto L_0x004bdd44;\n' +
+        replace_address(body, 'cpu.edx, cpu.esi', 'cpu.ecx'))
+
+    return '#include "ipx17d_replay_history.h"\n' + source
 
 
 def instrument(source, sites):
@@ -178,6 +246,29 @@ def instrument(source, sites):
             '        std::fprintf(stderr, "[traffic-layout-overflow] collision candidate pc=4310d2 index=%u\\n", uint32_t(cpu.eax));\n'
             '        std::abort();\n'
             '    }\n' + collision)
+    if 0x4046b7 in sites:
+        marker = '    // 004046ae  8d148d00000000 '
+        if source.count(marker) != 2:
+            raise ValueError('unexpected translated copies of the vehicle behavior row boundary')
+        source = source.replace(marker,
+            '    if (uint32_t(cpu.ecx) >= ipx17d::capacity) {\n'
+            '        std::fputs("[traffic-layout-overflow] behavior row pc=4046ae\\n", stderr);\n'
+            '        std::abort();\n'
+            '    }\n' + marker)
+    for access, (pc, raw, guard) in (
+        (0x4bd9dc, (0x4bd9d9, 'c1e202', 'uint32_t(cpu.edx) >= ipx17d::capacity')),
+        (0x4bda83, (0x4bda42, '3b1d9cfd5e00', 'uint32_t(app->getMemory<uint32_t>(0x5efd9c)) > ipx17d::capacity')),
+    ):
+        if access not in sites:
+            continue
+        marker = f'    // {pc:08x}  {raw} '
+        if source.count(marker) != 1:
+            raise ValueError(f'unexpected pending vehicle event guard at {pc:#x}')
+        source = source.replace(marker,
+            f'    if ({guard}) {{\n'
+            f'        std::fputs("[traffic-layout-overflow] pending vehicle events pc={pc:x}\\n", stderr);\n'
+            '        std::abort();\n'
+            f'    }}\n{marker}')
     for pc, raw in ((0x42c746, '3b0d10d56f00'), (0x428719, 'a19cfd5e00')):
         marker = f'    // {pc:08x}  {raw} '
         if source.count(marker) > 1:
@@ -188,8 +279,11 @@ def instrument(source, sites):
             registration = pc == 0x428719
             pointer = '0x5efd9c' if registration else '0x6fd510'
             op = '>=' if registration else '>'
+            police = (' || ((cpu.cl & 8) && '
+                      'uint32_t(app->getMemory<uint32_t>(0x5efd88)) >= ipx17d::policeRegisterCapacity)'
+                      if registration else '')
             source = source.replace(marker,
-                f'    if (uint32_t(app->getMemory<uint32_t>({pointer})) {op} ipx17d::capacity) {{\n'
+                f'    if (uint32_t(app->getMemory<uint32_t>({pointer})) {op} ipx17d::capacity{police}) {{\n'
                 f'        std::fprintf(stderr, "[traffic-layout-overflow] pc={pc:x}\\n");\n'
                 '        std::abort();\n'
                 f'    }}\n{marker}')
@@ -203,9 +297,12 @@ def instrument(source, sites):
             raise ValueError(f'ambiguous traffic component boundary at {pc:#x}')
         if marker in source:
             source = source.replace(marker, f'    ipx17d::{witness}(app, cpu);\n{marker}')
-    for pc, raw, witness in traffic_file_witnesses:
+    for pc, raw, statement in pursuit_hooks:
         marker = f'    // {pc:08x}  {raw} '
         if source.count(marker) > 1:
-            raise ValueError(f'ambiguous traffic file witness at {pc:#x}')
-        source = source.replace(marker, f'    ipx17d::{witness}(app, cpu, 0x{pc:x});\n{marker}')
+            raise ValueError(f'ambiguous Hot Pursuit boundary at {pc:#x}')
+        if marker in source:
+            source = source.replace(marker, f'    {statement}\n{marker}')
+    if 0x4bda83 in sites:
+        source = instrument_replay_history(source)
     return '#include <cstdio>\n#include <cstdlib>\n#include "server-1b/ipx17d_traffic_probe.h"\n' + source

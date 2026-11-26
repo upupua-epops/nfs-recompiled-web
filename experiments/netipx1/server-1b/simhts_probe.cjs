@@ -151,15 +151,17 @@ const operations = [];
 const optionalCatalog = new Map();
 const runtime = require(path.resolve(modulePath));
 const requestedTraffic = process.env.NET_IPX_17D_TRAFFIC;
+const trafficPools = new Map([['off', 0], ['original', 8], ['medium', 16], ['high', 24], ['rush-hour', 40]]);
 if (requestedTraffic !== undefined)
-    assert(['off', 'original'].includes(requestedTraffic), 'expected off or original');
+    assert(trafficPools.has(requestedTraffic), 'unsupported dedicated traffic profile');
 runtime.ipx17dTrafficOption = requestedTraffic === undefined ? -1 : Number(requestedTraffic === 'off');
+runtime.ipx17dTrafficPool = trafficPools.get(requestedTraffic) ?? (independentTrafficProbe ? 8 : 0);
 let dedicatedRuntimeExit;
 runtime.textureProbeOnly = +texturesOnly;
 runtime.worldInitProbe = +worldInit;
 runtime.sessionInitProbe = +sessionInit;
 runtime.ipx17dStorageConstructor = +independentTrafficProbe;
-runtime.ipx17dTrafficLive = +(requestedTraffic === 'original' && mode === '--live-ipx-native-cpu-thrash');
+runtime.ipx17dTrafficLive = +(runtime.ipx17dTrafficPool > 0 && mode === '--live-ipx-native-cpu-thrash');
 runtime.loadingFrontendProbe = +loadingFrontend;
 runtime.liveIpxCreateProbe = +liveIpxCreate;
 runtime.authorityOffline = +(process.env.NET_SERVER_2A === "1");
@@ -602,8 +604,9 @@ runtime.onRuntimeInitialized = async () => {
         const url = new URL(process.env.NET_SERVER_1B_IPX_URL);
         const ipx17a = process.env.NET_IPX_17A === '1';
         const wideLobby = ipx17a && process.env.NET_IPX_17A_WIDE_LOBBY === '1';
+        const expandedEndpoint = ['8067', '8068', '8069', '8074'].includes(url.port) && url.pathname === '/netipx1/ipx17b';
         const legacyRoomRoster = ipx17a && !wideLobby && !!runtime.ipx17dRoomName &&
-            process.env.NET_IPX_17D_LEGACY_ROOM_ROSTER === '1' && url.port === '8067' && url.pathname === '/netipx1/ipx17b';
+            process.env.NET_IPX_17D_LEGACY_ROOM_ROSTER === '1' && expandedEndpoint;
         if (wideLobby)
             assert(runtime.ipx17aDedicatedLobby && runtime.ipx17aObserveFirstJoin &&
                 (!runtime.ipx17aTestNoLocalView || runtime.ipx17aTestActiveRace) &&
@@ -611,7 +614,7 @@ runtime.onRuntimeInitialized = async () => {
                 'wide transport probe requires native dedicated Join and the active-race flag beyond the camera');
         assert(url.protocol === 'ws:' && url.hostname === '127.0.0.1' &&
             (legacyRoomRoster || (wideLobby ? (url.port === '8064' && url.pathname === '/netipx1/ipx17a' ||
-                         url.port === '8067' && url.pathname === '/netipx1/ipx17b') :
+                         expandedEndpoint) :
              ipx17a ? url.port === (runtime.ipx17aObserveLastRaceQuit ? '8065' : '8063') &&
                        url.pathname === '/netipx1/ipx9' :
                        url.port !== '' && url.pathname === '/netipx1/ipx2')) && !url.search && !url.hash &&

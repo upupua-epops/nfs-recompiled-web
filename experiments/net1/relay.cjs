@@ -12,7 +12,7 @@ function createRelay({port=8002,origins=['http://127.0.0.1:8001'],log=console.lo
  // Explicit transport-only NET-4A profile. Historical callers retain two peers.
  if(ipxNine&&(!experimental||ipxSession!=='ipx9'||![8,9].includes(maxEndpoints)))throw Error('IPX9 requires its isolated 8/9 endpoint profile');
  const ipxDedicated=ipxSession==='ipx17a', ipxExpanded=ipxSession==='ipx17b';
- if(ipxExpanded&&(!experimental||port!==8067||![10,11,13,17].includes(maxEndpoints)))
+ if(ipxExpanded&&(!experimental||![8067,8068,8069,8074].includes(port)||![10,11,13,17].includes(maxEndpoints)||(port===8074&&maxEndpoints!==17)))
   throw Error('IPX17B requires its isolated test endpoint capacity');
  if(ipxDedicated&&(!experimental||maxEndpoints!==10))throw Error('IPX17A requires its isolated 10 endpoint profile');
  if(experimental){

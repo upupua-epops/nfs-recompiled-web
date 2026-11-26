@@ -3,6 +3,7 @@
 
 import argparse
 import runpy
+import sys
 from pathlib import Path
 
 from modern_inputs import PROJECT, verify_generation
@@ -261,8 +262,8 @@ def main():
     args = parser.parse_args()
     if args.ipx17d_traffic_pe and not args.ipx17b:
         parser.error('traffic storage requires the dedicated 17B profile')
-    if args.ipx18a_grid_pe and (not args.ipx17b or args.ipx17d_traffic_pe):
-        parser.error('NET-IPX-18A requires the dedicated 17B profile with traffic storage disabled')
+    if args.ipx18a_grid_pe and not args.ipx17b:
+        parser.error('NET-IPX-18A requires the dedicated 17B profile')
     if args.ipx18b_native_lobby_pe and not args.ipx18a_grid_pe:
         parser.error('NET-IPX-18B requires the isolated 18A profile')
     if args.ipx17b and not args.ipx17a_wide_start:
@@ -291,7 +292,9 @@ def main():
         host_builder = PROJECT / 'experiments/netipx1/server-1b/build_simhts_probe.py'
         pe_reader = runpy.run_path(str(host_builder))['pe_reader']
         storage_sites = load_sites(source.parent, pe_reader(args.ipx17d_traffic_pe))
+        from netipx_pursuit_audio_profile import UNITS
         profile_parts += tuple(storage_sites)
+        profile_parts += tuple("nfs3hp.cpp" if unit is None else f"nfs3hp.{unit}.cpp" for unit in UNITS)
     if ((output.name not in CHECKPOINTS and output.name not in profile_parts) or output.parent.name != 'net-ipx2' or
             not output.is_relative_to(PROJECT / 'build') or output.parent == source.parent):
         parser.error('Use a separate build/<name>/net-ipx2/ translation destination')
@@ -358,6 +361,16 @@ def main():
         host_builder = PROJECT / 'experiments/netipx1/server-1b/build_simhts_probe.py'
         pe_reader = runpy.run_path(str(host_builder))['pe_reader']
         translation = instrument(translation, output.name, pe_reader(args.ipx18b_native_lobby_pe))
+    if args.ipx17d_traffic_pe:
+        from netipx_pursuit_audio_profile import patch_client, unit_for
+        original = pe_reader(args.ipx17d_traffic_pe)
+        unit = unit_for(output)
+        if unit in (29, 30):
+            sys.path.insert(0, str(PROJECT / "experiments/netipx1/server-1b"))
+            from sc32_profile import instrument
+            translation = instrument(translation, unit, original)
+            translation = translation.replace('#include "sc32_capacity.h"', '#include "server-1b/sc32_capacity.h"', 1)
+        translation = patch_client(translation, unit, original)
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(translation)
 

@@ -8,7 +8,7 @@ const { performance } = require('node:perf_hooks');
 const { createLab } = require('./netipx7_loopback.cjs');
 const { createRoomFrames } = require('./netipx17a_room_frames.cjs');
 const { createNamedRooms } = require('./netipx17d_named_rooms.cjs');
-const { hostService } = require('./netipx17d_host_service.cjs');
+const { hostService, trafficPools } = require('./netipx17d_host_service.cjs');
 
 const profile = process.argv[2] ?? 'control';
 const deferred = process.argv[3] === '--arm-in-race';
@@ -48,8 +48,9 @@ async function main() {
     throw Error('Expected the selected MEMFS manifest');
   if (ipxNine && (![8060, 8063, 8065].includes(port) || profile !== 'control' || deferred || !manifest.netIpx1.ninePlayerProfile))
     throw Error('IPX9 requires a dedicated loopback control profile');
-  if (expandedIpx && (!dedicatedIpx || port !== 8067 || ![10, 11, 13, 17].includes(maxEndpoints) ||
-      profile !== 'control' || deferred || manifest.netIpx1.url !== 'ws://127.0.0.1:8067/netipx1/ipx17b'))
+  if (expandedIpx && (!dedicatedIpx || ![8067, 8068, 8069, 8074].includes(port) || ![10, 11, 13, 17].includes(maxEndpoints) ||
+      profile !== 'control' || deferred ||
+      ![8067, port].some(candidate => manifest.netIpx1.url === `ws://127.0.0.1:${candidate}/netipx1/ipx17b`)))
     throw Error('IPX17B requires its dedicated loopback profile');
   if (dedicatedIpx && !expandedIpx && (port !== 8064 || maxEndpoints !== 10 || profile !== 'control' || deferred ||
       manifest.netIpx1.url !== 'ws://127.0.0.1:8064/netipx1/ipx17a'))
@@ -63,12 +64,27 @@ async function main() {
     throw Error('On-demand HOST requires the isolated 17-connection room profile');
   if (namedRooms && !roomBuild)
     throw Error('Named rooms require the loopback HOST service');
+  const traffic = process.env.NET_IPX_17D_TRAFFIC ?? 'off';
+  const trafficPool = trafficPools.get(traffic);
+  const pursuitCapacity = manifest.netIpx1.trafficStorage === 'hometown-pursuit-rush-capacity76';
+  if (trafficPool === undefined || ((traffic !== 'off' || port === 8074) && !pursuitCapacity))
+    throw Error('Unsupported dedicated traffic profile');
+  if (pursuitCapacity) {
+    const expectedHost = path.basename(directory).replace(/^ipx17b-client-/, 'ipx17b-host-');
+    if (port !== 8074 || !namedRooms || legacyRoomRoster || roomBuild !== expectedHost ||
+        manifest.netIpx1.vehicleCapacity !== 76 ||
+        manifest.netIpx1.url !== `ws://127.0.0.1:${port}/netipx1/ipx17b` ||
+        manifest.pursuitPopulation?.rushHourTraffic !== trafficPools.get('rush-hour'))
+      throw Error('Expected the matching isolated 76-vehicle HOST and client');
+    manifest.netIpx1.trafficProfile = traffic;
+    manifest.netIpx1.trafficPool = trafficPool;
+  }
   const hostKey = roomBuild ? randomBytes(16).toString('hex') : process.env.NET_IPX_17A_CREATOR_KEY;
   if (hostKey && !dedicatedIpx && !(ipxNine && port === 8065))
     throw Error('Room controls require the isolated dedicated profile');
   const service = roomBuild ? hostService({
     wasm: path.resolve('build', roomBuild, 'simhts_probe.js'),
-    evidence: path.resolve(roomEvidence), key: hostKey, port, log, maxRooms: namedRooms ? 2 : 1, legacyRoomRoster,
+    evidence: path.resolve(roomEvidence), key: hostKey, port, log, maxRooms: namedRooms ? 2 : 1, legacyRoomRoster, traffic,
   }) : null;
   const roomFrames = namedRooms ? createNamedRooms(service.start, log, {
     nativeOptions: process.env.NET_IPX_18B_ROOM_OPTIONS === '1',

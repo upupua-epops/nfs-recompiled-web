@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ipx17a_race_roster.h"
+#include "ipx17b_wire.h"
 #include <algorithm>
 #include <array>
 #include <random>
@@ -15,10 +16,24 @@ inline uint32_t word(win32::WinApplication* app, uint32_t address) {
 }
 
 inline unsigned gridPlayers(win32::WinApplication* app, const x86::CPU& cpu) {
-    if (word(app, 0x6fd3b8) != 0 || word(app, 0x6fd528) != 0)
+    if (word(app, 0x6fd3b8) != 0)
         return 0;
     const unsigned players = ipx17a::raceRoster(app, cpu).players;
     const unsigned cars = word(app, 0x6fd510);
+    const unsigned traffic = word(app, 0x6fd528);
+#ifdef NFS_NETIPX17D_TRAFFIC_STORAGE
+    if (traffic) {
+        // The dedicated Hometown constructor reserves separate
+        // traffic rows. Only the human rows occur in the native grid order.
+        return ipx17d::supportedTrafficPool(traffic) && !word(app, 0x6fd4e8) && !word(app, 0x6fd4ac) &&
+               !word(app, 0x6fd520) && !word(app, 0x6fd524) &&
+               players >= 2 && players == word(app, 0x6fd514) &&
+               cars <= ipx17d::capacity && cars == players + traffic ? players : 0;
+    }
+#else
+    if (traffic)
+        return 0;
+#endif
     if (players < 2 || players > cars || cars > ipx16b::playerCapacity ||
         cars - players != word(app, 0x6fd520))
         return 0;
@@ -26,8 +41,10 @@ inline unsigned gridPlayers(win32::WinApplication* app, const x86::CPU& cpu) {
 }
 
 inline unsigned compactCount(win32::WinApplication* app, const x86::CPU& cpu) {
+    if (const unsigned racers = ipx17b::pursuitGridRows(app))
+        return racers > stockAnchors ? racers : 0;
     const unsigned players = gridPlayers(app, cpu);
-    return players > stockAnchors && players == word(app, 0x6fd510) ? players : 0;
+    return players > stockAnchors && players == word(app, 0x6fd510) - word(app, 0x6fd528) ? players : 0;
 }
 
 inline uint32_t gridRow(unsigned row) {
@@ -121,9 +138,9 @@ inline void observePlacement(win32::WinApplication* app, const x86::CPU& cpu) {
     const unsigned row = word(app, car + 0x1f8);
     const unsigned mode = word(app, 0x6fd3b8);
     const unsigned count = gridPlayers(app, cpu);
-    if (count && row < word(app, 0x6fd510)) {
+    if (count && row < word(app, 0x6fd510) - word(app, 0x6fd528)) {
         const unsigned slot = word(app, order + 4 * row);
-        if (slot >= word(app, 0x6fd510)) {
+        if (slot >= word(app, 0x6fd510) - word(app, 0x6fd528)) {
             std::fputs("[ipx18a-grid-stop] invalid grid slot\n", stderr);
             std::abort();
         }
@@ -142,6 +159,12 @@ inline void observePlacement(win32::WinApplication* app, const x86::CPU& cpu) {
                     unsigned(app->getMemory<uint16_t>(0x7a2278)), int32_t(word(app, 0x6fd4f4)),
                     row, word(app, car + 0x1f0), word(app, config + 0x14), word(app, config + 0x18),
                     word(app, car + 0x200), word(app, car + 8), word(app, 0x6fd51c));
+        const unsigned racers = ipx17b::pursuitGridRows(app);
+        if (racers && row < racers && !(word(app, car + 0x200) & 0x20))
+            std::printf("[pursuit-grid] machine=%u racers=%u row=%u slot=%u segment=%u lateral=%d forward=%d\n",
+                        unsigned(app->getMemory<uint16_t>(0x7a2278)), racers, row,
+                        word(app, order + row * 4), word(app, car + 8),
+                        int32_t(word(app, cpu.ebp - 0x2c)), int32_t(word(app, cpu.ebp - 0x24)));
     }
 }
 

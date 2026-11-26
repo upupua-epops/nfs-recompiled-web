@@ -34,12 +34,19 @@ def main():
     if wide:
         net_ipx['dedicatedLobby'] = True
     if expanded:
-        net_ipx.update(url='ws://127.0.0.1:8067/netipx1/ipx17b', capacity=17, dedicatedProfile='ipx17b')
-    if 'NFS_NETIPX17D_TRAFFIC_STORAGE:BOOL=ON' in cache:
-        assert expanded and wide
-        net_ipx['trafficStorage'] = 'hometown-single-race-original-n16-v5'
+        port = os.environ.get("NET_IPX_DEDICATED_PORT", "8067")
+        assert port in ('8067', '8068', '8069', '8074')
+        net_ipx.update(url=f'ws://127.0.0.1:{port}/netipx1/ipx17b', capacity=17, dedicatedProfile='ipx17b')
+    pursuit_capacity = 'NFS_NETIPX17D_TRAFFIC_STORAGE:BOOL=ON' in cache
+    if pursuit_capacity:
+        assert expanded and wide and port == '8074'
+        net_ipx.update(trafficStorage='hometown-pursuit-rush-capacity76', vehicleCapacity=76,
+                       trafficProfile='off', trafficPool=0)
     manifest = {**reference, 'id': bid, 'scope': '17B loopback dedicated experiment' if expanded else '17A loopback CPU-host experiment, Safari client',
                 'netIpx1': net_ipx, 'artifacts': artifacts}
+    if pursuit_capacity:
+        manifest['pursuitPopulation'] = {'allInterceptorAiRunners': 8, 'compactFromRacers': 9,
+                                         'rushHourTraffic': 40}
     with (build / 'build-info.json').open('x') as output:
         json.dump(manifest, output, indent=2)
     print(bid)

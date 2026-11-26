@@ -5,7 +5,9 @@ cd "$checkout"
 version="${1:?built suffix}"
 name="${2:?new evidence name}"
 profile="${3:-wide}"
+port="${4:-8067}"
 [[ "$version" =~ ^[a-z0-9-]+$ && "$name" =~ ^[a-zA-Z0-9-]+$ ]] || exit 2
+[[ "$port" == 8067 || "$port" == 8068 || "$port" == 8074 ]] || exit 2
 case "$profile" in
   legacy) legacy=1 ;;
   wide) legacy=0 ;;
@@ -17,10 +19,10 @@ evidence="$lab/evidence/$name"
 client="$checkout/build/ipx17b-client-$version"
 test -r "$checkout/build/ipx17b-host-$version/simhts_probe.wasm"
 id=$(<"$client/web-build-id.txt")
-if lsof -nP -iTCP:8067 -sTCP:LISTEN; then exit 75; fi
+if lsof -nP -iTCP:"$port" -sTCP:LISTEN; then exit 75; fi
 mkdir -p "$lab/evidence"
 mkdir -m 700 "$evidence"
-exec env NET_IPX_PROJECT_INPUTS="$project" NFS_IPX_TEST_PORT=8067 \
+exec env NET_IPX_PROJECT_INPUTS="$project" NFS_IPX_TEST_PORT="$port" \
   NFS_IPX_TEST_CAPACITY=17 NFS_IPX_TEST_ALLOW_NODE=1 NFS_IPX_TEST_ARTIFACTS="$client" \
   NFS_IPX_TEST_ID="$id" NET_IPX_NAMED_ROOMS=1 NET_IPX_18B_ROOM_OPTIONS=1 \
   NET_IPX_17D_LEGACY_ROOM_ROSTER="$legacy" NET_IPX_ROOM_HOST="ipx17b-host-$version" \

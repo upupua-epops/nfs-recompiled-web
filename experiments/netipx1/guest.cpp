@@ -10,6 +10,15 @@
 #endif
 #ifdef NFS_NETIPX17A_LOBBY_CAPACITY
 #include "ipx17a_race_roster.h"
+#ifdef NFS_NETIPX17D_TRAFFIC_STORAGE
+#include "server-1b/ipx17d_traffic_probe.h"
+
+extern "C" EMSCRIPTEN_KEEPALIVE unsigned nfs_ipx17d_set_traffic_pool(unsigned pool) {
+    if (!ipx17d::supportedTrafficPool(pool)) return 0;
+    ipx17d::configuredTrafficPool.store(pool, std::memory_order_relaxed);
+    return 1;
+}
+#endif
 #endif
 
 #include <lib/mutex.h>

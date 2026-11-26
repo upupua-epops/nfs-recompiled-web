@@ -235,6 +235,11 @@ var Module={canvas:document.querySelector('#canvas'),noInitialRun:true,print:rec
   }
   if(info.netIpx1) {
    if(typeof connectNetIpx!=='function')throw Error('NET-IPX-1 transport missing');
+   if(info.netIpx1.trafficPool!==undefined) {
+    const pool=info.netIpx1.trafficPool;
+    if(![0,8,16,24,40].includes(pool)||Module._nfs_ipx17d_set_traffic_pool?.(pool)!==1)throw Error('Unsupported vehicle pool');
+    record('[traffic-pool]',String(pool));
+   }
    const room=info.netIpx1.creatorControl ? createIpxRoomControls(Module,document.querySelector('#game-toolbar'),record,info.netIpx1.playerCreatesRoom===true,info.netIpx1.namedRooms===true) : null;
    const connection=connectNetIpx(Module,info.netIpx1.url,record,room,info.netIpx1.legacyRoomRoster===true);
    if(info.netIpx1.defaultProvider==='IPX'){

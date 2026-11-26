@@ -2,51 +2,19 @@
 
 #include <nfs3hp.h>
 #include <emscripten.h>
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include "../ipx17a_race_roster.h"
+#include "../ipx_hot_pursuit_policy.h"
 
 namespace ipx17d {
-inline constexpr unsigned hometownOriginalLimit = 8;
+inline std::atomic<unsigned> configuredTrafficPool{0};
 
 #ifdef SERVER_IPX17A_ROLE_PROBE
 inline bool storageConstructorProbe = false;
 inline bool storageLive = false;
 #endif
-
-inline unsigned trafficPathReports = 0;
-
-inline void describeTrafficPath(win32::WinApplication* app, const x86::CPU& cpu,
-                                uint32_t site, uint32_t address) {
-    char prefix[65]{};
-    unsigned count = 0;
-    for (; count < sizeof(prefix) - 1; ++count) {
-        if (address > UINT32_MAX - count || !win32::MemMap::containsRange(address + count, 1)) break;
-        const auto raw = app->getMemory<uint8_t>(address + count);
-        if (!raw) break;
-        prefix[count] = raw >= 32 && raw <= 126 ? char(raw) : '.';
-    }
-    std::printf("[traffic-file] pc=%x at=%.3f fs=%x esp=%x address=%x prefix=%s size=%u\n",
-                site, emscripten_get_now(), uint32_t(cpu.efs), uint32_t(cpu.esp), address, prefix, count);
-}
-
-inline void beforeTrafficFile(win32::WinApplication* app, const x86::CPU& cpu, uint32_t site) {
-    if (trafficPathReports++ < 8) describeTrafficPath(app, cpu, site, cpu.eax);
-}
-
-inline void afterTrafficPath(win32::WinApplication* app, const x86::CPU& cpu, uint32_t site) {
-    if (trafficPathReports <= 8) describeTrafficPath(app, cpu, site, cpu.eax);
-}
-
-inline void beforeTrackPathFormat(win32::WinApplication* app, const x86::CPU& cpu, uint32_t site) {
-    const uint32_t stack = cpu.esp;
-    if (!win32::MemMap::containsRange(stack, 20)) return;
-    const auto word = [&](uint32_t off) { return uint32_t(app->getMemory<uint32_t>(stack + off)); };
-    if (trafficPathReports > 8 || (word(16) != 0x53679c && word(16) != 0x5367a8)) return;
-    std::printf("[traffic-format] at=%.3f dst=%x fmt=%x root=%x track=%x leaf=%x\n",
-                emscripten_get_now(), word(0), word(4), word(8), word(12), word(16));
-    describeTrafficPath(app, cpu, site, word(8));
-}
 
 // The native type-5 transfer still traverses its original 0x890-byte
 // window. Relocate its physical access to the 16 stock configuration rows;
@@ -68,6 +36,45 @@ inline constexpr uint32_t liveRaceRecordAddress(uint32_t image, uint32_t address
     return address;
 }
 
+inline void applyPursuitPopulation(win32::WinApplication* app, const x86::CPU& cpu) {
+    if (!ipx16b::dedicatedLobbyCapacity(app) || app->getMemory<uint32_t>(0x6fd3b0) != 4 ||
+        app->getMemory<uint32_t>(0x6fd3b8) != 3)
+        return;
+
+    const auto get = [&](uint32_t address) { return uint32_t(app->getMemory<uint32_t>(address)); };
+    const auto roster = ipx17a::raceRoster(app, cpu);
+    const unsigned runners = get(0x6fd518);
+    const unsigned interceptors = get(0x6fd51c);
+    const auto traffic = configuredTrafficPool.load(std::memory_order_relaxed);
+    const auto plan = netipx1::hot_pursuit::population(runners, interceptors, traffic);
+    const auto humans = get(uint32_t(cpu.ebp) - 4);
+    if (!plan || !roster.players || humans != roster.players || runners + interceptors != humans ||
+        get(0x6fd4ac) != 0 || (traffic && get(0x6fd4e8) != 0) ||
+        !win32::MemMap::containsRange(arenaBase, arenaSize)) {
+        std::fputs("[pursuit-capacity] invalid population, traffic option or arena at 474b15\n", stderr);
+        std::abort();
+    }
+
+    // EA has classified every human row. Its original append loops create
+    // AI runners, police, and traffic using independent counters.
+    app->getMemory<uint32_t>(0x6fd520) = plan->aiRunners;
+    app->getMemory<uint32_t>(0x6fd524) = plan->aiPolice;
+    app->getMemory<uint32_t>(0x6fd528) = traffic;
+    std::printf("[pursuit-population] machine=%u runners=%u interceptors=%u aiRunners=%u aiPolice=%u total=%u traffic=%u\n",
+                unsigned(app->getMemory<uint16_t>(0x7a2278)), runners, interceptors,
+                plan->aiRunners, plan->aiPolice, plan->vehicles() + traffic, traffic);
+}
+
+inline bool pursuitTargetHasRoom(win32::WinApplication* app, uint32_t target) {
+    if (!ipx16b::dedicatedLobbyCapacity(app) || app->getMemory<uint32_t>(0x6fd3b8) != 3)
+        return true;
+    if (!win32::MemMap::containsRange(target, 0x62c))
+        return false;
+    const uint32_t pursuit = app->getMemory<uint32_t>(target + 0x628);
+    return pursuit != 0 && win32::MemMap::containsRange(pursuit, 0x60) &&
+        netipx1::hot_pursuit::canAssignPolice(app->getMemory<uint32_t>(pursuit + 0x2c));
+}
+
 inline void applyTrafficConstructorLimit(win32::WinApplication* app, x86::CPU& cpu) {
     const auto get = [&](uint32_t address) { return uint32_t(app->getMemory<uint32_t>(address)); };
     const auto humans = get(0x6fd518);
@@ -77,29 +84,44 @@ inline void applyTrafficConstructorLimit(win32::WinApplication* app, x86::CPU& c
 #else
     constexpr bool component = false;
 #endif
-    if (!component && (!ipx16b::dedicatedLobbyCapacity(app) || humans != ipx16b::playerCapacity)) return;
+    const auto lobbyCapacity = ipx16b::lobbyCapacity(app);
+    if (!component && (get(0x6fd3b0) != 4 ||
+        (lobbyCapacity != ipx16b::legacyMachines && lobbyCapacity != ipx16b::dedicatedMachines)))
+        return;
+
+    // EA clears the count before branching around traffic construction for Off.
     const auto next = get(uint32_t(cpu.ebp) - 4);
-    const bool stage = component ? humans == 2 : ipx17a::raceRoster(app, cpu).players == humans;
+    const bool stage = component ? humans == 2 :
+        humans != 0 && ipx17a::raceRoster(app, cpu).players == humans;
     if (!stage || next != humans || cpu.ebx || cpu.edi || get(0x6fd520) ||
-        get(0x6fd524) || get(0x6fd4ac) || get(0x6fd3b8) || get(0x6fd4e8) ||
-        next + hometownOriginalLimit > capacity) {
+        get(0x6fd524) || get(0x6fd4ac) || get(0x6fd3b8) || get(0x6fd4e8)) {
         std::fputs("[traffic-layout-overflow] Hometown Single Race constructor mismatch\n", stderr);
         std::abort();
     }
+
+    const auto trafficPool = configuredTrafficPool.load(std::memory_order_relaxed);
+    if (!supportedTrafficPool(trafficPool) || !trafficPool || humans > ipx16b::playerCapacity ||
+        !fitsVehiclePool(next, trafficPool) || !win32::MemMap::containsRange(arenaBase, arenaSize)) {
+        std::fprintf(stderr, "[traffic-layout-overflow] pc=473e2e humans=%u traffic=%u capacity=%u\n",
+                     humans, trafficPool, capacity);
+        std::abort();
+    }
     std::printf("[traffic-constructor] stock=%d independent=%u humans=%u machine=%u\n",
-                int32_t(cpu.edx), hometownOriginalLimit, humans,
+                int32_t(cpu.edx), trafficPool, humans,
                 unsigned(app->getMemory<uint16_t>(0x7a2278)));
-    cpu.edx = hometownOriginalLimit;
+    cpu.edx = trafficPool;
 }
 
 inline void observeTrafficWorld(win32::WinApplication* app, const x86::CPU& cpu) {
     const auto get = [&](uint32_t address) { return uint32_t(app->getMemory<uint32_t>(address)); };
     if (!get(0x7d3680) || !ipx16b::dedicatedLobbyCapacity(app) ||
         !app->executionContextHeld(cpu) || get(0x6fd4ac) || get(0x6fd3b8) ||
-        get(0x6fd514) != ipx16b::playerCapacity)
+        get(0x6fd4e8))
         return;
     const auto tick = get(0x7d3684);
     if (tick % 128) return;
+    const auto roster = ipx17a::raceRoster(app, cpu);
+    if (!roster.players || get(0x6fd514) != roster.players) return;
     const auto registered = get(0x5efd8c);
     const auto parked = get(0x56ebc0);
     const auto active = registered <= capacity && parked <= registered ? int(registered - parked) : -1;

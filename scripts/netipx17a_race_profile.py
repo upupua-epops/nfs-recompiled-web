@@ -147,6 +147,10 @@ def instrument(source, part, read_pe=None, *, client_credit=False, wide_start=Fa
                         "app->getMemory<x86::reg16>(x86::reg32((ipx16b::gates - 2 + 2)) + cpu.eax * 2)",
                         "app->getMemory<x86::reg16>(ipx16b::gates + 2 * "
                         "ipx17a::pursuitRacerGateIndex(app, cpu, uint32_t(cpu.eax), uint32_t(cpu.ecx)))")
+        compare_operand(0x4cea81, "66833c5dca227a0000",
+                        "app->getMemory<x86::reg16>(x86::reg32((ipx16b::gates - 2 + 2)) + cpu.ebx * 2)",
+                        "app->getMemory<x86::reg16>(ipx16b::gates + 2 * "
+                        "ipx17a::pursuitInterceptorGateIndex(app, cpu, uint32_t(cpu.ebx), uint32_t(cpu.eax)))")
     header = "ipx17a_role_boundary.h" if not client_credit and part in ("nfs3hp.26.cpp", "nfs3hp.30.cpp") \
         else "ipx17a_race_roster.h"
     return f'#include "{header}"\n' + source

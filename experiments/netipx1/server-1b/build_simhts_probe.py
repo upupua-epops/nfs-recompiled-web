@@ -836,8 +836,8 @@ def main():
         cli.error("--separate-scene-emission requires --live-ipx")
     if args.ipx_traffic_storage and not (args.ipx17b and args.live_ipx and args.frd and args.sfx_material):
         cli.error("--ipx-traffic-storage is for the dedicated HOST Loading component")
-    if args.ipx18a_grid and (not args.ipx17b or args.ipx_traffic_storage):
-        cli.error("--ipx18a-grid requires the dedicated HOST profile without traffic storage")
+    if args.ipx18a_grid and not args.ipx17b:
+        cli.error("--ipx18a-grid requires the dedicated HOST profile")
     if args.ipx17b and not args.ipx17a_lobby_capacity:
         cli.error("--ipx17b requires --ipx17a-lobby-capacity")
     if args.ipx17b_view_watch and not args.ipx17b:
@@ -1986,6 +1986,11 @@ def main():
             source.replace(end, "{ nullptr, ipx16b::sectionBase, ipx16b::sectionSize }, " + arena + " })"))
         print(f"[traffic-storage] {sum(map(len, traffic_sites.values()))} PE operands checked "
               f"across {len(traffic_sites)} native units", flush=True)
+    if args.ipx_traffic_storage:
+        from sc32_profile import apply_host as apply_schedulers
+        from netipx_pursuit_audio_profile import apply_host as apply_audio
+        apply_schedulers(command, output, read_pe)
+        apply_audio(command, generation, output, read_pe)
     subprocess.run(command, check=True)
 
 

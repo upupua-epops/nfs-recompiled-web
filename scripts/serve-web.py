@@ -105,17 +105,21 @@ def main():
     parser.add_argument("--port", type=int, choices=[8001], default=8001)
     parser.add_argument("--directory", type=Path, default=Path(__file__).resolve().parents[1] / "build/web-modern-perf")
     parser.add_argument("--main-build", type=Path, help="Route nfs3hp.html to this verified FullHD + IPX build")
+    parser.add_argument("--main-only", action="store_true",
+                        help="Keep the asset directory available when its legacy game build has been retired")
     args = parser.parse_args()
     root = args.directory.resolve()
-    if not (root / "nfs3hp.html").is_file():
+    if args.main_only and (not args.main_build or any((root / name).exists() for name in GAME_FILES)):
+        parser.error("--main-only requires --main-build and an asset directory without legacy game files")
+    if not args.main_only and not (root / "nfs3hp.html").is_file():
         parser.error(f"Build nfs3hp.html first: {root}")
     if not (root / "build-info.json").is_file():
         parser.error("Build metadata missing; run scripts/build-web.sh before serving")
-    info = verify_build(root)
+    info = json.loads((root / "build-info.json").read_text()) if args.main_only else verify_build(root)
     if info['configuration'].get('variant') != 'modern':
         parser.error('Only Modern builds may be served; the base version remains in Git history')
     main_build = verify_main_build(args.main_build.resolve(), root) if args.main_build else None
-    print(f"Serving build {info['id']} from {root}", flush=True)
+    print(f"Serving {'retained assets' if args.main_only else 'build ' + info['id']} from {root}", flush=True)
     if main_build:
         print(f"Main entry selects {main_build[1]} from {main_build[0]}", flush=True)
     handler = partial(Handler, directory=str(root), build_id=info["id"], main_build=main_build)

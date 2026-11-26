@@ -1,14 +1,154 @@
 {
   "nfs3hp.0.cpp": {
+    "004012d0": [
+      "8b148588fa5e00",
+      6224520,
+      "policeCars + 0"
+    ],
+    "004012de": [
+      "bb10ea5600",
+      5696016,
+      "policeAssignments + 0"
+    ],
+    "004013d9": [
+      "8b8788fa5e00",
+      6224520,
+      "policeCars + 0"
+    ],
+    "004013ee": [
+      "8b8788fa5e00",
+      6224520,
+      "policeCars + 0"
+    ],
+    "00401401": [
+      "8b8788fa5e00",
+      6224520,
+      "policeCars + 0"
+    ],
+    "00401658": [
+      "8b0c9588fa5e00",
+      6224520,
+      "policeCars + 0"
+    ],
+    "00401948": [
+      "83b850d87d0000",
+      8247376,
+      "policeRoadblocks + 0"
+    ],
     "004029d7": [
       "8b0c95c8fc5e00",
       6225096,
       "previousClassification + 0"
     ],
+    "00402ecb": [
+      "83b850d87d0000",
+      8247376,
+      "policeRoadblocks + 0"
+    ],
+    "0040333c": [
+      "83b850d87d0000",
+      8247376,
+      "policeRoadblocks + 0"
+    ],
+    "004038ed": [
+      "8b04b588fa5e00",
+      6224520,
+      "policeCars + 0"
+    ],
+    "00403a76": [
+      "8b049d88fa5e00",
+      6224520,
+      "policeCars + 0"
+    ],
+    "00403bee": [
+      "8b0c9d88fa5e00",
+      6224520,
+      "policeCars + 0"
+    ],
+    "00403d4c": [
+      "83b850d87d0000",
+      8247376,
+      "policeRoadblocks + 0"
+    ],
+    "00403e14": [
+      "8b8084d87d00",
+      8247428,
+      "policeRoadblocks + 52"
+    ],
+    "00404111": [
+      "8b348588fa5e00",
+      6224520,
+      "policeCars + 0"
+    ],
+    "00404174": [
+      "83b850d87d0000",
+      8247376,
+      "policeRoadblocks + 0"
+    ],
+    "00404432": [
+      "8b0c8588fa5e00",
+      6224520,
+      "policeCars + 0"
+    ],
+    "004046b7": [
+      "c7049570ea5600d7a3703f",
+      5696112,
+      "vehicleBehavior + 0"
+    ],
+    "004046d3": [
+      "891c9574ea5600",
+      5696116,
+      "vehicleBehavior + 4"
+    ],
+    "004046ee": [
+      "89349578ea5600",
+      5696120,
+      "vehicleBehavior + 8"
+    ],
+    "00404704": [
+      "c704957cea56003c000000",
+      5696124,
+      "vehicleBehavior + 12"
+    ],
+    "004047a4": [
+      "89348d78ea5600",
+      5696120,
+      "vehicleBehavior + 8"
+    ],
+    "004047ba": [
+      "891c8d7cea5600",
+      5696124,
+      "vehicleBehavior + 12"
+    ],
+    "004047dd": [
+      "89148580ea5600",
+      5696128,
+      "vehicleBehavior + 16"
+    ],
     "00404863": [
       "a1c8fa5e00",
       6224584,
       "allCars + 0"
+    ],
+    "00404ad0": [
+      "3b9078ea5600",
+      5696120,
+      "vehicleBehavior + 8"
+    ],
+    "00404ad8": [
+      "8b807cea5600",
+      5696124,
+      "vehicleBehavior + 12"
+    ],
+    "00404e77": [
+      "83b850d87d0000",
+      8247376,
+      "policeRoadblocks + 0"
+    ],
+    "00404e86": [
+      "3b909cd87d00",
+      8247452,
+      "policeRoadblocks + 76"
     ]
   },
   "nfs3hp.1.cpp": {
@@ -16,6 +156,21 @@
       "a1c8fa5e00",
       6224584,
       "allCars + 0"
+    ],
+    "00409307": [
+      "8b0c9588fa5e00",
+      6224520,
+      "policeCars + 0"
+    ],
+    "00409f3d": [
+      "8b1c8574ea5600",
+      5696116,
+      "vehicleBehavior + 4"
+    ],
+    "00409f5e": [
+      "891c8574ea5600",
+      5696116,
+      "vehicleBehavior + 4"
     ],
     "0040a05f": [
       "8b8188fc5e00",
@@ -139,10 +294,30 @@
       6224712,
       "traffic + 0"
     ],
+    "0040c853": [
+      "8b048d88fa5e00",
+      6224520,
+      "policeCars + 0"
+    ],
     "0040d040": [
       "8b349dc8fa5e00",
       6224584,
       "allCars + 0"
+    ],
+    "0040d759": [
+      "8b8084d87d00",
+      8247428,
+      "policeRoadblocks + 52"
+    ],
+    "0040d791": [
+      "3b8688d87d00",
+      8247432,
+      "policeRoadblocks + 56"
+    ],
+    "0040d7d1": [
+      "83b850d87d0000",
+      8247376,
+      "policeRoadblocks + 0"
     ]
   },
   "nfs3hp.21.cpp": {
@@ -407,6 +582,11 @@
       "83bcc248d56f0000",
       7329096,
       "configRows + 28"
+    ],
+    "00483ef3": [
+      "83b850d87d0000",
+      8247376,
+      "policeRoadblocks + 0"
     ]
   },
   "nfs3hp.23.cpp": {
@@ -449,6 +629,36 @@
       "8a824fd56f00",
       7329103,
       "configRows + 35"
+    ],
+    "0048df19": [
+      "83b850d87d0000",
+      8247376,
+      "policeRoadblocks + 0"
+    ],
+    "0048df3f": [
+      "8b8a84d87d00",
+      8247428,
+      "policeRoadblocks + 52"
+    ],
+    "0048df99": [
+      "8b9284d87d00",
+      8247428,
+      "policeRoadblocks + 52"
+    ],
+    "0048dffd": [
+      "8b9284d87d00",
+      8247428,
+      "policeRoadblocks + 52"
+    ],
+    "0048e104": [
+      "8b9088fa5e00",
+      6224520,
+      "policeCars + 0"
+    ],
+    "0048e158": [
+      "8b048d88fa5e00",
+      6224520,
+      "policeCars + 0"
     ],
     "0048e1cd": [
       "8b0485c8fa5e00",
@@ -667,10 +877,50 @@
       6224584,
       "allCars + 0"
     ],
+    "004bcbcd": [
+      "891485cc3d7a00",
+      8011212,
+      "pendingVehicleEvents - 4"
+    ],
+    "004bcbd4": [
+      "83f810",
+      16,
+      "capacity"
+    ],
+    "004bcbdc": [
+      "891485cc3d7a00",
+      8011212,
+      "pendingVehicleEvents - 4"
+    ],
+    "004bd9dc": [
+      "3b82d03d7a00",
+      8011216,
+      "pendingVehicleEvents + 0"
+    ],
+    "004bd9e4": [
+      "8982d03d7a00",
+      8011216,
+      "pendingVehicleEvents + 0"
+    ],
     "004bda53": [
       "8b349dc8fa5e00",
       6224584,
       "allCars + 0"
+    ],
+    "004bda83": [
+      "83b8d03d7a0000",
+      8011216,
+      "pendingVehicleEvents + 0"
+    ],
+    "004bda8c": [
+      "8b88d03d7a00",
+      8011216,
+      "pendingVehicleEvents + 0"
+    ],
+    "004bda92": [
+      "c780d03d7a0000000000",
+      8011216,
+      "pendingVehicleEvents + 0"
     ]
   },
   "nfs3hp.3.cpp": {
@@ -782,6 +1032,191 @@
       "8b14b5c8fa5e00",
       6224584,
       "allCars + 0"
+    ],
+    "004c9d74": [
+      "ba80020000",
+      640,
+      "policeRegisterCapacity * ipx17d::policeRoadblockStride"
+    ],
+    "004c9d79": [
+      "b850d87d00",
+      8247376,
+      "policeRoadblocks + 0"
+    ],
+    "004c9d94": [
+      "ba80020000",
+      640,
+      "policeRegisterCapacity * ipx17d::policeRoadblockStride"
+    ],
+    "004c9d99": [
+      "b850d87d00",
+      8247376,
+      "policeRoadblocks + 0"
+    ],
+    "004c9db4": [
+      "ba80020000",
+      640,
+      "policeRegisterCapacity * ipx17d::policeRoadblockStride"
+    ],
+    "004c9db9": [
+      "b850d87d00",
+      8247376,
+      "policeRoadblocks + 0"
+    ],
+    "004c9e44": [
+      "8db978d87d00",
+      8247416,
+      "policeRoadblocks + 40"
+    ],
+    "004c9e66": [
+      "8db96cd87d00",
+      8247404,
+      "policeRoadblocks + 28"
+    ],
+    "004c9e7b": [
+      "8db954d87d00",
+      8247380,
+      "policeRoadblocks + 4"
+    ],
+    "004c9e81": [
+      "8db178d87d00",
+      8247416,
+      "policeRoadblocks + 40"
+    ],
+    "004c9e95": [
+      "d98158d87d00",
+      8247384,
+      "policeRoadblocks + 8"
+    ],
+    "004c9e9b": [
+      "8db960d87d00",
+      8247392,
+      "policeRoadblocks + 16"
+    ],
+    "004c9ead": [
+      "8db16cd87d00",
+      8247404,
+      "policeRoadblocks + 28"
+    ],
+    "004c9eb7": [
+      "d99958d87d00",
+      8247384,
+      "policeRoadblocks + 8"
+    ],
+    "004c9ec3": [
+      "899950d87d00",
+      8247376,
+      "policeRoadblocks + 0"
+    ],
+    "004c9ecc": [
+      "d98164d87d00",
+      8247396,
+      "policeRoadblocks + 20"
+    ],
+    "004c9ed2": [
+      "d98160d87d00",
+      8247392,
+      "policeRoadblocks + 16"
+    ],
+    "004c9ed8": [
+      "d98168d87d00",
+      8247400,
+      "policeRoadblocks + 24"
+    ],
+    "004c9ee0": [
+      "d99998d87d00",
+      8247448,
+      "policeRoadblocks + 72"
+    ],
+    "004c9ee6": [
+      "898184d87d00",
+      8247428,
+      "policeRoadblocks + 52"
+    ],
+    "004c9ef3": [
+      "d8a154d87d00",
+      8247380,
+      "policeRoadblocks + 4"
+    ],
+    "004c9efb": [
+      "d8a15cd87d00",
+      8247388,
+      "policeRoadblocks + 12"
+    ],
+    "004c9f0b": [
+      "898188d87d00",
+      8247432,
+      "policeRoadblocks + 56"
+    ],
+    "004c9f18": [
+      "89819cd87d00",
+      8247452,
+      "policeRoadblocks + 76"
+    ],
+    "004c9f20": [
+      "d99164d87d00",
+      8247396,
+      "policeRoadblocks + 20"
+    ],
+    "004c9f26": [
+      "d8a158d87d00",
+      8247384,
+      "policeRoadblocks + 8"
+    ],
+    "004c9f37": [
+      "81c150d87d00",
+      8247376,
+      "policeRoadblocks + 0"
+    ],
+    "004c9f60": [
+      "899050d87d00",
+      8247376,
+      "policeRoadblocks + 0"
+    ],
+    "004c9fa4": [
+      "8bb09cd87d00",
+      8247452,
+      "policeRoadblocks + 76"
+    ],
+    "004c9fd3": [
+      "b850d87d00",
+      8247376,
+      "policeRoadblocks + 0"
+    ],
+    "004ca064": [
+      "8b8098d87d00",
+      8247448,
+      "policeRoadblocks + 72"
+    ],
+    "004ca098": [
+      "8b8098d87d00",
+      8247448,
+      "policeRoadblocks + 72"
+    ],
+    "004ca128": [
+      "83b850d87d0000",
+      8247376,
+      "policeRoadblocks + 0"
+    ],
+    "004ca183": [
+      "3b909cd87d00",
+      8247452,
+      "policeRoadblocks + 76"
+    ],
+    "004ca1cd": [
+      "8b8884d87d00",
+      8247428,
+      "policeRoadblocks + 52"
+    ],
+    "004ca223": [
+      "bb50d87d00",
+      8247376,
+      "policeRoadblocks + 0"
+    ],
+    "004ca45e": [
+      "83b850d87d0000",
+      8247376,
+      "policeRoadblocks + 0"
     ]
   },
   "nfs3hp.32.cpp": {
@@ -871,6 +1306,11 @@
       6225032,
       "classified + 0"
     ],
+    "004287db": [
+      "89148588fa5e00",
+      6224520,
+      "policeCars + 0"
+    ],
     "0042886c": [
       "89149d08fb5e00",
       6224648,
@@ -890,6 +1330,11 @@
       "89149d08fb5e00",
       6224648,
       "sharedActors + 0"
+    ],
+    "0042891f": [
+      "89148588fa5e00",
+      6224520,
+      "policeCars + 0"
     ],
     "00428b13": [
       "8b0495c8fa5e00",

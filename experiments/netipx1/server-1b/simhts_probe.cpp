@@ -468,8 +468,8 @@ void publishRoomAssists(win32::WinApplication* app, const RoomRequest& request)
 #endif
 
 #ifdef NFS_NETIPX18A_GRID
-bool lobbyPlayerIsInterceptor(win32::WinApplication* app, x86::CPU& cpu, unsigned machine,
-                              bool report)
+std::optional<bool> lobbyPlayerIsInterceptor(win32::WinApplication* app, x86::CPU& cpu,
+                                             unsigned machine, bool report)
 {
     for (unsigned slot = 0; slot < ipx17a::lobbyPlayerRows(app); ++slot) {
         const auto slotAddress = ipx17a::slotMapAddress(app) + 2 * slot;
@@ -477,7 +477,7 @@ bool lobbyPlayerIsInterceptor(win32::WinApplication* app, x86::CPU& cpu, unsigne
         const uint32_t row = ipx16b::readyRows + ipx16b::readyRowSize * slot;
         if (!win32::MemMap::containsRange(row, ipx16b::readyRowSize) ||
             app->getMemory<uint8_t>(row) != 3 || app->getMemory<uint32_t>(row + 4) != slot)
-            return false;
+            return std::nullopt;
         // EA builds the race model from the 16-byte catalog key at 49ad66.
         // The earlier car ordinal is a separate selector field.
         const auto saved = cpu;
@@ -490,15 +490,42 @@ bool lobbyPlayerIsInterceptor(win32::WinApplication* app, x86::CPU& cpu, unsigne
         }
         cpu = saved;
         // 4396b0 reads this catalog flag. Check the descriptor range first.
-        const bool interceptor = descriptor && win32::MemMap::containsRange(descriptor, 0x384) &&
-            (app->getMemory<uint32_t>(descriptor + 0x380) & 0x10);
+        if (!descriptor || !win32::MemMap::containsRange(descriptor, 0x384))
+            return std::nullopt;
+        const bool interceptor = (app->getMemory<uint32_t>(descriptor + 0x380) & 0x10) != 0;
         if (report)
             std::printf("[ipx18a-interceptor] machine=%u slot=%u model=%u police=%d\n",
                         machine, slot, model, int(interceptor));
         return interceptor;
     }
-    return false;
+    return std::nullopt;
 }
+
+#ifdef NFS_NETIPX17D_TRAFFIC_STORAGE
+bool canStartExpandedPursuit(win32::WinApplication* app, x86::CPU& cpu, bool report)
+{
+    const auto roster = ipx17a::raceRoster(app, cpu);
+    const auto traffic = ipx17d::configuredTrafficPool.load(std::memory_order_relaxed);
+    if (!roster.players || (traffic && app->getMemory<uint32_t>(0x6fd4e8) != 0) ||
+        !win32::MemMap::containsRange(ipx17d::arenaBase, ipx17d::arenaSize))
+        return false;
+
+    unsigned interceptors = 0;
+    for (unsigned row = 0; row < roster.players; ++row) {
+        const auto role = lobbyPlayerIsInterceptor(app, cpu, roster.machineByRow[row], report);
+        if (!role)
+            return false;
+        interceptors += *role;
+    }
+    const auto plan = netipx1::hot_pursuit::population(roster.players - interceptors, interceptors, traffic);
+    if (report && plan) {
+        std::printf("[pursuit-start] runners=%u interceptors=%u aiRunners=%u aiPolice=%u total=%u traffic=%u\n",
+                    plan->runners, plan->interceptors, plan->aiRunners, plan->aiPolice, plan->vehicles() + traffic,
+                    traffic);
+    }
+    return plan.has_value();
+}
+#endif
 #endif
 
 bool pollCreatorControl(win32::WinApplication* app, x86::CPU& cpu,
@@ -535,10 +562,16 @@ bool pollCreatorControl(win32::WinApplication* app, x86::CPU& cpu,
         const bool isCreator = member && creator && *creator == request.node;
         const uint32_t track = app->getMemory<uint32_t>(trackIndex);
         const uint32_t mode = app->getMemory<uint32_t>(0x6fd3b8);
-        const bool settingsSupported = (mode == 0 && (track == 0 || (creatorAlternateTrack && track == 1))) ||
-            (creatorHotPursuit && mode == 3 && track == 0 && population == 2 && !ipx16b::dedicatedLobbyCapacity(app));
+        const bool expandedPursuit = creatorHotPursuit && mode == 3 && track == 0 &&
+            ipx16b::dedicatedLobbyCapacity(app);
+        bool settingsSupported = (mode == 0 && (track == 0 || (creatorAlternateTrack && track == 1))) ||
+            (creatorHotPursuit && mode == 3 && track == 0 && population == 2 && !expandedPursuit);
         const bool ready = ipx17a::testStartBoundary && ipx17a::lobbyPeersReady(app) &&
             (!ipx16b::dedicatedLobbyCapacity(app) || ipx17a::fullDedicatedRaceRoster(app, cpu));
+#if defined(NFS_NETIPX18A_GRID) && defined(NFS_NETIPX17D_TRAFFIC_STORAGE)
+        if (!start && expandedPursuit && ready && isCreator && (request.op == 1 || request.op == 4))
+            settingsSupported = canStartExpandedPursuit(app, cpu, request.op == 4);
+#endif
         unsigned result = member ? 1 : 0;
 #ifdef NFS_NETIPX18B_ROOM_OPTIONS
         if (requestedRoomOwner && member && request.op == 1 && mode == 0)
@@ -552,14 +585,14 @@ bool pollCreatorControl(win32::WinApplication* app, x86::CPU& cpu,
         }
 #endif
 #ifdef NFS_NETIPX18A_GRID
-        if (!start && settingsSupported && mode == 3 && member &&
+        if (!start && settingsSupported && mode == 3 && !expandedPursuit && member &&
             (request.op == 1 || (request.op == 4 && isCreator))) {
             const auto machine = unsigned(peer - live.begin()) + 1;
             const bool report = request.op == 4;
             unsigned interceptorRequired = 0;
-            if (!lobbyPlayerIsInterceptor(app, cpu, machine, report)) {
+            if (!lobbyPlayerIsInterceptor(app, cpu, machine, report).value_or(false)) {
                 interceptorRequired = isCreator ? 7 : 9;
-            } else if (isCreator && !lobbyPlayerIsInterceptor(app, cpu, 3 - machine, report)) {
+            } else if (isCreator && !lobbyPlayerIsInterceptor(app, cpu, 3 - machine, report).value_or(false)) {
                 interceptorRequired = 8;
             }
             if (interceptorRequired) {
@@ -849,7 +882,14 @@ void directNativeLobby(win32::WinApplication* app, x86::CPU& cpu)
         observeNativeStartup(app, cpu);
         std::printf("[ipx17a-gate] slotFree=%u\n", unsigned(slotFree));
         const bool wideStart = ipx16b::dedicatedLobbyCapacity(app) && ipx17a::testStartBoundary;
-        if (wideStart) {
+#ifdef NFS_NETIPX17D_TRAFFIC_STORAGE
+        const bool originalTwo = requestedRoomOwner && ipx17d::storageLive &&
+            ipx16b::lobbyCapacity(app) == ipx16b::legacyMachines && ipx17a::testStartBoundary &&
+            testTrafficOption == 0;
+#else
+        constexpr bool originalTwo = false;
+#endif
+        if (wideStart || originalTwo) {
             if (!ipx17a::testRaceConfiguration || (ipx17a::testNoLocalView && !ipx17a::testActiveRace))
                 blocked(app, cpu, "ten-machine native camera requires the active-race probe");
             // Same Opponent Car: None selection as the visible 16B fixture.
@@ -857,9 +897,9 @@ void directNativeLobby(win32::WinApplication* app, x86::CPU& cpu)
             app->getMemory<uint32_t>(0x6fd4d0) = 0;
             std::puts("[ipx17a-start-fixture] track=Hometown opponentCar=none");
         }
-        bool setTrafficOption = wideStart && (testTrafficOption == 0 || testTrafficOption == 1);
+        bool setTrafficOption = originalTwo || (wideStart && (testTrafficOption == 0 || testTrafficOption == 1));
 #ifdef NFS_NETIPX18A_GRID
-        setTrafficOption |= requestedRoomOwner && creatorHotPursuit && testTrafficOption == 1;
+        setTrafficOption |= requestedRoomOwner && testTrafficOption == 1;
 #endif
         if (setTrafficOption) {
             // Let the original lobby publish the selected preference in type 2.
@@ -2261,6 +2301,10 @@ int main()
 #ifdef NFS_NETIPX17D_TRAFFIC_STORAGE
     ipx17d::storageConstructorProbe = EM_ASM_INT({ return Module['ipx17dStorageConstructor'] | 0; });
     ipx17d::storageLive = EM_ASM_INT({ return Module['ipx17dTrafficLive'] | 0; });
+    const unsigned trafficPool = EM_ASM_INT({ return Module['ipx17dTrafficPool']; });
+    if (!ipx17d::supportedTrafficPool(trafficPool)) std::abort();
+    ipx17d::configuredTrafficPool.store(trafficPool, std::memory_order_relaxed);
+    std::printf("[traffic-pool] vehicles=%u\n", trafficPool);
     std::printf("[traffic-storage-host-options] component=%d live=%d\n",
                 int(ipx17d::storageConstructorProbe), int(ipx17d::storageLive));
 #endif

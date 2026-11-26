@@ -8,7 +8,20 @@
 
 namespace ipx17b {
 
+inline unsigned pursuitGridRows(win32::WinApplication* app) {
+    if (!ipx16b::dedicatedLobbyCapacity(app) ||
+        app->getMemory<uint32_t>(0x6fd3b0) != 4 || app->getMemory<uint32_t>(0x6fd3b8) != 3)
+        return 0;
+    const unsigned humans = app->getMemory<uint32_t>(0x6fd518);
+    const unsigned opponents = app->getMemory<uint32_t>(0x6fd520);
+    if (humans > ipx16b::playerCapacity || opponents > ipx16b::playerCapacity - humans)
+        return 0;
+    return humans + opponents;
+}
+
 inline unsigned generatedGridRows(win32::WinApplication* app) {
+    if (const unsigned racers = pursuitGridRows(app))
+        return racers;
     unsigned cars = app->getMemory<uint32_t>(0x6fd510);
 #ifdef NFS_NETIPX17D_TRAFFIC_STORAGE
     const unsigned humans = app->getMemory<uint32_t>(0x6fd514);

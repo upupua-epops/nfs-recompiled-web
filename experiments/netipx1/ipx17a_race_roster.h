@@ -78,22 +78,36 @@ inline bool fullDedicatedRaceRoster(win32::WinApplication* app, const x86::CPU& 
 #endif
 }
 
-inline unsigned pursuitRacerGateIndex(win32::WinApplication* app, const x86::CPU& cpu,
-                                      unsigned carIndex, unsigned groupIndex) {
+inline unsigned pursuitGateIndex(win32::WinApplication* app, const x86::CPU& cpu,
+                                 unsigned carIndex, unsigned groupIndex,
+                                 uint32_t groupCars, uint32_t groupCount, unsigned groupCapacity) {
     const auto roster = raceRoster(app, cpu);
-    if (!roster.players || carIndex >= roster.players || groupIndex >= 32 ||
-        groupIndex >= app->getMemory<uint32_t>(0x553074))
+    if (!roster.players || carIndex >= roster.players || groupIndex >= groupCapacity ||
+        groupIndex >= app->getMemory<uint32_t>(groupCount))
         return carIndex;
 
     // 42874d writes the world car index. The dedicated roster gives that
     // car's human row a different machine index. Verify both native tables.
-    const auto car = uint32_t(app->getMemory<uint32_t>(0x5efd08 + 4 * groupIndex));
+    const auto car = uint32_t(app->getMemory<uint32_t>(groupCars + 4 * groupIndex));
     if (car != app->getMemory<uint32_t>(ipx17d::liveAllCars + 4 * carIndex) ||
         !win32::MemMap::containsRange(car, 0x224) ||
         app->getMemory<uint32_t>(car + 0x1f0) != carIndex ||
         app->getMemory<uint32_t>(car + 0x220) != ipx17d::liveConfig + ipx17d::configStride * carIndex)
         return carIndex;
     return roster.machineByRow[carIndex];
+}
+
+inline unsigned pursuitRacerGateIndex(win32::WinApplication* app, const x86::CPU& cpu,
+                                      unsigned carIndex, unsigned groupIndex) {
+    return pursuitGateIndex(app, cpu, carIndex, groupIndex, 0x5efd08, 0x553074, 32);
+}
+
+inline unsigned pursuitInterceptorGateIndex(win32::WinApplication* app, const x86::CPU& cpu,
+                                            unsigned carIndex, unsigned groupIndex) {
+    if (!ipx16b::dedicatedLobbyCapacity(app) || app->getMemory<uint32_t>(0x6fd3b8) != 3)
+        return carIndex;
+    // 4287e7 registers only human interceptors in this 16-entry list.
+    return pursuitGateIndex(app, cpu, carIndex, groupIndex, 0x5efc08, 0x553078, 16);
 }
 
 inline uint32_t raceConfigOffset(win32::WinApplication* app, const x86::CPU& cpu, uint32_t original) {
@@ -112,7 +126,13 @@ inline uint32_t raceConfigOffset(win32::WinApplication* app, const x86::CPU& cpu
 inline bool keepDedicatedOpponentOption(win32::WinApplication* app, const x86::CPU& cpu) {
     // The receiving lobby already applied Opponent Car: None. The local
     // car-class menu would otherwise select AI again after that publication.
-    if (!fullDedicatedRaceRoster(app, cpu) || app->getMemory<uint16_t>(0x7a22da) ||
+    bool supported = fullDedicatedRaceRoster(app, cpu);
+#ifdef NFS_NETIPX17D_TRAFFIC_STORAGE
+    supported |= ipx16b::lobbyCapacity(app) == ipx16b::legacyMachines &&
+        app->getMemory<uint32_t>(0x6fd4ac) == 0 && app->getMemory<uint32_t>(0x6fd4e8) == 0 &&
+        app->getMemory<uint8_t>(0x79f909) == 0 && raceRoster(app, cpu).players == 2;
+#endif
+    if (!supported || app->getMemory<uint16_t>(0x7a22da) ||
         app->getMemory<uint16_t>(0x7a2298) || app->getMemory<uint8_t>(0x79f8f0) != 2 ||
         app->getMemory<uint8_t>(0x79f8f1) || app->getMemory<uint32_t>(0x6fd3b8) ||
         app->getMemory<uint32_t>(0x6fd4ac) != app->getMemory<uint8_t>(0x79f8f2) ||

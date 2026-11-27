@@ -120,7 +120,7 @@ function createNamedRooms(startHost, log, options) {
       return true;
     },
 
-    beforeNative(client, packet, peers) {
+    beforeNative(client, packet, peers, output) {
       if (!isNative(packet, 140, 0xea616464)) return;
       const node = peers.get(client)?.id;
       const destination = packet.subarray(0, 6).toString('hex');
@@ -131,6 +131,7 @@ function createNamedRooms(startHost, log, options) {
         return;
       attach(client, room);
       pending.set(client, performance.now() + 15000);
+      room.frames.publishTraffic(output, client);
     },
 
     allowNative(source, destination, packet) {

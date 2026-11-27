@@ -78,6 +78,21 @@ inline bool fullDedicatedRaceRoster(win32::WinApplication* app, const x86::CPU& 
 #endif
 }
 
+#ifdef NFS_NETIPX17B
+// Two-player named rooms and wide races share the dedicated HOST without a
+// local player row. Keep the low-count predicate out of indexed barriers.
+inline bool namedDedicatedRaceRoster(win32::WinApplication* app, const x86::CPU& cpu) {
+    if (fullDedicatedRaceRoster(app, cpu)) return true;
+    if (!ipx16b::dedicatedLobbyCapacity(app) || raceRoster(app, cpu).players != 2 ||
+        !win32::MemMap::containsRange(ipx16b::slotMapStorage, 2 * ipx16b::playerCapacity))
+        return false;
+    for (unsigned slot = 2; slot < ipx16b::playerCapacity; ++slot)
+        if (app->getMemory<uint16_t>(ipx16b::slotMapStorage + 2 * slot) != 0xffff)
+            return false;
+    return true;
+}
+#endif
+
 inline unsigned pursuitGateIndex(win32::WinApplication* app, const x86::CPU& cpu,
                                  unsigned carIndex, unsigned groupIndex,
                                  uint32_t groupCars, uint32_t groupCount, unsigned groupCapacity) {

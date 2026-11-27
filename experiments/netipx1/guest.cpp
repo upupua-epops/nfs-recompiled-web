@@ -175,6 +175,9 @@ std::atomic<unsigned> joinPacketTraces{0};
 #if defined(NFS_NETIPX17B) && !defined(SERVER_IPX17A_ROLE_PROBE)
 std::atomic<uint64_t> pendingNamedJoin{0};
 std::atomic<bool> namedRoomFrontend{false};
+#ifdef NFS_NETIPX18B_NATIVE_LOBBY
+std::atomic<bool> nativeNamedRoomJoin{false};
+#endif
 thread_local const x86::CPU* resolvedRoomJoin = nullptr;
 #endif
 MethodPtr originalMetrics, originalReceiver;
@@ -909,8 +912,14 @@ extern "C" EMSCRIPTEN_KEEPALIVE void nfs_ipx_offline() {
 }
 
 #if defined(NFS_NETIPX17B) && !defined(SERVER_IPX17A_ROLE_PROBE)
-extern "C" EMSCRIPTEN_KEEPALIVE void nfs_ipx17d_named_room_frontend() {
+extern "C" EMSCRIPTEN_KEEPALIVE unsigned nfs_ipx17d_named_room_frontend(unsigned nativeJoin) {
+#ifdef NFS_NETIPX18B_NATIVE_LOBBY
+    nativeNamedRoomJoin.store(nativeJoin == 1, std::memory_order_relaxed);
+#else
+    if (nativeJoin) return 0;
+#endif
     namedRoomFrontend.store(true, std::memory_order_relaxed);
+    return 1;
 }
 
 static bool namedRoomMenu(WinApplication* app, const x86::CPU& cpu) {
@@ -972,6 +981,18 @@ bool requestRoomChoice(WinApplication* app, const x86::CPU& cpu) {
     }
     if (!namedRoomMenu(app, cpu)) return false;
     const auto list = namedRoomList(app);
+#ifdef NFS_NETIPX18B_NATIVE_LOBBY
+    if (nativeNamedRoomJoin.load(std::memory_order_relaxed)) {
+        if (!list.count) return true;
+        // 43fdef consumes the active EA selection. The list can be empty
+        // by the time an older highlighted Join reaches this callback.
+        const U row = app->getMemory<U>(list.widget + 0x4c);
+        if (row >= list.count || !namedRoomNode(app, list.rows + row * NamedRoomList::stride))
+            return true;
+        std::printf("[ipx18b-native-room-join] selected=%u count=%u\n", row, list.count);
+        return false;
+    }
+#endif
     std::array<std::array<U, 5>, 2> choices{};
     for (unsigned i = 0; i < list.count; ++i) {
         const U row = list.rows + i * NamedRoomList::stride;
@@ -1008,6 +1029,27 @@ bool selectNamedRoom(WinApplication* app, const x86::CPU& cpu) {
 #ifdef NFS_NETIPX18B_NATIVE_LOBBY
 static std::atomic<unsigned> nativeRoomStatus{0};
 static std::atomic<unsigned> nativeRoomAssists{0xff};
+static std::atomic<bool> nativeRoomTrafficEnabled{false};
+static std::atomic<unsigned> nativeRoomTraffic{0};
+static std::atomic<bool> nativeRestartOwner{false};
+
+extern "C" EMSCRIPTEN_KEEPALIVE void nfs_ipx18b_restart_owner(unsigned allowed) {
+    nativeRestartOwner.store(allowed == 1, std::memory_order_relaxed);
+}
+
+#ifdef NFS_NETIPX17D_TRAFFIC_STORAGE
+extern "C" EMSCRIPTEN_KEEPALIVE unsigned nfs_ipx18b_enable_lobby_traffic() {
+    nativeRoomTrafficEnabled.store(true, std::memory_order_relaxed);
+    return 1;
+}
+
+extern "C" EMSCRIPTEN_KEEPALIVE void nfs_ipx18b_lobby_traffic(unsigned level) {
+    if (!nativeRoomTrafficEnabled.load(std::memory_order_relaxed) ||
+        level >= lobby_options::trafficPools.size()) return;
+    ipx17d::configuredTrafficPool.store(lobby_options::trafficPools[level], std::memory_order_relaxed);
+    nativeRoomTraffic.store(level, std::memory_order_relaxed);
+}
+#endif
 
 bool nativeRoomJoinWidget(WinApplication* app, const x86::CPU& cpu) {
     const U widget = cpu.eax;
@@ -1101,6 +1143,58 @@ static bool guestLabel(WinApplication* app, U address, const char* label) {
     return range(address, length) && std::memcmp(memory(app, address), label, length) == 0;
 }
 
+static bool trafficRow(WinApplication* app, U widget) {
+    return nativeRoomTrafficEnabled.load(std::memory_order_relaxed) && range(widget, 0x14) &&
+        guestLabel(app, app->getMemory<U>(widget + 0x10), "hostonly ASSISTS_BUTTON");
+}
+
+bool refreshNativeRoomTrafficButton(WinApplication* app, const x86::CPU& cpu, U widget) {
+    if (!namedRoomLobby(app, cpu) || !trafficRow(app, widget)) return false;
+    auto flags = app->getMemory<uint8_t>(widget + 4);
+    if (nativeRoomOwner()) flags &= 0xfe;
+    else flags |= 1;
+    return true;
+}
+
+class TrafficLabels final : public win32::GenericResource {
+public:
+    static TrafficLabels* active;
+    explicit TrafficLabels(WinApplication& app) : text(5 * stride) {
+        constexpr std::array labels{"Off", "Original", "Medium", "High", "Rush Hour"};
+        static_assert(labels.size() == lobby_options::trafficPools.size());
+        for (unsigned i = 0; i < labels.size(); ++i)
+            std::memcpy(memory(&app, address(i)), labels[i], std::strlen(labels[i]) + 1);
+        active = this;
+    }
+    ~TrafficLabels() override { active = nullptr; }
+    U address(unsigned level) const { return text.getBlockStart() + level * stride; }
+    unsigned displayed = 0;
+private:
+    static constexpr unsigned stride = 16;
+    MemMap text;
+};
+
+TrafficLabels* TrafficLabels::active = nullptr;
+
+bool nativeRoomTrafficNeedsRefresh(WinApplication* app, const x86::CPU& cpu) {
+    return TrafficLabels::active && namedRoomLobby(app, cpu) &&
+        TrafficLabels::active->displayed != nativeRoomTraffic.load(std::memory_order_relaxed);
+}
+
+bool refreshNativeRoomTrafficValue(WinApplication* app, const x86::CPU& cpu, U widget) {
+    if (!nativeRoomTrafficEnabled.load(std::memory_order_relaxed) || !namedRoomLobby(app, cpu) ||
+        !range(widget, 0x40) || !guestLabel(app, app->getMemory<U>(widget + 0x10), "ASSISTS"))
+        return false;
+    if (!TrafficLabels::active) app->allocateResource(new TrafficLabels(*app));
+    const unsigned level = nativeRoomTraffic.load(std::memory_order_relaxed);
+    app->getMemory<U>(widget + 0x3c) = TrafficLabels::active->address(level);
+    TrafficLabels::active->displayed = level;
+    auto flags = app->getMemory<uint8_t>(widget + 4);
+    if (nativeRoomOwner()) flags &= 0xfe;
+    else flags |= 1;
+    return true;
+}
+
 static const char* roomControlName(WinApplication* app, U widget, U offset) {
     if (!range(widget, offset + sizeof(U))) return nullptr;
     const U name = app->getMemory<U>(widget + offset);
@@ -1108,7 +1202,8 @@ static const char* roomControlName(WinApplication* app, U widget, U offset) {
         if (guestLabel(app, name, "hostonly MAIN_LOCATION_BUTTON")) return "Location";
         if (guestLabel(app, name, "hostonly NET_CLASS_BUTTON")) return "Class";
         if (guestLabel(app, name, "hostonly MAIN_OPPONENT_BUTTON")) return "Opponent";
-        if (guestLabel(app, name, "hostonly ASSISTS_BUTTON")) return "Assists";
+        if (guestLabel(app, name, "hostonly ASSISTS_BUTTON"))
+            return trafficRow(app, widget) ? "Traffic" : "Assists";
         constexpr const char* assistButtons[] = {"hostonly disable1", "hostonly disable3",
             "hostonly disable5", "hostonly disable7", "hostonly disable9"};
         for (const char* button : assistButtons)
@@ -1156,6 +1251,21 @@ void traceNativeRoomControl(WinApplication* app, const x86::CPU& cpu, U widget, 
 
 static void sendNativeRoomRequest(U operation, U value) {
     MAIN_THREAD_ASYNC_EM_ASM({ Module['requestNativeRoomSetting']($0, $1); }, operation, value);
+}
+
+void drawNativeRoomTraffic(WinApplication* app, const x86::CPU& cpu, U widget, U text) {
+    if (!namedRoomLobby(app, cpu) || !trafficRow(app, widget)) return;
+    constexpr char label[] = "Traffic";
+    if (range(text, sizeof(label))) std::memcpy(memory(app, text), label, sizeof(label));
+}
+
+bool handleNativeRoomTraffic(WinApplication* app, const x86::CPU& cpu, U widget, U key) {
+    if ((key & 0xffff) != 13 || !namedRoomLobby(app, cpu) || !trafficRow(app, widget)) return false;
+    if (nativeRoomOwner() && !(app->getMemory<uint8_t>(widget + 4) & 1)) {
+        const unsigned level = nativeRoomTraffic.load(std::memory_order_relaxed);
+        sendNativeRoomRequest(lobby_options::trafficOp, (level + 1) % lobby_options::trafficPools.size());
+    }
+    return true;
 }
 
 bool requestNativeRoomChoice(WinApplication* app, const x86::CPU& cpu, U destination, U ordinal) {
@@ -1206,6 +1316,36 @@ bool requestNativeRoomStart(WinApplication* app, const x86::CPU& cpu) {
     if (!nativeRoomCanStart(app, cpu)) return false;
     sendNativeRoomRequest(4, 0);
     return true;
+}
+
+static bool nativeRoomMayRestart(WinApplication* app, const x86::CPU& cpu) {
+    return nativeRestartOwner.load(std::memory_order_relaxed) && namedRoomLobby(app, cpu) &&
+        ipx17a::namedDedicatedRaceRoster(app, cpu) && app->getMemory<U>(0x7d3680) &&
+        !app->getMemory<U>(0x7d369c) && int32_t(app->getMemory<U>(0x6fd3a0)) <= 1;
+}
+
+static bool restartWidget(WinApplication* app, U widget) {
+    return range(widget, 0x14) && guestLabel(app, app->getMemory<U>(widget + 0x10), "PSE_RESTART");
+}
+
+bool showNativeRoomRestart(WinApplication* app, const x86::CPU& cpu, U widget) {
+    if (!nativeRoomMayRestart(app, cpu) || !restartWidget(app, widget)) return false;
+    app->getMemory<uint16_t>(widget + 4) &= 0xeffe;
+    return true;
+}
+
+void drawNativeRoomRestart(WinApplication* app, const x86::CPU& cpu, U widget, U text) {
+    if (!nativeRoomMayRestart(app, cpu) || !restartWidget(app, widget)) return;
+    constexpr char label[] = "Restart";
+    if (range(text, sizeof(label))) std::memcpy(memory(app, text), label, sizeof(label));
+}
+
+void routeNativeRoomRestart(WinApplication* app, x86::CPU& cpu) {
+    if (cpu.eax != 2 || !nativeRoomMayRestart(app, cpu) || app->getMemory<U>(0x7d36a0) != 1) return;
+    sendNativeRoomRequest(8, 0);
+    // Only the HOST supplies a local action to the native coordinator.
+    // This CLIENT keeps polling for the HOST's original phase 10.
+    cpu.eax = 0;
 }
 #endif
 #endif
@@ -1302,6 +1442,41 @@ void lobbyJoinCheckpoint(WinApplication* app, const x86::CPU& cpu) {
                     unsigned(cpu.efs), vm.waiting, emscripten_get_now());
 }
 
+static thread_local const x86::CPU* dedicatedRestartCpu = nullptr;
+
+DedicatedRestartScope::DedicatedRestartScope(const x86::CPU& cpu, bool enabled) : active(enabled) {
+    if (!active) return;
+    NFS2_ASSERT(!dedicatedRestartCpu);
+    dedicatedRestartCpu = &cpu;
+}
+
+DedicatedRestartScope::~DedicatedRestartScope() {
+    if (active) dedicatedRestartCpu = nullptr;
+}
+
+bool dedicatedRestartRoster(WinApplication* app, const x86::CPU& cpu) {
+#ifdef NFS_NETIPX17B
+    if (!ipx17a::namedDedicatedRaceRoster(app, cpu)) return false;
+    const U machines = app->getMemory<uint16_t>(0x7a2276);
+    if (!range(0x7a01e0, 4) || app->getMemory<U>(0x7a01e0) != machines - 1 ||
+        !range(gates, machines * sizeof(uint16_t)) || !range(peers, machines * sizeof(U))) return false;
+    std::array<bool, ipx16b::remoteCapacity> seen{};
+    for (U machine = 1; machine < machines; ++machine) {
+        const U remote = app->getMemory<U>(peers + 4 * machine);
+        if (app->getMemory<uint16_t>(gates + 2 * machine) != 0 || !peerRecordMapped(remote) ||
+            !app->getMemory<U>(remote + 36)) return false;
+        const U index = (remote - peerArena) / peerRecordSize;
+        if (index >= seen.size() || seen[index]) return false;
+        seen[index] = true;
+    }
+    return true;
+#else
+    (void)app;
+    (void)cpu;
+    return false;
+#endif
+}
+
 BarrierScope::BarrierScope(WinApplication* app, const x86::CPU& cpu, unsigned callsite)
     : active(false) {
     if (barrierCall.cpu || cpu.terminate || cpu.esp < 28) return;
@@ -1380,6 +1555,9 @@ void barrierCheckpoint(WinApplication* app, const x86::CPU& cpu, unsigned pc) {
         case 0x4c5f05: case 0x4c5f9e:
         case 0x4c6429: case 0x4c64c8:
         case 0x4c56c7: case 0x4c590c: case 0x4c556e:
+            break;
+        case 0x4c58cc:
+            if (dedicatedRestartCpu != &cpu || !dedicatedRestartRoster(app, cpu)) return;
             break;
         case 0x4c588d: case 0x4c58af: case 0x4c5a0c: {
             // Continue after native CLIENT retirement. Only the existing

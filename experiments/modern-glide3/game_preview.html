@@ -240,7 +240,9 @@ var Module={canvas:document.querySelector('#canvas'),noInitialRun:true,print:rec
     if(![0,8,16,24,40].includes(pool)||Module._nfs_ipx17d_set_traffic_pool?.(pool)!==1)throw Error('Unsupported vehicle pool');
     record('[traffic-pool]',String(pool));
    }
-   const room=info.netIpx1.creatorControl ? createIpxRoomControls(Module,document.querySelector('#game-toolbar'),record,info.netIpx1.playerCreatesRoom===true,info.netIpx1.namedRooms===true) : null;
+   const room=info.netIpx1.creatorControl ? createIpxRoomControls(Module,document.querySelector('#game-toolbar'),record,
+    info.netIpx1.playerCreatesRoom===true,info.netIpx1.namedRooms===true,info.netIpx1.lobbyTraffic===true,
+    info.netIpx1.roomRestart===true,info.netIpx1.nativeRoomJoin===true) : null;
    const connection=connectNetIpx(Module,info.netIpx1.url,record,room,info.netIpx1.legacyRoomRoster===true);
    if(info.netIpx1.defaultProvider==='IPX'){
     connection.catch(error=>{

@@ -7,7 +7,7 @@ name="${2:?new evidence name}"
 profile="${3:-wide}"
 port="${4:-8067}"
 [[ "$version" =~ ^[a-z0-9-]+$ && "$name" =~ ^[a-zA-Z0-9-]+$ ]] || exit 2
-[[ "$port" == 8067 || "$port" == 8068 || "$port" == 8074 ]] || exit 2
+[[ "$port" == 8067 || "$port" == 8068 || "$port" == 8074 || "$port" == 8075 || "$port" == 8076 || "$port" == 8077 || "$port" == 8078 ]] || exit 2
 case "$profile" in
   legacy) legacy=1 ;;
   wide) legacy=0 ;;

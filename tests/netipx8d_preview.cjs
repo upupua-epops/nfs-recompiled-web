@@ -32,6 +32,10 @@ const manifest = JSON.parse(readFileSync(path.join(directory, 'build-info.json')
 const ipxNine = maxEndpoints === 9;
 const dedicatedIpx = manifest.netIpx1.dedicatedLobby === true;
 const expandedIpx = manifest.netIpx1.dedicatedProfile === 'ipx17b';
+// Validate the release bytes on a separate listener. Only the served
+// loopback URL changes. The 8074 build manifest on disk remains intact.
+const releasePreview = port === 8078 && manifest.netIpx1.nativeRoomJoin === true;
+const manifestPort = releasePreview ? 8074 : port;
 const types = {
   'nfs3hp.html': 'text/html; charset=utf-8',
   'nfs3hp.js': 'text/javascript',
@@ -48,9 +52,9 @@ async function main() {
     throw Error('Expected the selected MEMFS manifest');
   if (ipxNine && (![8060, 8063, 8065].includes(port) || profile !== 'control' || deferred || !manifest.netIpx1.ninePlayerProfile))
     throw Error('IPX9 requires a dedicated loopback control profile');
-  if (expandedIpx && (!dedicatedIpx || ![8067, 8068, 8069, 8074].includes(port) || ![10, 11, 13, 17].includes(maxEndpoints) ||
+  if (expandedIpx && (!dedicatedIpx || ![8067, 8068, 8069, 8074, 8075, 8076, 8077].includes(manifestPort) || ![10, 11, 13, 17].includes(maxEndpoints) ||
       profile !== 'control' || deferred ||
-      ![8067, port].some(candidate => manifest.netIpx1.url === `ws://127.0.0.1:${candidate}/netipx1/ipx17b`)))
+      ![8067, manifestPort].some(candidate => manifest.netIpx1.url === `ws://127.0.0.1:${candidate}/netipx1/ipx17b`)))
     throw Error('IPX17B requires its dedicated loopback profile');
   if (dedicatedIpx && !expandedIpx && (port !== 8064 || maxEndpoints !== 10 || profile !== 'control' || deferred ||
       manifest.netIpx1.url !== 'ws://127.0.0.1:8064/netipx1/ipx17a'))
@@ -67,13 +71,28 @@ async function main() {
   const traffic = process.env.NET_IPX_17D_TRAFFIC ?? 'off';
   const trafficPool = trafficPools.get(traffic);
   const pursuitCapacity = manifest.netIpx1.trafficStorage === 'hometown-pursuit-rush-capacity76';
-  if (trafficPool === undefined || ((traffic !== 'off' || port === 8074) && !pursuitCapacity))
+  const lobbyTraffic = manifest.netIpx1.lobbyTraffic === true;
+  const roomRestart = manifest.netIpx1.roomRestart === true;
+  const nativeRoomJoin = manifest.netIpx1.nativeRoomJoin === true;
+  // Old 8074 manifests are also valid for rollback. A release with native
+  // Join must advertise the complete lobby feature set.
+  const expectedFeatures = {
+    8074: nativeRoomJoin ? [true, true, true] : [false, false, false],
+    8075: [true, false, false],
+    8076: [true, true, false],
+    8077: [true, true, true],
+  }[manifestPort] ?? [false, false, false];
+  if ([lobbyTraffic, roomRestart, nativeRoomJoin].some((flag, i) => flag !== expectedFeatures[i]) ||
+      (nativeRoomJoin && !namedRooms) ||
+      (lobbyTraffic && (!pursuitCapacity || traffic !== 'off' ||
+      process.env.NET_IPX_18B_ROOM_OPTIONS !== '1')) ||
+      trafficPool === undefined || ((traffic !== 'off' || manifestPort === 8074) && !pursuitCapacity))
     throw Error('Unsupported dedicated traffic profile');
   if (pursuitCapacity) {
     const expectedHost = path.basename(directory).replace(/^ipx17b-client-/, 'ipx17b-host-');
-    if (port !== 8074 || !namedRooms || legacyRoomRoster || roomBuild !== expectedHost ||
+    if ((!lobbyTraffic && manifestPort !== 8074) || !namedRooms || legacyRoomRoster || roomBuild !== expectedHost ||
         manifest.netIpx1.vehicleCapacity !== 76 ||
-        manifest.netIpx1.url !== `ws://127.0.0.1:${port}/netipx1/ipx17b` ||
+        manifest.netIpx1.url !== `ws://127.0.0.1:${manifestPort}/netipx1/ipx17b` ||
         manifest.pursuitPopulation?.rushHourTraffic !== trafficPools.get('rush-hour'))
       throw Error('Expected the matching isolated 76-vehicle HOST and client');
     manifest.netIpx1.trafficProfile = traffic;
@@ -84,10 +103,11 @@ async function main() {
     throw Error('Room controls require the isolated dedicated profile');
   const service = roomBuild ? hostService({
     wasm: path.resolve('build', roomBuild, 'simhts_probe.js'),
-    evidence: path.resolve(roomEvidence), key: hostKey, port, log, maxRooms: namedRooms ? 2 : 1, legacyRoomRoster, traffic,
+    evidence: path.resolve(roomEvidence), key: hostKey, port, log, maxRooms: namedRooms ? 2 : 1,
+    legacyRoomRoster, traffic, lobbyTraffic, roomRestart,
   }) : null;
   const roomFrames = namedRooms ? createNamedRooms(service.start, log, {
-    nativeOptions: process.env.NET_IPX_18B_ROOM_OPTIONS === '1',
+    nativeOptions: process.env.NET_IPX_18B_ROOM_OPTIONS === '1', lobbyTraffic, roomRestart,
   })
     : hostKey ? createRoomFrames(hostKey, log, service?.start) : null;
   if (service) manifest.netIpx1.playerCreatesRoom = true;

@@ -407,11 +407,15 @@ void exitDedicatedFrontend(win32::WinApplication* app, x86::CPU& cpu)
     std::puts("[ipx17a-room-exit] request-returned");
 }
 bool creatorControl = false;
+bool creatorRestartEnabled = false;
 int testTrafficOption = -1;
 std::optional<std::array<uint8_t, 6>> requestedRoomOwner;
 std::array<char, 12> requestedRoomName;
 bool creatorAlternateTrack = false;
 bool creatorHotPursuit = false;
+#if defined(NFS_NETIPX18B_ROOM_OPTIONS) && defined(NFS_NETIPX17D_TRAFFIC_STORAGE)
+bool lobbyTrafficEnabled = false;
+#endif
 
 struct RoomRequest {
     std::array<uint8_t, 6> node;
@@ -528,6 +532,16 @@ bool canStartExpandedPursuit(win32::WinApplication* app, x86::CPU& cpu, bool rep
 #endif
 #endif
 
+bool supportedStartRoster(win32::WinApplication* app, const x86::CPU& cpu)
+{
+    if (!ipx16b::dedicatedLobbyCapacity(app)) return true;
+#if defined(NFS_NETIPX17B) && defined(NFS_NETIPX18B_ROOM_OPTIONS) && defined(NFS_NETIPX17D_TRAFFIC_STORAGE)
+    if (lobbyTrafficEnabled)
+        return ipx17a::namedDedicatedRaceRoster(app, cpu);
+#endif
+    return ipx17a::fullDedicatedRaceRoster(app, cpu);
+}
+
 bool pollCreatorControl(win32::WinApplication* app, x86::CPU& cpu,
                         std::optional<std::array<uint8_t, 6>>& creator, bool& ambiguousFirstJoin)
 {
@@ -566,13 +580,36 @@ bool pollCreatorControl(win32::WinApplication* app, x86::CPU& cpu,
             ipx16b::dedicatedLobbyCapacity(app);
         bool settingsSupported = (mode == 0 && (track == 0 || (creatorAlternateTrack && track == 1))) ||
             (creatorHotPursuit && mode == 3 && track == 0 && population == 2 && !expandedPursuit);
+        unsigned result = member ? 1 : 0;
+#if defined(NFS_NETIPX18B_ROOM_OPTIONS) && defined(NFS_NETIPX17D_TRAFFIC_STORAGE)
+        using namespace netipx1::lobby_options;
+        if (lobbyTrafficEnabled && request.op == trafficOp) {
+            if (isCreator && requestedRoomOwner == request.node && !start) {
+                if (request.value < trafficPools.size() && (mode == 0 || mode == 3)) {
+                    const unsigned pool = trafficPools[request.value];
+                    ipx17d::configuredTrafficPool.store(pool, std::memory_order_relaxed);
+                    ipx17d::storageLive = pool != 0;
+                    app->getMemory<uint32_t>(nativeTrafficOff) = pool == 0;
+                    result = 0x80 | request.value;
+                } else {
+                    result = 6;
+                }
+            }
+            replyRoomRequest(request, result);
+            continue;
+        }
+        if (lobbyTrafficEnabled && (request.op == 1 || request.op == 4)) {
+            const auto pool = ipx17d::configuredTrafficPool.load(std::memory_order_relaxed);
+            app->getMemory<uint32_t>(nativeTrafficOff) = pool == 0;
+            settingsSupported &= pool == 0 || track == 0;
+        }
+#endif
         const bool ready = ipx17a::testStartBoundary && ipx17a::lobbyPeersReady(app) &&
-            (!ipx16b::dedicatedLobbyCapacity(app) || ipx17a::fullDedicatedRaceRoster(app, cpu));
+            supportedStartRoster(app, cpu);
 #if defined(NFS_NETIPX18A_GRID) && defined(NFS_NETIPX17D_TRAFFIC_STORAGE)
         if (!start && expandedPursuit && ready && isCreator && (request.op == 1 || request.op == 4))
             settingsSupported = canStartExpandedPursuit(app, cpu, request.op == 4);
 #endif
-        unsigned result = member ? 1 : 0;
 #ifdef NFS_NETIPX18B_ROOM_OPTIONS
         if (requestedRoomOwner && member && request.op == 1 && mode == 0)
             publishRoomAssists(app, request);
@@ -729,35 +766,45 @@ void disconnectCreatorRoomPeers(win32::WinApplication* app, x86::CPU& cpu)
     cpu = saved;
 }
 
-// At the native pause frontend's return, submit the room owner's local
-// Quit to Main action. EA's original coordinator still owns the transition.
-void supplyCreatorEnd(win32::WinApplication* app, x86::CPU& cpu)
+// EA's native pause coordinator owns both actions and their barriers.
+bool supplyCreatorPauseAction(win32::WinApplication* app, x86::CPU& cpu)
 {
     if (!requestedRoomOwner || creatorEndDispatched || ipx17a::hostClock.app != app ||
         !ipx17a::hostClock.goAt || !ipx17a::useHostCommandClock(app, cpu) ||
         app->getMemory<uint32_t>(0x7d36a0) != 1 || app->getMemory<uint32_t>(0x7d369c))
-        return;
+        return false;
     std::deque<RoomRequest> pending;
     {
         const std::lock_guard<std::mutex> lock(roomRequestsLock);
         pending.swap(roomRequests);
     }
+    bool restart = false;
     for (const auto& request : pending) {
-        if (request.op != 7) {
+        const bool asksRestart = creatorRestartEnabled && request.op == 8;
+        if (request.op != 7 && !asksRestart) {
             replyRoomRequest(request, 6);
             continue;
         }
         const double age = emscripten_get_now() - request.receivedAt;
         const bool creator = request.node == *requestedRoomOwner && liveRaceMember(app, cpu, request.node);
-        const bool accept = creator && cpu.eax == 0 && age >= 0 && age <= 5000;
+        const bool accept = creator && cpu.eax == 0 && age >= 0 && age <= 5000 &&
+            (!asksRestart || (int32_t(app->getMemory<uint32_t>(0x6fd3a0)) <= 1 &&
+                              netipx1::dedicatedRestartRoster(app, cpu)));
         replyRoomRequest(request, accept ? 5 : creator ? 6 : 1);
-        if (accept) {
+        if (accept && asksRestart) {
+            restart = true;
+            cpu.eax = 2;
+            std::printf("[ipx18b-native-room-restart] pc=4c4c0c action=2 tick=%u connections=%u\n",
+                        uint32_t(app->getMemory<uint32_t>(0x7d3684)),
+                        uint32_t(app->getMemory<uint32_t>(0x7a01e0)));
+        } else if (accept) {
             creatorEndDispatched = true;
             cpu.eax = 4;
             std::printf("[ipx17d-native-room-end] pc=4c4c0c action=4 age=%.3f\n", age);
             observeCreatorEndClose(app, "native-action");
         }
     }
+    return restart;
 }
 struct DedicatedReceiver {
     uint32_t handle;
@@ -1044,8 +1091,8 @@ void directNativeLobby(win32::WinApplication* app, x86::CPU& cpu)
             if (ipx17a::testStartBoundary && wantsStart) {
                 if (!reportedAllReady || !ipx17a::lobbyPeersReady(app))
                     blocked(app, cpu, "Start probe requires live Ready records from both peers");
-                if (ipx16b::dedicatedLobbyCapacity(app) && !ipx17a::fullDedicatedRaceRoster(app, cpu))
-                    blocked(app, cpu, "ten-machine Start requires nine live native player rows");
+                if (!supportedStartRoster(app, cpu))
+                    blocked(app, cpu, "dedicated Start requires a complete supported native roster");
                 const auto baseline = call(app, cpu, 0x49abd0);
                 std::printf("[ipx17a-start-control] pc=49abd0 result=%u\n", baseline);
                 if (baseline || !requestRaceStart(app, cpu))
@@ -2085,9 +2132,9 @@ void stopBeforeDedicatedRace(win32::WinApplication* app, x86::CPU& cpu)
     blocked(app, cpu, "dedicated view probe reached the native race entry");
 }
 
-void supplyCreatorRoomEnd(win32::WinApplication* app, x86::CPU& cpu)
+bool supplyCreatorRoomPause(win32::WinApplication* app, x86::CPU& cpu)
 {
-    supplyCreatorEnd(app, cpu);
+    return supplyCreatorPauseAction(app, cpu);
 }
 
 void creatorRoomCloseBoundary(win32::WinApplication* app, x86::CPU& cpu, unsigned pc)
@@ -2257,11 +2304,15 @@ extern "C" EMSCRIPTEN_KEEPALIVE int nfs_ipx17a_room_request(unsigned op, unsigne
     bool roomOperation = op >= 1 && op <= 4;
 #ifdef NFS_NETIPX18B_ROOM_OPTIONS
     roomOperation |= requestedRoomOwner && netipx1::lobby_options::writable(op);
+#ifdef NFS_NETIPX17D_TRAFFIC_STORAGE
+    roomOperation |= lobbyTrafficEnabled && op == netipx1::lobby_options::trafficOp;
 #endif
-    if (!creatorControl || (!roomOperation && (op != 7 || !requestedRoomOwner)) ||
+#endif
+    const bool raceOperation = requestedRoomOwner && (op == 7 || (op == 8 && creatorRestartEnabled));
+    if (!creatorControl || (!roomOperation && !raceOperation) ||
         serial == 0 || serial > 255 || value > 255 ||
         n0 != 2 || n1 != 0 || n2 > 255 || n3 > 255 || n4 > 255 || n5 > 255 ||
-        ((op == 1 || op == 4 || op == 7) && value)) return 0;
+        ((op == 1 || op == 4 || raceOperation) && value)) return 0;
     const std::lock_guard<std::mutex> lock(roomRequestsLock);
     if (roomRequests.size() == 32) return 0;
     roomRequests.push_back({{uint8_t(n0), uint8_t(n1), uint8_t(n2), uint8_t(n3), uint8_t(n4), uint8_t(n5)},
@@ -2314,6 +2365,12 @@ int main()
         requestedRoomOwner = {uint8_t(high >> 24), uint8_t(high >> 16), uint8_t(high >> 8),
                               uint8_t(high), uint8_t(low >> 8), uint8_t(low)};
     }
+    creatorRestartEnabled = requestedRoomOwner.has_value() &&
+        EM_ASM_INT({ return Module['ipx18bRoomRestart'] | 0; });
+#if defined(NFS_NETIPX18B_ROOM_OPTIONS) && defined(NFS_NETIPX17D_TRAFFIC_STORAGE)
+    lobbyTrafficEnabled = requestedRoomOwner.has_value() &&
+        EM_ASM_INT({ return Module['ipx18bLobbyTraffic'] | 0; });
+#endif
     ipx17a::lobbyEmptyGrace = ipx17a::dedicatedLobby && (!ipx17a::testStartBoundary || requestedRoomOwner) &&
         EM_ASM_INT({ return Module['ipx17aLobbyEmptyGrace'] | 0; });
     creatorAlternateTrack = creatorControl && ipx17a::testStartBoundary &&

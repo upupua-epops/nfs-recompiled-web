@@ -6,9 +6,12 @@ const path = require('node:path');
 
 const trafficPools = new Map([['off', 0], ['rush-hour', 40]]);
 
-function hostService({ wasm, evidence, key, port, log, maxRooms = 1, legacyRoomRoster = false, traffic = 'off' }) {
+function hostService({ wasm, evidence, key, port, log, maxRooms = 1, legacyRoomRoster = false,
+                       traffic = 'off', lobbyTraffic = false, roomRestart = false }) {
   const trafficPool = trafficPools.get(traffic);
-  if (trafficPool === undefined || (trafficPool && (port !== 8074 || legacyRoomRoster)))
+  if (trafficPool === undefined || (trafficPool && (port !== 8074 || legacyRoomRoster)) ||
+      (lobbyTraffic && (![8074, 8075, 8076, 8077, 8078].includes(port) || legacyRoomRoster || trafficPool !== 0)) ||
+      (roomRestart && (![8074, 8076, 8077, 8078].includes(port) || !lobbyTraffic)))
     throw Error('Unsupported dedicated traffic profile');
   const checkout = path.resolve(__dirname, '..');
   const project = process.env.NET_IPX_PROJECT_INPUTS || path.resolve(checkout, '../../..');
@@ -39,7 +42,10 @@ function hostService({ wasm, evidence, key, port, log, maxRooms = 1, legacyRoomR
           NET_IPX_17A_TEST_COMMAND_RECEIVE: '1', NET_IPX_17A_TEST_ACTIVE_RACE: '1',
           NET_IPX_17A_OBSERVE_LAST_RACE_QUIT: '1', NET_IPX_17A_OBSERVE_RACE_VACANCY: '1',
           NET_IPX_17A_EXPIRE_RACE_VACANCY: '1', NET_IPX_17A_START_TRACK1: '1',
+          NET_IPX_17A_START_HOT_PURSUIT: lobbyTraffic ? '1' : (process.env.NET_IPX_17A_START_HOT_PURSUIT ?? '0'),
           NET_IPX_17D_TRAFFIC: traffic,
+          NET_IPX_18B_LOBBY_TRAFFIC: lobbyTraffic ? '1' : '0',
+          NET_IPX_18B_ROOM_RESTART: roomRestart ? '1' : '0',
           NET_SERVER_1B_DIRECT_LOBBY: '1', NET_SERVER_1B_NATIVE_START: '0',
           NET_SERVER_1B_GAME_DATA: data, NET_SERVER_1B_IPX_URL: `ws://127.0.0.1:${port}/netipx1/ipx17b`,
           SDL_VIDEO_DRIVER: 'dummy', SDL_AUDIO_DRIVER: 'dummy' },

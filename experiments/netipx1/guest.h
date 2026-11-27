@@ -28,9 +28,27 @@ bool cycleNativeRoomChoice(win32::WinApplication*, const x86::CPU&, unsigned des
                            unsigned labels, unsigned enabled);
 bool nativeRoomMayEdit(win32::WinApplication*, const x86::CPU&);
 bool applyNativeRoomAssistState(win32::WinApplication*, const x86::CPU&);
+void drawNativeRoomTraffic(win32::WinApplication*, const x86::CPU&, unsigned widget, unsigned text);
+bool refreshNativeRoomTrafficButton(win32::WinApplication*, const x86::CPU&, unsigned widget);
+bool refreshNativeRoomTrafficValue(win32::WinApplication*, const x86::CPU&, unsigned widget);
+bool nativeRoomTrafficNeedsRefresh(win32::WinApplication*, const x86::CPU&);
+bool handleNativeRoomTraffic(win32::WinApplication*, const x86::CPU&, unsigned widget, unsigned key);
 bool nativeRoomCanStart(win32::WinApplication*, const x86::CPU&);
 bool requestNativeRoomStart(win32::WinApplication*, const x86::CPU&);
+bool showNativeRoomRestart(win32::WinApplication*, const x86::CPU&, unsigned widget);
+void drawNativeRoomRestart(win32::WinApplication*, const x86::CPU&, unsigned widget, unsigned text);
+void routeNativeRoomRestart(win32::WinApplication*, x86::CPU&);
 #endif
+class DedicatedRestartScope {
+public:
+    DedicatedRestartScope(const x86::CPU&, bool enabled);
+    ~DedicatedRestartScope();
+    DedicatedRestartScope(const DedicatedRestartScope&) = delete;
+    DedicatedRestartScope& operator=(const DedicatedRestartScope&) = delete;
+private:
+    bool active;
+};
+bool dedicatedRestartRoster(win32::WinApplication*, const x86::CPU&);
 enum class IpxWaitPurpose { Discovery, Connect, PeerSetup };
 
 class ClientJoinScope {

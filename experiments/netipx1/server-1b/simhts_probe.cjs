@@ -156,6 +156,10 @@ if (requestedTraffic !== undefined)
     assert(trafficPools.has(requestedTraffic), 'unsupported dedicated traffic profile');
 runtime.ipx17dTrafficOption = requestedTraffic === undefined ? -1 : Number(requestedTraffic === 'off');
 runtime.ipx17dTrafficPool = trafficPools.get(requestedTraffic) ?? (independentTrafficProbe ? 8 : 0);
+runtime.ipx18bLobbyTraffic = +(process.env.NET_IPX_18B_LOBBY_TRAFFIC === '1');
+runtime.ipx18bRoomRestart = +(process.env.NET_IPX_18B_ROOM_RESTART === '1');
+if (runtime.ipx18bLobbyTraffic)
+    assert(requestedTraffic === 'off' && mode === '--live-ipx-native-cpu-thrash', 'lobby traffic starts Off');
 let dedicatedRuntimeExit;
 runtime.textureProbeOnly = +texturesOnly;
 runtime.worldInitProbe = +worldInit;
@@ -604,7 +608,9 @@ runtime.onRuntimeInitialized = async () => {
         const url = new URL(process.env.NET_SERVER_1B_IPX_URL);
         const ipx17a = process.env.NET_IPX_17A === '1';
         const wideLobby = ipx17a && process.env.NET_IPX_17A_WIDE_LOBBY === '1';
-        const expandedEndpoint = ['8067', '8068', '8069', '8074'].includes(url.port) && url.pathname === '/netipx1/ipx17b';
+        const expandedEndpoint = (['8067', '8068', '8069', '8074'].includes(url.port) ||
+            (runtime.ipx18bLobbyTraffic && url.port === '8075') ||
+            (runtime.ipx18bRoomRestart && ['8076', '8077', '8078'].includes(url.port))) && url.pathname === '/netipx1/ipx17b';
         const legacyRoomRoster = ipx17a && !wideLobby && !!runtime.ipx17dRoomName &&
             process.env.NET_IPX_17D_LEGACY_ROOM_ROSTER === '1' && expandedEndpoint;
         if (wideLobby)

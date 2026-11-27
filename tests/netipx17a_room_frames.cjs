@@ -2,7 +2,12 @@
 
 // The room control messages are separate from Windows IPX datagrams. Only the
 // dedicated loopback fixture passes these frames to this handler.
-function createRoomFrames(token, log, startHost = null, {nativeOptions = false} = {}) {
+const trafficRequest = 41;
+const trafficResult = trafficRequest + 16;
+const trafficState = trafficResult + 1;
+
+function createRoomFrames(token, log, startHost = null,
+                          {nativeOptions = false, lobbyTraffic = false, roomRestart = false} = {}) {
   const secret = Buffer.from(token, 'hex');
   if (secret.length !== 16 || token !== secret.toString('hex')) throw Error('Invalid room host key');
   let host;
@@ -10,12 +15,18 @@ function createRoomFrames(token, log, startHost = null, {nativeOptions = false} 
   // The reservation outlives the IPX socket until the native HOST exits.
   let reservation = null;
   let creatorAdmitted = false;
+  let trafficLevel = 0;
+  let pendingTraffic;
   const roomState = (output, client, status) => output(client, Buffer.from([0x17, 0x41, 22, 0, status]));
   const publish = (output, peers, status) => {
     for (const client of peers.keys()) if (client !== host) roomState(output, client, status);
   };
   const panels = new Set();
+  const publishTraffic = (output, client) => {
+    if (lobbyTraffic) output(client, Buffer.from([0x17, 0x41, trafficState, 0, trafficLevel]));
+  };
   return {
+    publishTraffic,
     receive(client, packet, peers, output) {
       if (packet[0] !== 0x17 || packet[1] !== 0x41) return false;
       const op = packet[2], id = packet[3], value = packet[4];
@@ -39,6 +50,8 @@ function createRoomFrames(token, log, startHost = null, {nativeOptions = false} 
           creatorAdmitted = false;
           host = undefined;
           starting = false;
+          trafficLevel = 0;
+          pendingTraffic = undefined;
           panels.clear();
           publish(output, peers, 0);
         });
@@ -49,23 +62,40 @@ function createRoomFrames(token, log, startHost = null, {nativeOptions = false} 
         host = client;
         log({ event: 'room-host-bound', node: peer.id });
         if (startHost) publish(output, peers, 2);
-      } else if (startHost && op === 7 && client !== host && packet.length === 5 && id && value === 0) {
-        if (!host || !starting) output(client, Buffer.from([0x17, 0x41, 23, id, 6]));
-        else if (reservation?.creator !== client) output(client, Buffer.from([0x17, 0x41, 23, id, 1]));
+        if (reservation) publishTraffic(output, reservation.creator);
+      } else if (startHost && (op === 7 || roomRestart && op === 8) && client !== host && packet.length === 5 && id && value === 0) {
+        if (!host || !starting) output(client, Buffer.from([0x17, 0x41, op + 16, id, 6]));
+        else if (reservation?.creator !== client) output(client, Buffer.from([0x17, 0x41, op + 16, id, 1]));
         else output(host, Buffer.concat([packet, Buffer.from(peer.id, 'hex')]));
-        log({ event: 'room-end-request', node: peer.id, id, creator: reservation?.creator === client });
+        log({ event: op === 7 ? 'room-end-request' : 'room-restart-request', node: peer.id, id,
+              creator: reservation?.creator === client });
       } else if (client !== host && packet.length === 5 && id &&
-                 (op >= 1 && op <= 4 || nativeOptions && op >= 32 && op <= 39)) {
+                 (op >= 1 && op <= 4 || nativeOptions && op >= 32 && op <= 39 ||
+                  lobbyTraffic && op === trafficRequest)) {
         if (starting) output(client, Buffer.from([0x17, 0x41, 21, 0, 3]));
-        else if (host) {
+        else if (pendingTraffic && (op === 4 || op === trafficRequest && client === reservation?.creator)) {
+          // Admit Start only after the dedicated HOST has answered and the
+          // accepted level has been sent to all admitted clients on their WS.
+          output(client, Buffer.from([0x17, 0x41, op + 16, id, 2]));
+        } else if (host) {
+          if (op === trafficRequest && client === reservation?.creator)
+            pendingTraffic = { id, node: peer.id, value };
           panels.add(client);
           output(host, Buffer.concat([packet, Buffer.from(peer.id, 'hex')]));
           if (op !== 1) log({ event: 'room-request', node: peer.id, op, id, value });
         } else output(client, Buffer.from([0x17, 0x41, op + 16, id, 0]));
       } else if (client === host && packet.length === 11 && id &&
-                 (op >= 17 && op <= 20 || (startHost && starting && op === 23) ||
-                  nativeOptions && op >= 48 && op <= 56)) {
+                 (op >= 17 && op <= 20 || (startHost && starting && (op === 23 || roomRestart && op === 24)) ||
+                  nativeOptions && op >= 48 && op <= 56 || lobbyTraffic && op === trafficResult)) {
         const node = packet.subarray(5).toString('hex');
+        if (op === trafficResult && pendingTraffic?.node === node && pendingTraffic.id === id) {
+          if (pendingTraffic.value < 5 && value === (0x80 | pendingTraffic.value)) {
+            trafficLevel = pendingTraffic.value;
+            for (const member of peers.keys()) if (member !== host) publishTraffic(output, member);
+            log({ event: 'room-traffic-confirmed', node, level: trafficLevel });
+          }
+          pendingTraffic = undefined;
+        }
         const destination = [...peers].find(([, peer]) => peer.id === node)?.[0];
         if (destination && destination !== host) output(destination, packet.subarray(0, 5));
         if (startHost && !creatorAdmitted && op === 17 && (value === 2 || value === 4)
@@ -95,6 +125,7 @@ function createRoomFrames(token, log, startHost = null, {nativeOptions = false} 
       if (client === host) {
         host = undefined;
         starting = false;
+        pendingTraffic = undefined;
         panels.clear();
       }
     },

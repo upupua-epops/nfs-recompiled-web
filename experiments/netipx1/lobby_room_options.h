@@ -11,6 +11,9 @@ constexpr unsigned classOp = 32;
 constexpr unsigned opponentOp = 33;
 constexpr unsigned firstAssistOp = 34;
 constexpr unsigned assistStateOp = 40;
+constexpr unsigned trafficOp = 41;
+constexpr std::array<unsigned, 5> trafficPools{0, 8, 16, 24, 40};
+constexpr uint32_t nativeTrafficOff = 0x6fd4e8;
 constexpr uint32_t classAddress = 0x6fd504;
 constexpr uint32_t opponentAddress = 0x6fd4d4;
 constexpr std::array<uint32_t, 6> assists{

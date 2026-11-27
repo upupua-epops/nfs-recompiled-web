@@ -16,7 +16,7 @@ function connectNetIpx(module, url, log, room = null, legacyRoomRoster = false) 
     }
     const enableLobby = legacyRoomRoster ? module._nfs_ipx16b_enable : module._nfs_ipx17a_lobby_capacity_enable;
     if (dedicatedLobby && (endpoint.protocol !== 'ws:' || endpoint.hostname !== '127.0.0.1' ||
-        !(expandedLobby ? ['8067', '8068', '8069', '8074'].includes(endpoint.port) : endpoint.port === '8064') ||
+        !(expandedLobby ? ['8067', '8068', '8069', '8074', '8075', '8076', '8077', '8078'].includes(endpoint.port) : endpoint.port === '8064') ||
         (legacyRoomRoster && (!expandedLobby || !room)) ||
         typeof enableLobby !== 'function' || !enableLobby())) {
       reject(new Error('Dedicated IPX requires the matching loopback profile'));
@@ -92,8 +92,20 @@ function connectNetIpx(module, url, log, room = null, legacyRoomRoster = false) 
   });
 }
 
-function createIpxRoomControls(module, toolbar, log, playerCreatesRoom = false, namedRooms = false) {
+function createIpxRoomControls(module, toolbar, log, playerCreatesRoom = false, namedRooms = false,
+                               lobbyTraffic = false, roomRestart = false, nativeJoin = false) {
   const nativeSettings = namedRooms && typeof module._nfs_ipx18b_lobby_status === 'function';
+  if (lobbyTraffic && (!nativeSettings || module._nfs_ipx18b_enable_lobby_traffic?.() !== 1))
+    throw Error('Expected the native dedicated Traffic row');
+  if (roomRestart && (!nativeSettings || typeof module._nfs_ipx18b_restart_owner !== 'function'))
+    throw Error('Expected native dedicated Restart');
+  if (nativeJoin && !nativeSettings) throw Error('Expected the native dedicated room menu');
+  if (namedRooms) {
+    const enabled = module._nfs_ipx17d_named_room_frontend(Number(nativeJoin));
+    if (nativeJoin && enabled !== 1) throw Error('Expected native dedicated Join');
+  }
+  const trafficRequest = 41, trafficResult = 57, trafficState = 58;
+  let trafficLevel;
   const panel = document.createElement('fieldset');
   panel.hidden = true;
   panel.innerHTML = `<legend>Race room</legend>
@@ -127,9 +139,8 @@ function createIpxRoomControls(module, toolbar, log, playerCreatesRoom = false, 
       nameDialog.close();
     };
   }
-  if (namedRooms) {
-    create.style.display = 'none';
-    module._nfs_ipx17d_named_room_frontend();
+  if (namedRooms) create.style.display = 'none';
+  if (namedRooms && !nativeJoin) {
     const joinDialog = document.createElement('dialog');
     joinDialog.id = 'room-join-dialog';
     joinDialog.innerHTML = `<form><label>Room <select required></select></label>
@@ -192,11 +203,14 @@ function createIpxRoomControls(module, toolbar, log, playerCreatesRoom = false, 
   };
   if (nativeSettings) {
     module.requestNativeRoomSetting = (op, value) => {
+      if (racing && roomRestart && !end.hidden && op === 8 && value === 0) request(op);
       if (!racing && ((op === 2 && (value === 0 || value === 3))
           || (op === 3 && (value === 0 || value === 1)) || (op === 4 && value === 0)
           || (op === 32 && value >= 0 && value <= 3)
           || (op === 33 && value >= 0 && value < 53)
-          || (op >= 34 && op <= 39 && (value === 0 || value === 1)))) request(op, value);
+          || (op >= 34 && op <= 39 && (value === 0 || value === 1))
+          || (lobbyTraffic && op === trafficRequest && Number.isInteger(value) && value >= 0 && value < 5)))
+        request(op, value);
     };
   } else {
     track.onchange = () => request(3, Number(track.value));
@@ -231,6 +245,22 @@ function createIpxRoomControls(module, toolbar, log, playerCreatesRoom = false, 
       timer = setInterval(() => request(1), 800);
     },
     receive(bytes) {
+      if (lobbyTraffic && !racing && bytes.length === 5) {
+        if (bytes[2] === trafficState && bytes[3] === 0 && bytes[4] < 5) {
+          module._nfs_ipx18b_lobby_traffic(bytes[4]);
+          if (trafficLevel !== bytes[4]) log('[ipx-lobby-traffic]', 'level=' + bytes[4]);
+          trafficLevel = bytes[4];
+          return;
+        }
+        if (bytes[2] === trafficResult) {
+          status.textContent = bytes[4] & 0x80 ? 'Traffic setting accepted.'
+            : bytes[4] === 1 ? 'Only the room creator can change traffic.'
+            : bytes[4] === 2 ? 'Waiting for the dedicated host to confirm traffic.'
+            : 'That traffic setting is unavailable.';
+          log('[ipx-lobby-traffic-result]', 'result=' + bytes[4]);
+          return;
+        }
+      }
       if (nativeSettings && !racing && (transportState === 2 || lastStatus) && bytes.length === 5) {
         if (bytes[2] === 56 && bytes[4] < 64) {
           module._nfs_ipx18b_lobby_assists(bytes[4]);
@@ -256,6 +286,11 @@ function createIpxRoomControls(module, toolbar, log, playerCreatesRoom = false, 
         log('[room-create-ready]', formatNode(node));
         return;
       }
+      if (roomRestart && bytes.length === 5 && bytes[2] === 24 && racing) {
+        status.textContent = bytes[4] === 5 ? 'Restarting the race.' : 'Restart is unavailable.';
+        log('[ipx18b-room-restart]', 'result=' + bytes[4]);
+        return;
+      }
       if (playerCreatesRoom && bytes.length === 5 && bytes[2] === 23 && bytes[3] === endRequest) {
         clearTimeout(endTimeout);
         endRequest = 0;
@@ -265,6 +300,10 @@ function createIpxRoomControls(module, toolbar, log, playerCreatesRoom = false, 
       }
       if (playerCreatesRoom && bytes.length === 5 && bytes[2] === 22 && bytes[3] === 0) {
         const state = bytes[4];
+        if (lobbyTraffic && state === 0 && trafficLevel !== undefined) {
+          trafficLevel = undefined;
+          module._nfs_ipx18b_lobby_traffic(0);
+        }
         if (namedRooms && state === 0 && (transportState || lastStatus || racing))
           module._nfs_ipx17d_select_room(0, 0);
         transportState = state;
@@ -278,6 +317,7 @@ function createIpxRoomControls(module, toolbar, log, playerCreatesRoom = false, 
         confirmEnd = false;
         end.textContent = 'End race for everyone';
         racing = false;
+        if (roomRestart) module._nfs_ipx18b_restart_owner(0);
         setSettingsAvailability(false, false);
         if (nativeSettings) module._nfs_ipx18b_lobby_status(0);
         status.textContent = state === 0 ? 'No race room.' :
@@ -290,6 +330,7 @@ function createIpxRoomControls(module, toolbar, log, playerCreatesRoom = false, 
           racing = true;
           create.hidden = true;
           end.hidden = bytes[2] !== 20;
+          if (roomRestart) module._nfs_ipx18b_restart_owner(Number(!end.hidden));
           setSettingsAvailability(false, false);
           if (nativeSettings) module._nfs_ipx18b_lobby_status(0);
           status.textContent = 'Race started.';
@@ -332,6 +373,7 @@ function createIpxRoomControls(module, toolbar, log, playerCreatesRoom = false, 
     panel.hidden = true;
     send = undefined;
     if (nativeSettings) module._nfs_ipx18b_lobby_status(0);
+    if (roomRestart) module._nfs_ipx18b_restart_owner(0);
   },
   };
 }

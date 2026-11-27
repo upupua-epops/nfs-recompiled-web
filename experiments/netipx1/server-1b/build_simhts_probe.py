@@ -619,8 +619,11 @@ def instrument_dedicated_command_clock(source, read_pe):
     edit(0x4c4ab5, "5d", "    if (ipx17a::observeActiveWorld(app, cpu))\n"
                          "        ::stopDedicatedRacePrefix(app, cpu, 0x4c4ab5);\n")
     edit(0x4c54ae, "66833ddc227a0000", "    ipx17a::observeRaceVacancy(app, cpu);\n")
-    edit(0x4c4c0c, "e80f0b0000", "    ::supplyCreatorRoomEnd(app, cpu);\n"
-                                "    ipx17a::supplyVacantRoomAction(app, cpu);\n")
+    frame = "    cpu.esp -= 4;\n    sub_4c5720(app, cpu);\n    if (cpu.terminate) return;"
+    edit(0x4c4c0c, "e80f0b0000", original=frame, replacement=(
+        "    {\n        const bool restart = ::supplyCreatorRoomPause(app, cpu);\n"
+        "        netipx1::DedicatedRestartScope scope(cpu, restart);\n"
+        "        ipx17a::supplyVacantRoomAction(app, cpu);\n" + frame + "\n    }"))
     frame = "    cpu.esp -= 4;\n    sub_4ceae0(app, cpu);\n    if (cpu.terminate) return;"
     edit(0x4c4a8d, "e84ea00000", original=frame, replacement=(
         "    {\n        const bool observeResult = ipx17a::watchControlledResult(app, cpu);\n" + frame +
@@ -1763,7 +1766,7 @@ def main():
                     raise ValueError("unexpected race speech call")
                 source = ('#include "ipx17a_role_boundary.h"\n'
                           'void stopDedicatedRacePrefix(win32::WinApplication*, x86::CPU&, uint32_t);\n'
-                          'void supplyCreatorRoomEnd(win32::WinApplication*, x86::CPU&);\n'
+                          'bool supplyCreatorRoomPause(win32::WinApplication*, x86::CPU&);\n'
                           + source.replace(speech, "    {\n        ipx17a::RaceSpeechScope scope(cpu);\n"
                                            + speech + "    }\n"))
                 for pc, raw in ((0x4c60f6, "a1f4d46f00"), (0x4c6253, "e8f803feff"),

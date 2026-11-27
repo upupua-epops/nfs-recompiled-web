@@ -155,10 +155,12 @@ inline void observePlacement(win32::WinApplication* app, const x86::CPU& cpu) {
         if (!win32::MemMap::containsRange(config, 0x20))
             return;
         std::printf("[ipx18a-pursuit-placement] machine=%u localRow=%d row=%u worldIndex=%u model=%u "
-                    "configFlags=%x worldFlags=%x segment=%u policeHumans=%u\n",
+                    "configFlags=%x worldFlags=%x segment=%u policeHumans=%u x=%.6f y=%.6f z=%.6f\n",
                     unsigned(app->getMemory<uint16_t>(0x7a2278)), int32_t(word(app, 0x6fd4f4)),
                     row, word(app, car + 0x1f0), word(app, config + 0x14), word(app, config + 0x18),
-                    word(app, car + 0x200), word(app, car + 8), word(app, 0x6fd51c));
+                    word(app, car + 0x200), word(app, car + 8), word(app, 0x6fd51c),
+                    double(app->getMemory<float>(car + 0x98)), double(app->getMemory<float>(car + 0x9c)),
+                    double(app->getMemory<float>(car + 0xa0)));
         const unsigned racers = ipx17b::pursuitGridRows(app);
         if (racers && row < racers && !(word(app, car + 0x200) & 0x20))
             std::printf("[pursuit-grid] machine=%u racers=%u row=%u slot=%u segment=%u lateral=%d forward=%d\n",

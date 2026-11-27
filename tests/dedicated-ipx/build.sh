@@ -22,7 +22,7 @@ host_traffic_args=()
 case "${NET_IPX_PURSUIT_RUSH:-0}" in
   0) ;;
   1) traffic_storage=ON; host_traffic_args=(--ipx-traffic-storage)
-     export NET_IPX_DEDICATED_PORT=8074 ;;
+     export NET_IPX_DEDICATED_PORT="${NET_IPX_DEDICATED_PORT:-8074}" ;;
   *) exit 2 ;;
 esac
 case "$target" in

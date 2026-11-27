@@ -77,7 +77,8 @@ class Client {
   constructor(name, port, players) {
     this.name = name;
     this.players = players;
-    this.expanded = port === 8067 && process.env.NFS_IPX17B_PLAYERS === String(players);
+    this.expanded = [8067, 8076].includes(port) && process.env.NFS_IPX17B_PLAYERS === String(players);
+    this.restartTrial = this.expanded && port === 8076;
     this.wideLobby = this.expanded || port === 8064 && process.env.NFS_IPX17A_WIDE_LOBBY === '1';
     this.deferredReady = this.wideLobby || players === 9 || process.env.NFS_IPX16C === '1';
     this.state = 'discover';
@@ -345,6 +346,10 @@ class Client {
       this.expected.unshift(9, 1, 8);
       this.awaiting = this.expected[0];
     }
+    if (this.restartTrial && this.state === 'pause' && phase === 10 && this.awaiting === 32) {
+      this.expected.unshift(10, 5, 6, 8);
+      this.awaiting = this.expected[0];
+    }
     if (phase !== this.awaiting) throw Error(`phase ${phase} while waiting for ${this.awaiting}`);
     if (phase === 1 && this.phases.length === 0)
       this.data(playerRecord(this.slot, this.name, true));
@@ -367,6 +372,14 @@ class Client {
     this.awaiting = this.expected[0];
     this.phases.push(phase);
     this.log('phase', {phase, credits: this.credit});
+    if (phase === 10) {
+      // The native restart rejoins the prefill and phase 5/6 path. Keep
+      // this socket, its reliable sequences, roster and configuration.
+      this.state = 'restart';
+      this.credit = 0;
+      this.pauseTarget = 0;
+      this.previousAggregateAxes = 0;
+    }
     if (phase === 6) {
       this.state = 'race';
       this.nextCommand = performance.now() + 31.25;
@@ -423,7 +436,7 @@ if (require.main === module) {
   const [name, port, players] = process.argv.slice(2);
   const testPort = Number(process.env.NFS_IPX_TEST_PORT ?? 8058);
   const wider = process.env.NFS_IPX17A_WIDE_LOBBY === '1';
-  const expanded = testPort === 8067 && process.env.NFS_IPX17B_PLAYERS === players;
+  const expanded = [8067, 8076].includes(testPort) && process.env.NFS_IPX17B_PLAYERS === players;
   const validExpanded = expanded && [8, 9, 10, 12, 16].includes(Number(players)) &&
     /^Bot(?:[1-9]|1[0-6])$/.test(name ?? '') && Number(name.slice(3)) <= Number(players) && Number(port) === testPort;
   if (!validExpanded && (wider ? !/^Bot[1-9]$/.test(name ?? '') || testPort !== 8064 || Number(port) !== testPort || Number(players) !== 9

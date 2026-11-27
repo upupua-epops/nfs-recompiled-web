@@ -95,7 +95,7 @@ function createLab({ profile = 'control', port = 0, deferred = false, origins = 
       ...session,
       message(client, packet) {
         if (roomFrames?.receive(client, packet, peers, output)) return;
-        roomFrames?.beforeNative?.(client, packet, peers);
+        roomFrames?.beforeNative?.(client, packet, peers, output);
         source = client;
         routes = 0;
         try {

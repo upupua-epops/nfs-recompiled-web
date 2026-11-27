@@ -1,7 +1,7 @@
 """Keep the native lobby widgets while routing dedicated room actions to the HOST."""
 
 
-PARTS = ('nfs3hp.11.cpp', 'nfs3hp.18.cpp')
+PARTS = ('nfs3hp.11.cpp', 'nfs3hp.18.cpp', 'nfs3hp.14.cpp', 'nfs3hp.30.cpp')
 
 
 def instrument(source, part, read_pe):
@@ -62,10 +62,25 @@ def instrument(source, part, read_pe):
                  '        (app->getMemory<x86::reg32>(0x6fd3b8) == 0 ||\n'
                  '         app->getMemory<x86::reg32>(0x6fd3b8) == 3))\n'
                  f'        goto L_0x{enabled:08x};\n')
+        edit(0x4402cf, '833db8d36f0000',
+             '    if (netipx1::refreshNativeRoomTrafficButton(app, cpu, cpu.eax)) goto L_0x004402e2;\n')
+        edit(0x4402f8, '833db8d36f0000',
+             '    if (netipx1::refreshNativeRoomTrafficValue(app, cpu, cpu.ecx)) goto L_0x00440369;\n')
         edit(0x440413, '740d', original=(
             '    if (cpu.flags.zf)\n',
-            '    if (cpu.flags.zf && !netipx1::applyNativeRoomAssistState(app, cpu))\n'))
+            '    if (cpu.flags.zf && !netipx1::applyNativeRoomAssistState(app, cpu) &&\n'
+            '        !netipx1::nativeRoomTrafficNeedsRefresh(app, cpu))\n'))
         return source  # The dedicated profile already includes guest.h.
+
+    if part == 'nfs3hp.14.cpp':
+        # EA's original pause button, including the native confirmation dialog.
+        edit(0x44cf32, '668148040110',
+             '    if (netipx1::showNativeRoomRestart(app, cpu, cpu.eax)) goto L_0x0044cf47;\n')
+        return '#include "guest.h"\n' + source
+
+    if part == 'nfs3hp.30.cpp':
+        edit(0x4c4c0c, 'e80f0b0000', '    netipx1::routeNativeRoomRestart(app, cpu);\n')
+        return '#include "guest.h"\n' + source
 
     # The button and both list renderers get the actual live widget. Its
     # original disabled bit controls focus, hover, and input dispatch.
@@ -73,6 +88,19 @@ def instrument(source, part, read_pe):
         edit(pc, '53', f'    netipx1::refreshNativeRoomControl(app, cpu, cpu.eax, {offset:#x});\n')
     for pc, offset in ((0x461270, 0x10), (0x4624a0, 0x60), (0x463ff0, 0x64)):
         edit(pc, '51', f'    netipx1::traceNativeRoomControl(app, cpu, cpu.eax, {offset:#x}, cpu.bx);\n')
+
+    # Substitute only the title in the button's native text buffer, and
+    # intercept its Enter action before it can open the Driving Assist menu.
+    edit(0x4609c0, '8b45ec',
+         '    netipx1::drawNativeRoomTraffic(app, cpu,\n'
+         '        app->getMemory<x86::reg32>(cpu.ebp - 0x14), cpu.ebp - 0x14c);\n'
+         '    netipx1::drawNativeRoomRestart(app, cpu,\n'
+         '        app->getMemory<x86::reg32>(cpu.ebp - 0x14), cpu.ebp - 0x14c);\n')
+    edit(0x461279, '89c1',
+         '    if (netipx1::handleNativeRoomTraffic(app, cpu, cpu.eax, cpu.bx)) {\n'
+         '        cpu.ebx = 0;\n'
+         '        goto L_0x004613d2;\n'
+         '    }\n')
 
     # The native racenow drawer already has a Start label and an enabled
     # branch. Reuse them with dedicated room readiness instead of host role.

@@ -12,6 +12,7 @@ export NET_IPX_PROJECT_INPUTS="$stable/inputs"
 export NET_IPX_CLIENT_REFERENCE="$stable/inputs/client-template.json"
 export NET_IPX_PURSUIT_RUSH=1 NET_IPX_DEDICATED_PORT=8074 NET_IPX_BUILD_JOBS=4
 export NET_IPX_VOICE_SDK="${NET_IPX_VOICE_SDK:?Set the pinned LiveKit browser SDK path}"
+export PYTHONPATH="$stable/inputs/python"
 set +u
 . "$sdk/emsdk_env.sh"
 set -u

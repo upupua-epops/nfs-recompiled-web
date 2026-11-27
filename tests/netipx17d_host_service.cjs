@@ -10,8 +10,8 @@ function hostService({ wasm, evidence, key, port, log, maxRooms = 1, legacyRoomR
                        traffic = 'off', lobbyTraffic = false, roomRestart = false }) {
   const trafficPool = trafficPools.get(traffic);
   if (trafficPool === undefined || (trafficPool && (port !== 8074 || legacyRoomRoster)) ||
-      (lobbyTraffic && (![8074, 8075, 8076, 8077, 8078].includes(port) || legacyRoomRoster || trafficPool !== 0)) ||
-      (roomRestart && (![8074, 8076, 8077, 8078].includes(port) || !lobbyTraffic)))
+      (lobbyTraffic && (![8074, 8075, 8076, 8077, 8078, 8079].includes(port) || legacyRoomRoster || trafficPool !== 0)) ||
+      (roomRestart && (![8074, 8076, 8077, 8078, 8079].includes(port) || !lobbyTraffic)))
     throw Error('Unsupported dedicated traffic profile');
   const checkout = path.resolve(__dirname, '..');
   const project = process.env.NET_IPX_PROJECT_INPUTS || path.resolve(checkout, '../../..');

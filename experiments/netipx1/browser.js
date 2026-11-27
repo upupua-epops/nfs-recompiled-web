@@ -20,7 +20,7 @@ function connectNetIpx(module, url, log, room = null, legacyRoomRoster = false) 
     }
     const enableLobby = legacyRoomRoster ? module._nfs_ipx16b_enable : module._nfs_ipx17a_lobby_capacity_enable;
     if (dedicatedLobby && (endpoint.protocol !== 'ws:' || endpoint.hostname !== '127.0.0.1' ||
-        !(expandedLobby ? ['8067', '8068', '8069', '8074', '8075', '8076', '8077', '8078'].includes(endpoint.port) : endpoint.port === '8064') ||
+        !(expandedLobby ? ['8067', '8068', '8069', '8074', '8075', '8076', '8077', '8078', '8079'].includes(endpoint.port) : endpoint.port === '8064') ||
         (legacyRoomRoster && (!expandedLobby || !room)) ||
         typeof enableLobby !== 'function' || !enableLobby())) {
       reject(new Error('Dedicated IPX requires the matching loopback profile'));

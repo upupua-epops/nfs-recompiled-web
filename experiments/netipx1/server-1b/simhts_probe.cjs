@@ -610,7 +610,7 @@ runtime.onRuntimeInitialized = async () => {
         const wideLobby = ipx17a && process.env.NET_IPX_17A_WIDE_LOBBY === '1';
         const expandedEndpoint = (['8067', '8068', '8069', '8074'].includes(url.port) ||
             (runtime.ipx18bLobbyTraffic && url.port === '8075') ||
-            (runtime.ipx18bRoomRestart && ['8076', '8077', '8078'].includes(url.port))) && url.pathname === '/netipx1/ipx17b';
+            (runtime.ipx18bRoomRestart && ['8076', '8077', '8078', '8079'].includes(url.port))) && url.pathname === '/netipx1/ipx17b';
         const legacyRoomRoster = ipx17a && !wideLobby && !!runtime.ipx17dRoomName &&
             process.env.NET_IPX_17D_LEGACY_ROOM_ROSTER === '1' && expandedEndpoint;
         if (wideLobby)

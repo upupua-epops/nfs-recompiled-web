@@ -36,7 +36,7 @@ python3 -B scripts/package-dedicated-voice.py linux-x64 /ruta/a/paquete \
 ```
 
 Usa `macos-arm64` con el runtime correspondiente. `--preview` prepara el mismo
-binario para los puertos aislados 8014 y 8078 y sustituye el enlace en la respuesta
+binario para los puertos aislados 8014 y 8079 y sustituye el enlace en la respuesta
 del servidor. Para un smoke test de persistencia usa el parámetro
 `storageTestRoot=/nfs3-storage-test-voice` en el origen aislado. Las salas
 dedicadas siempre usan MEMFS.

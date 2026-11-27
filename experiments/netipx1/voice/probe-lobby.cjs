@@ -7,7 +7,7 @@ const path = require('node:path');
 const { setTimeout: delay } = require('node:timers/promises');
 
 const [port, log, evidence] = process.argv.slice(2);
-assert(['8074', '8078'].includes(port));
+assert(['8074', '8078', '8079'].includes(port));
 const room = 'StableCheck';
 const socket = new WebSocket('ws://127.0.0.1:' + port + '/netipx1/ipx17b');
 socket.binaryType = 'arraybuffer';

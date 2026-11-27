@@ -116,7 +116,7 @@ def main():
         shutil.copytree(args.resources / name, destination / 'assets' / name)
     write(destination / 'settings.json', {
         'mainPort': 8014 if args.preview else 8001,
-        'roomsPort': 8078 if args.preview else 8074,
+        'roomsPort': 8079 if args.preview else 8074,
         'livekitHttpPort': 7920, 'livekitUdpPort': 7922, 'voiceStartupMs': 12000,
     })
     write(destination / 'release.json', {

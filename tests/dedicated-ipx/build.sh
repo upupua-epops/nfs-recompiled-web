@@ -42,7 +42,8 @@ case "$target" in
     voice=OFF
     if [[ -n "${NET_IPX_VOICE_SDK:-}" ]]; then
       voice=ON
-      test "$(shasum -a 256 < "$NET_IPX_VOICE_SDK" | cut -d ' ' -f1)" = +        "$(cat experiments/netipx1/voice/browser-sdk.sha256)"
+      sdk_digest="$(shasum -a 256 < "$NET_IPX_VOICE_SDK" | cut -d ' ' -f1)"
+      test "$sdk_digest" = "$(cat experiments/netipx1/voice/browser-sdk.sha256)"
     fi
     emcmake cmake -S . -B "$output" -G Ninja -DCMAKE_BUILD_TYPE=Release \
       -DNFS3_VARIANT=modern -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \

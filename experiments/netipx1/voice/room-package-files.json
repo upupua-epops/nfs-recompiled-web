@@ -1,0 +1,39 @@
+{
+  "sources": [
+    "experiments/net1/relay.cjs",
+    "experiments/net4d1b/resources.cjs",
+    "experiments/netipx1/browser.js",
+    "experiments/netipx1/relay.cjs",
+    "experiments/netipx1/server-1b/col_validation.cjs",
+    "experiments/netipx1/server-1b/ipx17c_clock_trace.cjs",
+    "experiments/netipx1/server-1b/simhts_probe.cjs",
+    "experiments/netipx1/voice/native-voice-bridge.cjs",
+    "experiments/netipx1/voice/room-package-files.json",
+    "experiments/netipx1/voice/voice-proximity.cjs",
+    "experiments/netipx1/voice/voice-routing.cjs",
+    "experiments/netipx1/voice/voice.cjs",
+    "tests/netipx17a_room_frames.cjs",
+    "tests/netipx17d_host_service.cjs",
+    "tests/netipx17d_named_rooms.cjs",
+    "tests/netipx7_loopback.cjs",
+    "tests/netipx8d_preview.cjs"
+  ],
+  "runtime": [
+    "service",
+    "service.cjs",
+    "settings.json",
+    "bin/node",
+    "bin/livekit-server",
+    "build/ipx17b-host-release/simhts_probe.js",
+    "build/ipx17b-host-release/simhts_probe.wasm",
+    "build/ipx17b-client-release/build-info.json",
+    "build/ipx17b-client-release/web-build-id.txt",
+    "main/build-info.json",
+    "assets/game/asset-manifest.json",
+    "assets/hometown/SIMHTS.DAT",
+    "assets/hometown/TR00.COL",
+    "assets/hometown/TR00.CCM",
+    "assets/hometown/TR00.FRD",
+    "assets/hometown/TR000.QFS"
+  ]
+}

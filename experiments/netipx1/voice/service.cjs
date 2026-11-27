@@ -9,6 +9,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { setTimeout: delay } = require('node:timers/promises');
 const { configFromFile, roomService } = require('./experiments/netipx1/voice/voice.cjs');
+const roomFiles = require('./experiments/netipx1/voice/room-package-files.json');
 
 const root = __dirname;
 const run = path.join(root, 'run');
@@ -28,6 +29,15 @@ async function verify() {
       [at('main/build-info.json'), path.join(client, 'build-info.json')]
         .some(file => json(file).revision !== release.revision))
     throw Error('Platform or revision mismatch');
+  const required = [...roomFiles.sources, ...roomFiles.runtime];
+  for (const { path } of json(at('assets/game/asset-manifest.json')))
+    required.push('assets/game/' + path);
+  for (const folder of ['main', 'build/ipx17b-client-release'])
+    for (const name of Object.keys(json(at(folder + '/build-info.json')).artifacts))
+      required.push(folder + '/' + name);
+  for (const name of required)
+    if (!Object.hasOwn(release.files, name) || !fs.statSync(at(name), { throwIfNoEntry: false })?.isFile())
+      throw Error('Missing room package file: ' + name);
   for (const [name, wanted] of Object.entries(release.files)) {
     const file = at(name);
     if (!file.startsWith(root + path.sep) || fs.realpathSync(file) !== file)

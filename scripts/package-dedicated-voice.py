@@ -21,23 +21,6 @@ RUNTIMES = {
         'livekit-server': '85a58024d9b36542712514e0e926c0adb74f6182bcb19a664b9d9eb98ad01b52',
     },
 }
-SOURCES = (
-    'experiments/net1/relay.cjs',
-    'experiments/net4d1b/resources.cjs',
-    'experiments/netipx1/relay.cjs',
-    'experiments/netipx1/server-1b/col_validation.cjs',
-    'experiments/netipx1/server-1b/ipx17c_clock_trace.cjs',
-    'experiments/netipx1/server-1b/simhts_probe.cjs',
-    'experiments/netipx1/voice/native-voice-bridge.cjs',
-    'experiments/netipx1/voice/voice-proximity.cjs',
-    'experiments/netipx1/voice/voice-routing.cjs',
-    'experiments/netipx1/voice/voice.cjs',
-    'tests/netipx17a_room_frames.cjs',
-    'tests/netipx17d_host_service.cjs',
-    'tests/netipx17d_named_rooms.cjs',
-    'tests/netipx7_loopback.cjs',
-    'tests/netipx8d_preview.cjs',
-)
 
 
 def digest(file):
@@ -51,6 +34,17 @@ def read(file):
 
 def write(file, value):
     file.write_text(json.dumps(value, indent=2) + '\n')
+
+
+def check_room_files(root, contract):
+    required = [*contract['sources'], *contract['runtime']]
+    for name in required:
+        if not (root / name).is_file():
+            raise ValueError(f'Missing room package file: {name}')
+    for row in read(root / 'assets/game/asset-manifest.json'):
+        name = 'assets/game/' + row['path']
+        if not (root / name).is_file():
+            raise ValueError(f'Missing room asset: {name}')
 
 
 def copy_artifacts(source, destination, revision, shared_data=None):
@@ -90,6 +84,7 @@ def main():
         if digest(args.runtime / 'bin' / name) != expected:
             parser.error(f'Unexpected {name} digest for {args.target}')
 
+    contract = read(VOICE / 'room-package-files.json')
     destination = args.destination
     destination.mkdir()
     copy_artifacts(build / f'main-{version}', destination / 'main', revision)
@@ -99,7 +94,7 @@ def main():
     host.mkdir()
     for name in ('simhts_probe.js', 'simhts_probe.wasm'):
         shutil.copy2(build / f'ipx17b-host-{version}' / name, host / name)
-    for name in SOURCES:
+    for name in contract['sources']:
         target = destination / name
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / name, target)
@@ -119,6 +114,7 @@ def main():
         'roomsPort': 8079 if args.preview else 8074,
         'livekitHttpPort': 7920, 'livekitUdpPort': 7922, 'voiceStartupMs': 12000,
     })
+    check_room_files(destination, contract)
     write(destination / 'release.json', {
         'target': args.target, 'revision': revision,
         'files': {p.relative_to(destination).as_posix(): digest(p)

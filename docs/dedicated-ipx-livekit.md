@@ -25,6 +25,8 @@ localmente. Proporciona también el UMD de LiveKit Client 2.25.0 y la distribuci
 local de Node 24.19.0 y LiveKit Server 1.13.11 para la arquitectura del paquete.
 La compilación verifica el SHA-256 del UMD y el empaquetador verifica los binarios
 de ejecución. El repositorio contiene la receta y el código del servicio.
+La receta verifica el manifiesto del control de colisiones archivado y usa su
+ruta en la copia de trabajo del manifiesto del driver.
 
 ```sh
 export NFS_VOICE_BASE=/ruta/a/stable-6984d07

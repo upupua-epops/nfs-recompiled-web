@@ -26,6 +26,25 @@ mkdir -p "$inputs"
 for source in glide3-graphics-defaults-profile-v1 modern-glide3-driver-generation-1080-v1; do
   cp -Rp "$stable/inputs/build/$source" "$inputs/"
 done
+# The driver records the original absolute audit path. Bind only the private
+# copy of its metadata to the archived control with the same manifest digest.
+"$python" -B - "$inputs/modern-glide3-driver-generation-1080-v1/generation-info.json" \
+  "$stable/inputs/build/modern-fog-menu-v2/disassembly_modern" <<'PY'
+from hashlib import sha256
+import json
+from pathlib import Path
+import sys
+
+manifest, control = (Path(value).resolve() for value in sys.argv[1:])
+info = json.loads(manifest.read_text())
+audit = info['collisionAudit']
+content = (control / 'generation-info.json').read_bytes()
+actual = {'size': len(content), 'sha256': sha256(content).hexdigest()}
+if actual != audit['controlManifest']:
+    raise SystemExit('The archived collision control manifest differs from the driver audit')
+audit['controlGeneration'] = str(control)
+manifest.write_text(json.dumps(info, indent=2) + '\n')
+PY
 mkdir "$inputs/reference"
 for name in nfs3hp.html nfs3hp.js nfs3hp.wasm nfs3hp.data nfs3hp.html.symbols build-info.json; do
   cp -p "$stable/main/$name" "$inputs/reference/"

@@ -15,8 +15,10 @@ function hostService({ wasm, evidence, key, port, log, maxRooms = 1, legacyRoomR
     throw Error('Unsupported dedicated traffic profile');
   const checkout = path.resolve(__dirname, '..');
   const project = process.env.NET_IPX_PROJECT_INPUTS || path.resolve(checkout, '../../..');
-  const data = path.join(project, 'local/web-data-glide3-five-fog-v1');
-  const track = path.join(project, 'local/resource-audit-egqtxajs/original-cd-files/GAMEDATA/TRACKS/TRK000');
+  const assets = process.env.NET_IPX_ROOM_ASSETS;
+  const data = assets ? path.join(assets, 'game') : path.join(project, 'local/web-data-glide3-five-fog-v1');
+  const track = assets ? path.join(assets, 'hometown')
+    : path.join(project, 'local/resource-audit-egqtxajs/original-cd-files/GAMEDATA/TRACKS/TRK000');
   mkdirSync(evidence, { recursive: true, mode: 0o700 });
   const processes = new Map();
   let sequence = 0;

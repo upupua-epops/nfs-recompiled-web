@@ -616,7 +616,8 @@ def instrument_dedicated_command_clock(source, read_pe):
     edit(0x4c61ce, "e80dfffdff", original=frame,
          replacement=frame + "\n    if (ipx17a::completedClockProbe(app, cpu))\n"
                              "        ::stopDedicatedRacePrefix(app, cpu, 0x4c61d3);")
-    edit(0x4c4ab5, "5d", "    if (ipx17a::observeActiveWorld(app, cpu))\n"
+    edit(0x4c4ab5, "5d", "    ::observeDedicatedVoicePresence(app, cpu);\n"
+                         "    if (ipx17a::observeActiveWorld(app, cpu))\n"
                          "        ::stopDedicatedRacePrefix(app, cpu, 0x4c4ab5);\n")
     edit(0x4c54ae, "66833ddc227a0000", "    ipx17a::observeRaceVacancy(app, cpu);\n")
     frame = "    cpu.esp -= 4;\n    sub_4c5720(app, cpu);\n    if (cpu.terminate) return;"
@@ -1349,6 +1350,14 @@ def main():
                         raise ValueError("ambiguous native FRD material assignment")
                     source = source.replace(assoc, "    frdprobe::observeLin5Assignment(app, cpu);\n" + assoc)
                     includes += '#include "frd_sfx_observer.h"\n'
+            if unit == 5 and args.sfx_material:
+                finish_shpi = "    // 0041dc90  a154d85d00"
+                if (source.count(finish_shpi) != 1 or read_pe(0x41dc8b, 5).hex() != "e880feffff" or
+                        read_pe(0x41dc90, 5).hex() != "a154d85d00"):
+                    raise ValueError("unexpected end of Hometown SHPI descriptor initialization")
+                source = source.replace(finish_shpi,
+                                        "    frdprobe::initializeUnusedHometownDescriptors(app, cpu);\n" +
+                                        finish_shpi)
             observed.write_text(includes + source.replace(marker, f"    {witness}\n" + marker))
             objects = [obj for obj in objects if obj.name != f"nfs3hp.{unit}.cpp.o"]
             observed_sources.append(observed)
@@ -1474,9 +1483,22 @@ def main():
             seed_unit.write_text(instrument_comparison_setup(texts[20], read_pe, 20))
             command.remove(next(obj for obj in objects if obj.name == "nfs3hp.20.cpp.o"))
             command.insert(-2, seed_unit)
+        for site, raw in ((0x4a3ed7, 'e8d4f3fcff'), (0x4a3edc, '8945e0'), (0x4a3ef9, '8945e0')):
+            marker = f"    // {site:08x}  {raw} "
+            if source.count(marker) != 1 or read_pe(site, len(raw) // 2).hex() != raw:
+                raise ValueError(f"Unexpected Results probe frontend boundary {site:x}")
+            source = source.replace(marker, f"    observeVoiceNativeResults(app, cpu, {site:#x});\n" + marker)
+        results_call = ("    // 004a3ed7  e8d4f3fcff             -call 0x4732b0\n"
+                        "    cpu.esp -= 4;\n    sub_4732b0(app, cpu);")
+        if source.count(results_call) != 1:
+            raise ValueError("Unexpected Results frontend call")
+        source = source.replace(results_call, "    {\n    frdprobe::OriginalFrontend frontend(app, cpu);\n"
+                                "    frdprobe::ResultsFrontendProbe results(cpu);\n"
+                                + results_call + "\n    }")
+        source = 'void observeVoiceNativeResults(win32::WinApplication*, const x86::CPU&, unsigned);\n' + source
         lobby_source.write_text(
             '#include <nfs3hp.h>\n'
-            '#include "world_presentation_observer.h"\n'
+            '#include "scene_emission_scope.h"\n'
             'bool nativeLobbyBeforeSetup(win32::WinApplication*, x86::CPU&);\n'
             + source)
         command.remove(next(obj for obj in objects if obj.name == "nfs3hp.26.cpp.o"))
@@ -1492,8 +1514,65 @@ def main():
                 patched = output / f"nfs3hp.{unit}.pause_keys.cpp"
                 source = '#include "pause_surface_observer.h"\n' + source.replace(
                     marker, f"    frdprobe::observePauseKeyPath(app, cpu, {site:#x});\n" + marker)
+                if unit == 15:
+                    for site, raw in ((0x44e4f4, 'e817850500'), (0x44e4f9, '5d'), (0x44e600, '55'), (0x44e62c, '85c0'), (0x44e635, 'b80b000000'), (0x44e550, '53'), (0x44e510, '55'), (0x44e53b, 'e880ffffff')):
+                        marker = f"    // {site:08x}  {raw} "
+                        if source.count(marker) != 1 or read_pe(site, len(raw) // 2).hex() != raw:
+                            raise ValueError(f"Unexpected Results summary boundary {site:x}")
+                        source = source.replace(marker, f"    observeVoiceNativeResults(app, cpu, {site:#x});\n" + marker)
+                    source = source.replace('#include "pause_surface_observer.h"\n',
+                        '#include "pause_surface_observer.h"\n'
+                        'void observeVoiceNativeResults(win32::WinApplication*, const x86::CPU&, unsigned);\n', 1)
+                if unit == 15:
+                    summary = ("    // 0044e4f4  e817850500             -call 0x4a6a10\n"
+                               "    cpu.esp -= 4;\n    sub_4a6a10(app, cpu);\n    if (cpu.terminate) return;")
+                    if source.count(summary) != 1 or read_pe(0x44e4f4, 5).hex() != "e817850500":
+                        raise ValueError("Expected the original HOST Summary33 call")
+                    source = '#include "guest.h"\n' + source.replace(summary,
+                        "    {\n    netipx1::BarrierScope scope(app, cpu, 0x44e4f4);\n" + summary + "\n    }")
                 if args.separate_frontend_emission and unit == 14:
                     source = wrap_frontend_presentation(source, read_pe)
+                    for site, encoding in ((0x44b224, "2bb74400"), (0x44b740, "e8ebf2ffff"),
+                                           (0x44aa9b, "e850faffff"), (0x44aaa0, "e89be60800")):
+                        if read_pe(site, len(encoding) // 2).hex() != encoding:
+                            raise ValueError(f"Unexpected Results fade opcode at {site:x}")
+                    fade = ("    // 0044b740  e8ebf2ffff             -call 0x44aa30\n"
+                            "    cpu.esp -= 4;\n    sub_44aa30(app, cpu);\n    if (cpu.terminate) return;")
+                    draw = ("    // 0044aa9b  e850faffff             -call 0x44a4f0\n"
+                            "    cpu.esp -= 4;\n    sub_44a4f0(app, cpu);\n    if (cpu.terminate) return;")
+                    if source.count(fade) != 1 or source.count(draw) != 1:
+                        raise ValueError("Expected one native Results fade and draw")
+                    source = source.replace(fade, "    {\n    frdprobe::ResultsExitFade fade(app, cpu);\n"
+                                            + fade + "\n    }")
+                    source = source.replace(draw, r"""    {
+    frdprobe::FrontendSceneEmission frontend(app, cpu,
+        frdprobe::resultsFadingOut && frdprobe::resultsFrontendCpu == &cpu);
+    static thread_local unsigned reports = 0;
+    const bool witnessed = frdprobe::resultsFadingOut && reports < 4;
+    if (witnessed)
+        std::printf("[voice-results-exit-fade] site=44aa9b active=%u page=%x at=%.3f\n",
+                    unsigned(frontend.active), uint32_t(cpu.eax), emscripten_get_now());
+""" + draw + r"""
+    if (witnessed) {
+        ++reports;
+        std::printf("[voice-results-exit-fade] site=44aaa0 triangles=%u phase=%u at=%.3f\n",
+                    frdprobe::preparedTriangles, uint32_t(app->getMemory<uint32_t>(0x7a22e4)),
+                    emscripten_get_now());
+    }
+    }""")
+                    for site, raw in ((0x44b452, "b801000000"), (0x44a35d, "ff5730"),
+                                      (0x44b483, "8945f0"), (0x44f433, "e80836ffff")):
+                        if read_pe(site, len(raw) // 2).hex() != raw:
+                            raise ValueError(f"Unexpected Results input {site:x}")
+                    marker = "    // 0044b452  b801000000 "
+                    if source.count(marker) != 1:
+                        raise ValueError("Expected the original Results menu input")
+                    for site, raw in ((0x44b46f, "e8eca9ffff"), (0x445ed7, "ff15188b5500"),
+                                      (0x44e579, "6810e54400"), (0x444938, "663d004b"),
+                                      (0x445e6d, "8b1d34925500"), (0x445e7e, "813d64106600ff000000")):
+                        if read_pe(site, len(raw) // 2).hex() != raw:
+                            raise ValueError(f"Unexpected Results modal input {site:x}")
+                    source = source.replace(marker, '    if (frdprobe::resultsFrontendCpu == &cpu && frdprobe::resultsGameSetupAttempted &&\n        !frdprobe::resultsModalConfirmed && !cpu.terminate && app->executionContextHeld(cpu) &&\n        app->getMemory<uint16_t>(0x7a22da) != 0 &&\n        app->getMemory<uint32_t>(0x7a22e0) == 3 &&\n        app->getMemory<uint16_t>(0x7a2276) == frdprobe::resultsRoomPopulation + 1 &&\n        app->getMemory<uint32_t>(0x7a01e0) == frdprobe::resultsRoomPopulation &&\n        app->getMemory<uint8_t>(0x558b10) == 1 &&\n        app->getMemory<uint32_t>(0x558b14) == 1 &&\n        app->getMemory<uint32_t>(0x558b18) == 0x44e510 &&\n        app->getMemory<uint32_t>(0x558b20) == 0x6644b4 &&\n        app->getMemory<uint32_t>(0x558b30) == 2 &&\n        app->getMemory<uint32_t>(0x558b34) == 0x6644ac) {\n        const uint32_t immediate = app->getMemory<uint32_t>(0x559234);\n        const int32_t fade = int32_t(app->getMemory<uint32_t>(0x661064));\n        if (immediate || fade >= 255) {\n            const uint32_t selection = app->getMemory<uint32_t>(0x558b3c);\n            // The observed modal has Ok at index 0 and Cancel at index 1.\n            // Let EA process Left as a separate native input before Enter.\n            const uint32_t key = selection == 0 ? 0x0d :\n                (selection == 1 && !frdprobe::resultsModalMoved ? 0x4b00 : 0);\n            if (key) {\n                frdprobe::resultsModalMoved |= key == 0x4b00;\n                frdprobe::resultsModalConfirmed = key == 0x0d;\n                std::printf("[voice-results-dialog] selection=%u key=%x immediate=%u fade=%d at=%.3f\\n",\n                            selection, key, immediate, fade, emscripten_get_now());\n                const auto esp = cpu.esp;\n                cpu.eax = key;\n                cpu.esp -= 4;\n                sub_445e60(app, cpu);\n                if (cpu.terminate) return;\n                NFS2_ASSERT(cpu.esp == esp);\n                if (cpu.eax == 11 && key == 0x0d) frdprobe::resultsReturningToSetup = true;\n                std::printf("[voice-results-dialog] returned=%u nextSelection=%u at=%.3f\\n",\n                            uint32_t(cpu.eax), uint32_t(app->getMemory<uint32_t>(0x558b3c)), emscripten_get_now());\n                goto L_0x0044b483;\n            }\n        } else {\n            static thread_local bool reportedWaiting = false;\n            if (!reportedWaiting) {\n                reportedWaiting = true;\n                std::printf("[voice-results-dialog] waiting for native input immediate=%u fade=%d at=%.3f\\n",\n                            immediate, fade, emscripten_get_now());\n            }\n        }\n    }\n    // The diagnostic fixture activates EA\'s real Game Setup widget. The\n    // original return flows into the menu and its normal transition handler.\n    if (frdprobe::resultsFrontendCpu == &cpu && !frdprobe::resultsGameSetupAttempted &&\n        !cpu.terminate && app->executionContextHeld(cpu) &&\n        app->getMemory<uint16_t>(0x7a22da) != 0 &&\n        app->getMemory<uint32_t>(0x7a22e0) == 3 &&\n        app->getMemory<uint16_t>(0x7a2276) == frdprobe::resultsRoomPopulation + 1 &&\n        app->getMemory<uint32_t>(0x7a01e0) == frdprobe::resultsRoomPopulation) {\n        const uint32_t page = app->getMemory<uint32_t>(0x559230);\n        if (page == 0x6040d0) {\n            const auto eax = cpu.eax, ebx = cpu.ebx, ecx = cpu.ecx, edx = cpu.edx;\n            const auto esi = cpu.esi, edi = cpu.edi, ebp = cpu.ebp, ip = cpu.ip, esp = cpu.esp;\n            const auto flags = cpu.flags;\n            // This is the lookup used by the postgame initializer at 0x44f433.\n            cpu.eax = page;\n            cpu.edx = 0x539564;  // "Main_Menu"\n            cpu.esp -= 4;\n            sub_442a40(app, cpu);\n            if (cpu.terminate) return;\n            NFS2_ASSERT(cpu.esp == esp);\n            const auto widget = uint32_t(cpu.eax);\n            uint32_t dispatcher = 0;\n            uint32_t action = 0;\n            if (widget && win32::MemMap::containsRange(widget, 0xbc)) {\n                dispatcher = app->getMemory<uint32_t>(widget + 0x30);\n                action = app->getMemory<uint32_t>(widget + 0x64);\n            }\n            const bool valid = dispatcher == 0x461270 && action == 0x44e600;\n            uint32_t result = 0;\n            if (valid) {\n                frdprobe::resultsGameSetupAttempted = true;\n                std::printf("[voice-results-game-setup] entered page=%x widget=%x dispatcher=%x action=%x at=%.3f\\n",\n                            page, widget, dispatcher, action, emscripten_get_now());\n                // Use the same register arguments as the selected-widget CALL\n                // at 0x44a35d. EA owns the callback, eligibility and result.\n                cpu.eax = widget;\n                cpu.edx = page;\n                cpu.ebx = 0x0d;\n                cpu.ip = dispatcher;\n                cpu.esp -= 4;\n                app->dynamic_call(cpu.ip, cpu);\n                if (cpu.terminate) return;\n                NFS2_ASSERT(cpu.esp == esp);\n                result = cpu.eax;\n                std::printf("[voice-results-game-setup] returned result=%u at=%.3f\\n", result, emscripten_get_now());\n            } else if (widget) {\n                frdprobe::resultsGameSetupAttempted = true;\n                std::printf("[voice-results-game-setup] unexpected widget=%x dispatcher=%x action=%x at=%.3f\\n",\n                            widget, dispatcher, action, emscripten_get_now());\n            }\n            cpu.eax = eax;\n            cpu.ebx = ebx;\n            cpu.ecx = ecx;\n            cpu.edx = edx;\n            cpu.esi = esi;\n            cpu.edi = edi;\n            cpu.ebp = ebp;\n            cpu.ip = ip;\n            cpu.flags = flags;\n            if (result) {\n                cpu.eax = result;\n                goto L_0x0044b483;\n            }\n        }\n    }\n' + marker)
                 if args.authority_offline and unit == 14:
                     source = instrument_authority(source, read_pe, unit)
                 patched.write_text(source)
@@ -1549,6 +1628,13 @@ def main():
             if unit == 27:
                 source = profile["observe_barrier_wait"](profile["observe_discovery"](source, part))
             if unit == 30:
+                for site, raw in ((0x4c594c, 'e8bf10feff'), (0x4c5951, 'e8aa7ef6ff'),
+                                  (0x4c556e, 'e89d14feff'), (0x4c5573, '31d2')):
+                    marker = f"    // {site:08x}  {raw} "
+                    if source.count(marker) != 1 or read_pe(site, len(raw) // 2).hex() != raw:
+                        raise ValueError(f"Unexpected Results probe barrier boundary {site:x}")
+                    source = source.replace(marker, f"    observeVoiceNativeResults(app, cpu, {site:#x});\n" + marker)
+                source = 'void observeVoiceNativeResults(win32::WinApplication*, const x86::CPU&, unsigned);\n' + source
                 if args.authority_offline:
                     source = instrument_authority(source, read_pe, 30)
                 if args.world_playback:
@@ -1661,6 +1747,31 @@ def main():
             command.remove(previous if previous in command else next(
                 obj for obj in objects if obj.name == original.name + ".o"))
             command.insert(-2, patched)
+        unit = 34
+        part = f"nfs3hp.{unit}.cpp"
+        candidates = [path for path in command if isinstance(path, Path) and
+                      (path.name == part + ".o" or path.name.startswith(f"nfs3hp.{unit}."))]
+        if len(candidates) != 1:
+            raise ValueError("Need one live translation for Results decoration")
+        current, = candidates
+        source = ((generation / part) if current.suffix == ".o" else current).read_text()
+        call = ("    // 004d6c51  e88aa6feff             -call 0x4c12e0\n"
+                "    cpu.esp -= 4;\n    sub_4c12e0(app, cpu);\n    if (cpu.terminate) return;")
+        if (not (args.separate_scene_emission and args.separate_frontend_emission) or
+                source.count(call) != 1 or read_pe(0x4d6c51, 5).hex() != "e88aa6feff"):
+            raise ValueError("Unexpected Results decoration call")
+        patched = output / "nfs3hp.34.results.cpp"
+        exit_fan = ("    // 004d714d  e88ea1feff             -call 0x4c12e0\n"
+                    "    cpu.esp -= 4;\n    sub_4c12e0(app, cpu);\n    if (cpu.terminate) return;")
+        if (source.count(exit_fan) != 1 or read_pe(0x4d714d, 5).hex() != "e88ea1feff" or
+            read_pe(0x4d7530, 5).hex() != "e8bbfbffff" or read_pe(0x4c3aae, 6).hex() != "ff1560f99e00"):
+            raise ValueError("Unexpected Results exit geometry")
+        source = source.replace(exit_fan, "    {\n    frdprobe::ResultsExitFan scope(app, cpu);\n" + exit_fan + "\n    }")
+        patched.write_text('#include "scene_emission_scope.h"\n'
+            + source.replace(call, "    {\n    frdprobe::ResultsDecoration scope(app, cpu);\n"
+                             + call + "\n    }"))
+        command.remove(current)
+        command.insert(-2, patched)
         for unit in (37, 42, 51):
             source = texts[unit]
             part = f"nfs3hp.{unit}.cpp"
@@ -1766,6 +1877,7 @@ def main():
                     raise ValueError("unexpected race speech call")
                 source = ('#include "ipx17a_role_boundary.h"\n'
                           'void stopDedicatedRacePrefix(win32::WinApplication*, x86::CPU&, uint32_t);\n'
+                          'void observeDedicatedVoicePresence(win32::WinApplication*, const x86::CPU&);\n'
                           'bool supplyCreatorRoomPause(win32::WinApplication*, x86::CPU&);\n'
                           + source.replace(speech, "    {\n        ipx17a::RaceSpeechScope scope(cpu);\n"
                                            + speech + "    }\n"))
@@ -1994,6 +2106,8 @@ def main():
         from netipx_pursuit_audio_profile import apply_host as apply_audio
         apply_schedulers(command, output, read_pe)
         apply_audio(command, generation, output, read_pe)
+    from voice_results_session_audit import instrument
+    instrument(command, generation, output, read_pe, same_room=True, return_only=True)
     subprocess.run(command, check=True)
 
 

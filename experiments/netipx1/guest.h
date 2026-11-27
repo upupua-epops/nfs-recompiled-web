@@ -28,6 +28,9 @@ bool cycleNativeRoomChoice(win32::WinApplication*, const x86::CPU&, unsigned des
                            unsigned labels, unsigned enabled);
 bool nativeRoomMayEdit(win32::WinApplication*, const x86::CPU&);
 bool applyNativeRoomAssistState(win32::WinApplication*, const x86::CPU&);
+void drawNativeRoomVoice(win32::WinApplication*, const x86::CPU&, unsigned widget, unsigned text);
+bool handleNativeRoomVoice(win32::WinApplication*, const x86::CPU&, unsigned widget, unsigned key);
+void refreshNativeRoomVoiceValue(win32::WinApplication*, const x86::CPU&, unsigned widget);
 void drawNativeRoomTraffic(win32::WinApplication*, const x86::CPU&, unsigned widget, unsigned text);
 bool refreshNativeRoomTrafficButton(win32::WinApplication*, const x86::CPU&, unsigned widget);
 bool refreshNativeRoomTrafficValue(win32::WinApplication*, const x86::CPU&, unsigned widget);

@@ -1,3 +1,7 @@
+function formatNode(bytes) {
+  return Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+}
+
 function connectNetIpx(module, url, log, room = null, legacyRoomRoster = false) {
   return new Promise((resolve, reject) => {
     const endpoint = new URL(url);
@@ -28,7 +32,6 @@ function connectNetIpx(module, url, log, room = null, legacyRoomRoster = false) 
     let ready = false;
     let localNode = '', joinTraces = 0;
     const netIpx2 = endpoint.pathname.endsWith('/ipx2') || ipxNine || dedicatedLobby;
-    const formatNode = bytes => Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
     const traceJoin = (edge, bytes, egress) => {
       const size = bytes.length - 11;
       if (!netIpx2 || (size !== 140 && size !== 36 && size !== 14) || joinTraces++ >= 48) return;
@@ -59,7 +62,7 @@ function connectNetIpx(module, url, log, room = null, legacyRoomRoster = false) 
     socket.onmessage = (event) => {
       if (!(event.data instanceof ArrayBuffer)) { socket.close(); return; }
       const bytes = new Uint8Array(event.data);
-      if (ready && room && bytes[0] === 0x17 && bytes[1] === 0x41) {
+      if (ready && room && bytes[0] === 0x17 && (bytes[1] === 0x41 || bytes[1] === 0x42)) {
         room.receive(bytes);
         return;
       }
@@ -94,6 +97,10 @@ function connectNetIpx(module, url, log, room = null, legacyRoomRoster = false) 
 
 function createIpxRoomControls(module, toolbar, log, playerCreatesRoom = false, namedRooms = false,
                                lobbyTraffic = false, roomRestart = false, nativeJoin = false) {
+  const voice = namedRooms && typeof createIpxLobbyVoice === 'function'
+    ? createIpxLobbyVoice(module, toolbar, log) : null;
+  if (voice) installNativeVoiceRow(module);
+  module._nfs_ipx_voice_focus_audit?.(Number(new URLSearchParams(location.search).get('inputAudit') === '1'));
   const nativeSettings = namedRooms && typeof module._nfs_ipx18b_lobby_status === 'function';
   if (lobbyTraffic && (!nativeSettings || module._nfs_ipx18b_enable_lobby_traffic?.() !== 1))
     throw Error('Expected the native dedicated Traffic row');
@@ -113,6 +120,7 @@ function createIpxRoomControls(module, toolbar, log, playerCreatesRoom = false, 
     ${nativeSettings ? '' : `<label>Track <select id="room-track"><option value="0">Hometown</option><option value="1">Track 2</option></select></label>
     <label>Mode <select id="room-mode"><option value="0">Single Race</option><option value="3">Hot Pursuit</option></select></label>
     <button type="button" id="room-start">Start race</button>`}
+    <button type="button" id="room-return" hidden>Return to lobby</button>
     <button type="button" id="room-end" hidden>End race for everyone</button>
     <span id="room-status" role="status"></span>`;
   toolbar.append(panel);
@@ -174,8 +182,10 @@ function createIpxRoomControls(module, toolbar, log, playerCreatesRoom = false, 
   }
   const start = panel.querySelector('#room-start'), status = panel.querySelector('#room-status');
   const end = panel.querySelector('#room-end');
+  const returnButton = panel.querySelector('#room-return');
+  const returnOp = 10;
   let send, timer, endTimeout, serial = 0, lastStatus = 0, transportState = 0;
-  let endRequest = 0, racing = false, confirmEnd = false;
+  let endRequest = 0, exitAction = 0, racing = false, confirmExit = 0;
   const request = (op, value = 0, suffix = []) => {
     serial = serial % 255 + 1;
     return send?.(Uint8Array.of(0x17, 0x41, op, serial, value, ...suffix)) ? serial : 0;
@@ -203,7 +213,7 @@ function createIpxRoomControls(module, toolbar, log, playerCreatesRoom = false, 
   };
   if (nativeSettings) {
     module.requestNativeRoomSetting = (op, value) => {
-      if (racing && roomRestart && !end.hidden && op === 8 && value === 0) request(op);
+      if (racing && roomRestart && !end.hidden && !end.disabled && op === 8 && value === 0) request(op);
       if (!racing && ((op === 2 && (value === 0 || value === 3))
           || (op === 3 && (value === 0 || value === 1)) || (op === 4 && value === 0)
           || (op === 32 && value >= 0 && value <= 3)
@@ -217,34 +227,44 @@ function createIpxRoomControls(module, toolbar, log, playerCreatesRoom = false, 
     mode.onchange = () => request(2, Number(mode.value));
     start.onclick = () => request(4);
   }
-  end.onclick = () => {
-    if (!confirmEnd) {
-      confirmEnd = true;
-      end.textContent = 'Confirm End for everyone';
+  const setExitLabels = () => {
+    end.textContent = confirmExit === 7 ? 'Confirm End for everyone' : 'End race for everyone';
+    returnButton.textContent = confirmExit === returnOp ? 'Confirm Return to lobby' : 'Return to lobby';
+  };
+  function requestExit(op) {
+    if (!racing || end.hidden || end.disabled) return;
+    if (confirmExit !== op) {
+      confirmExit = op;
+      setExitLabels();
       status.textContent = 'Pause with Escape, then confirm.';
       return;
     }
-    confirmEnd = false;
-    end.textContent = 'End race for everyone';
-    endRequest = request(7);
+    confirmExit = 0;
+    setExitLabels();
+    endRequest = request(op);
     if (!endRequest) return;
-    end.disabled = true;
+    exitAction = op;
+    end.disabled = returnButton.disabled = true;
     endTimeout = setTimeout(() => {
-      endRequest = 0;
-      end.disabled = false;
+      endRequest = exitAction = 0;
+      end.disabled = returnButton.disabled = false;
       status.textContent = 'Pause with Escape, then try again.';
     }, 5000);
-  };
+  }
+  end.onclick = () => requestExit(7);
+  returnButton.onclick = () => requestExit(returnOp);
   create.onclick = () => {
     if (request(5)) create.disabled = true;
   };
   return {
     open(output) {
       send = output;
+      voice?.open(output);
       request(1);
       timer = setInterval(() => request(1), 800);
     },
     receive(bytes) {
+      if (voice?.receive(bytes)) return;
       if (lobbyTraffic && !racing && bytes.length === 5) {
         if (bytes[2] === trafficState && bytes[3] === 0 && bytes[4] < 5) {
           module._nfs_ipx18b_lobby_traffic(bytes[4]);
@@ -291,11 +311,15 @@ function createIpxRoomControls(module, toolbar, log, playerCreatesRoom = false, 
         log('[ipx18b-room-restart]', 'result=' + bytes[4]);
         return;
       }
-      if (playerCreatesRoom && bytes.length === 5 && bytes[2] === 23 && bytes[3] === endRequest) {
+      if (playerCreatesRoom && endRequest && bytes.length === 5 &&
+          bytes[2] === exitAction + 16 && bytes[3] === endRequest) {
+        const returning = exitAction === returnOp;
         clearTimeout(endTimeout);
-        endRequest = 0;
-        end.disabled = bytes[4] === 5;
-        status.textContent = bytes[4] === 5 ? 'Ending the race.' : 'Only the creator can end a paused race.';
+        endRequest = exitAction = 0;
+        end.disabled = returnButton.disabled = bytes[4] === 5;
+        status.textContent = bytes[4] === 5 ? (returning ? 'Returning to the lobby.' : 'Ending the race.')
+          : returning ? 'Return unavailable for this race. The creator can still end the paused race.'
+            : 'Only the creator can end a paused race.';
         return;
       }
       if (playerCreatesRoom && bytes.length === 5 && bytes[2] === 22 && bytes[3] === 0) {
@@ -311,11 +335,10 @@ function createIpxRoomControls(module, toolbar, log, playerCreatesRoom = false, 
         create.hidden = state !== 0;
         create.disabled = state !== 0;
         clearTimeout(endTimeout);
-        endRequest = 0;
-        end.hidden = true;
-        end.disabled = false;
-        confirmEnd = false;
-        end.textContent = 'End race for everyone';
+        endRequest = exitAction = confirmExit = 0;
+        end.hidden = returnButton.hidden = true;
+        end.disabled = returnButton.disabled = false;
+        setExitLabels();
         racing = false;
         if (roomRestart) module._nfs_ipx18b_restart_owner(0);
         setSettingsAvailability(false, false);
@@ -330,6 +353,7 @@ function createIpxRoomControls(module, toolbar, log, playerCreatesRoom = false, 
           racing = true;
           create.hidden = true;
           end.hidden = bytes[2] !== 20;
+          returnButton.hidden = end.hidden || !voice;
           if (roomRestart) module._nfs_ipx18b_restart_owner(Number(!end.hidden));
           setSettingsAvailability(false, false);
           if (nativeSettings) module._nfs_ipx18b_lobby_status(0);
@@ -368,6 +392,7 @@ function createIpxRoomControls(module, toolbar, log, playerCreatesRoom = false, 
       log('[ipx17a-room-result]', `op=${bytes[2] - 16} id=${bytes[3]} selected=${result & 0x7f}`);
     },
   close() {
+    voice?.close();
     clearInterval(timer);
     clearTimeout(endTimeout);
     panel.hidden = true;

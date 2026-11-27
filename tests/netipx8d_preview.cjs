@@ -5,6 +5,7 @@ const { createHash, randomBytes } = require('node:crypto');
 const { createReadStream, readFileSync, statSync } = require('node:fs');
 const path = require('node:path');
 const { performance } = require('node:perf_hooks');
+const { configFromFile, createLobbyVoice } = require('../experiments/netipx1/voice/voice.cjs');
 const { createLab } = require('./netipx7_loopback.cjs');
 const { createRoomFrames } = require('./netipx17a_room_frames.cjs');
 const { createNamedRooms } = require('./netipx17d_named_rooms.cjs');
@@ -34,7 +35,8 @@ const dedicatedIpx = manifest.netIpx1.dedicatedLobby === true;
 const expandedIpx = manifest.netIpx1.dedicatedProfile === 'ipx17b';
 // Validate the release bytes on a separate listener. Only the served
 // loopback URL changes. The 8074 build manifest on disk remains intact.
-const releasePreview = port === 8078 && manifest.netIpx1.nativeRoomJoin === true;
+const releasePreview = [8077, 8078].includes(port) && manifest.netIpx1.nativeRoomJoin === true &&
+  manifest.netIpx1.url === 'ws://127.0.0.1:8074/netipx1/ipx17b';
 const manifestPort = releasePreview ? 8074 : port;
 const types = {
   'nfs3hp.html': 'text/html; charset=utf-8',
@@ -42,6 +44,10 @@ const types = {
   'nfs3hp.wasm': 'application/wasm',
   'nfs3hp.data': 'application/octet-stream',
   'nfs3hp.html.symbols': 'text/plain',
+  ...(manifest.lobbyVoice ? {
+    'voice.js': 'text/javascript',
+    'livekit-client.umd.js': 'text/javascript',
+  } : {}),
 };
 const log = event => console.log(JSON.stringify({
   at: new Date().toISOString(), monotonicMs: performance.now(), ...event,
@@ -79,7 +85,7 @@ async function main() {
   const expectedFeatures = {
     8074: nativeRoomJoin ? [true, true, true] : [false, false, false],
     8075: [true, false, false],
-    8076: [true, true, false],
+    8076: [true, true, Boolean(manifest.lobbyVoice)],
     8077: [true, true, true],
   }[manifestPort] ?? [false, false, false];
   if ([lobbyTraffic, roomRestart, nativeRoomJoin].some((flag, i) => flag !== expectedFeatures[i]) ||
@@ -106,8 +112,11 @@ async function main() {
     evidence: path.resolve(roomEvidence), key: hostKey, port, log, maxRooms: namedRooms ? 2 : 1,
     legacyRoomRoster, traffic, lobbyTraffic, roomRestart,
   }) : null;
+  const voice = namedRooms && manifest.lobbyVoice ? createLobbyVoice({ ...configFromFile(process.env.NFS_VOICE_CONFIG),
+    proximity: manifest.lobbyVoice?.proximity === true, audit: process.env.NFS_VOICE_AUDIT === '1' }, log) : null;
+  await voice?.refresh();
   const roomFrames = namedRooms ? createNamedRooms(service.start, log, {
-    nativeOptions: process.env.NET_IPX_18B_ROOM_OPTIONS === '1', lobbyTraffic, roomRestart,
+    nativeOptions: process.env.NET_IPX_18B_ROOM_OPTIONS === '1', lobbyTraffic, roomRestart, voice,
   })
     : hostKey ? createRoomFrames(hostKey, log, service?.start) : null;
   if (service) manifest.netIpx1.playerCreatesRoom = true;
@@ -197,6 +206,7 @@ async function main() {
   if (deferred) process.on('SIGUSR2', () => {
     if (!relay.arm()) log({ event: 'arm-rejected', profile });
   });
+  const voiceTimer = setInterval(() => voice?.maintain(), 250);
   const timer = setInterval(() => {
     drainTrace();
     const snapshot = relay.snapshot();
@@ -204,6 +214,7 @@ async function main() {
   }, 2000);
   async function stop() {
     clearInterval(timer);
+    clearInterval(voiceTimer);
     drainTrace();
     await service?.stop();
     await relay.close();

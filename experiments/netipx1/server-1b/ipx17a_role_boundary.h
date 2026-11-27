@@ -9,6 +9,8 @@
 #include "ipx16b_layout.h"
 #include "ipx17a_race_roster.h"
 
+void observeDedicatedVoiceRetirement(win32::WinApplication*, const x86::CPU&);
+
 namespace ipx17a {
 inline bool requireSlotFreeGate = false;
 inline bool slotlessCreate = false;
@@ -41,6 +43,76 @@ inline uint32_t slotMapAddress(win32::WinApplication* app) {
 inline constexpr uint16_t emptySlot = 0xffff;
 inline constexpr unsigned legacySlots = 8;
 inline constexpr double reconnectGraceMs = 20000;
+
+// Native 49eb30 can revisit an already closed lobby row while its provider
+// attachment is still nonzero. Track completion by row and native setup.
+struct LobbyPeerLifetime {
+    unsigned generation = 0;
+    bool released = false;
+    bool duplicateReported = false;
+};
+inline std::array<LobbyPeerLifetime, ipx16b::remoteCapacity> lobbyPeers{};
+
+inline std::optional<unsigned> dedicatedLobbyPeerRow(win32::WinApplication* app, const x86::CPU& cpu,
+                                                     uint32_t record) {
+    if (!lobbyEmptyGrace || !app->executionContextHeld(cpu) || !ipx16b::dedicatedLobbyCapacity(app) ||
+        app->getMemory<uint32_t>(0x6fd3b0) != 4 || app->getMemory<uint32_t>(0x7a22e0) != 3 ||
+        app->getMemory<uint16_t>(0x7a22da) != 1)
+        return std::nullopt;
+    if (record < ipx16b::peerRecords ||
+        (record - ipx16b::peerRecords) % ipx16b::peerRecordSize ||
+        (record - ipx16b::peerRecords) / ipx16b::peerRecordSize >= ipx16b::remoteCapacity ||
+        !win32::MemMap::containsRange(record, ipx16b::peerRecordSize))
+        return std::nullopt;
+    return (record - ipx16b::peerRecords) / ipx16b::peerRecordSize;
+}
+
+inline void beginLobbyPeerSetup(win32::WinApplication* app, const x86::CPU& cpu) {
+    const auto row = dedicatedLobbyPeerRow(app, cpu, cpu.ebx);
+    if (!row) return;
+    lobbyPeers[*row] = {lobbyPeers[*row].generation + 1};
+}
+
+inline bool lobbyPeerReleaseAlreadyCompleted(win32::WinApplication* app, const x86::CPU& cpu) {
+    const auto row = dedicatedLobbyPeerRow(app, cpu, cpu.eax);
+    if (!row || !lobbyPeers[*row].released) return false;
+    auto& peer = lobbyPeers[*row];
+    if (!peer.duplicateReported) {
+        std::printf("[voice-room-lobby-release-duplicate] row=%u connections=%u\n", *row,
+                    uint32_t(app->getMemory<uint32_t>(0x7a01e0)));
+        peer.duplicateReported = true;
+    }
+    return true;
+}
+
+inline void completeLobbyPeerRelease(win32::WinApplication* app, const x86::CPU& cpu,
+                                     std::optional<unsigned> row, unsigned generation, uint32_t before) {
+    if (!row || !before) return;
+    const uint32_t record = ipx16b::peerRecords + *row * ipx16b::peerRecordSize;
+    if (dedicatedLobbyPeerRow(app, cpu, record) == row && lobbyPeers[*row].generation == generation &&
+        app->getMemory<uint32_t>(record + 36) == 0 &&
+        app->getMemory<uint32_t>(0x7a01e0) == before - 1)
+        lobbyPeers[*row].released = true;
+}
+
+inline void observeLobbyRelease(win32::WinApplication* app, const x86::CPU& cpu, unsigned site) {
+    static unsigned remaining = 20;
+    if (!lobbyEmptyGrace || !remaining || !app->executionContextHeld(cpu) ||
+        app->getMemory<uint32_t>(0x6fd3b0) != 4)
+        return;
+    const uint32_t record = cpu.eax;
+    if (record < ipx16b::peerRecords ||
+        (record - ipx16b::peerRecords) % ipx16b::peerRecordSize ||
+        (record - ipx16b::peerRecords) / ipx16b::peerRecordSize >= ipx16b::remoteCapacity ||
+        !win32::MemMap::containsRange(record, ipx16b::peerRecordSize))
+        return;
+    --remaining;
+    std::printf("[voice-room-lobby-release] site=%06x row=%u connections=%u attached=%u live=%u\n",
+                site, (record - ipx16b::peerRecords) / ipx16b::peerRecordSize,
+                uint32_t(app->getMemory<uint32_t>(0x7a01e0)),
+                uint32_t(app->getMemory<uint32_t>(record + 16)),
+                uint32_t(app->getMemory<uint32_t>(record + 36)));
+}
 
 inline unsigned lobbyPlayerRows(win32::WinApplication* app) {
     return ipx16b::dedicatedLobbyCapacity(app) ? ipx16b::playerCapacity : legacySlots;

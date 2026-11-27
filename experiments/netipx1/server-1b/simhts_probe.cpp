@@ -1,10 +1,12 @@
 #include "../ipx17d_traffic_layout.h"
+#include <cmath>
 #ifdef NFS_NETIPX18B_ROOM_OPTIONS
 #include "../lobby_room_options.h"
 #endif
 #ifdef SERVER_3A_WORLD_FOOTPRINT
 #include "../server-3a/world_footprint.h"
 #endif
+#include "room_return_state.h"
 #include <nfs3hp.h>
 #include <lib/file.h>
 #include "headless_observer.h"
@@ -425,6 +427,9 @@ struct RoomRequest {
 std::mutex roomRequestsLock;
 std::deque<RoomRequest> roomRequests;
 bool creatorEndDispatched = false;
+bool voiceResultsProbeRequested = false;
+bool voiceLobbyMayResume = false;
+constexpr unsigned returnToLobbyOp = 10;
 
 void replyRoomRequest(const RoomRequest& request, unsigned status)
 {
@@ -536,10 +541,100 @@ bool supportedStartRoster(win32::WinApplication* app, const x86::CPU& cpu)
 {
     if (!ipx16b::dedicatedLobbyCapacity(app)) return true;
 #if defined(NFS_NETIPX17B) && defined(NFS_NETIPX18B_ROOM_OPTIONS) && defined(NFS_NETIPX17D_TRAFFIC_STORAGE)
-    if (lobbyTrafficEnabled)
+    if (lobbyTrafficEnabled) {
+        if (ipx17a::raceRoster(app, cpu).players == 4 &&
+            ipx17d::configuredTrafficPool.load(std::memory_order_relaxed) != 0)
+            return false;
         return ipx17a::namedDedicatedRaceRoster(app, cpu);
+    }
 #endif
     return ipx17a::fullDedicatedRaceRoster(app, cpu);
+}
+
+struct VoicePeer {
+    uint32_t high = 0;
+    uint16_t low = 0;
+    unsigned role = 0;
+};
+
+using VoiceRoster = std::array<VoicePeer, ipx16b::playerCapacity>;
+VoiceRoster startVoiceRoster;
+unsigned pendingVoiceCount = 0;
+unsigned pendingVoiceKind = 0;
+unsigned voiceRaceCount = 0;
+bool voiceRace = false;
+bool voiceLobbyAnnounced = false;
+double nextVoicePresence = 0;
+
+VoicePeer voicePeer(const std::array<uint8_t, 6>& node, unsigned role = 0) {
+    return {uint32_t(node[0]) << 24 | uint32_t(node[1]) << 16 |
+                uint32_t(node[2]) << 8 | uint32_t(node[3]),
+            uint16_t(uint16_t(node[4]) << 8 | node[5]), role};
+}
+
+void emitVoiceRoster(unsigned phase, unsigned kind, const VoiceRoster& rows, unsigned count) {
+    static unsigned nextBatch = 0;
+    const unsigned batch = ++nextBatch;
+    // Capture copied scalars under the VM. JS publishes outside this call and
+    // sends a single complete roster, never a pointer into guest memory.
+    MAIN_THREAD_ASYNC_EM_ASM({ Module['beginNativeVoice']?.($0, $1, $2, $3); },
+                            batch, phase, kind, count);
+    for (unsigned i = 0; i < count; ++i) {
+        const auto& row = rows[i];
+        MAIN_THREAD_ASYNC_EM_ASM({ Module['appendNativeVoice']?.($0, $1, $2, $3); },
+                                batch, row.high, row.low, row.role);
+    }
+}
+
+#ifdef NFS_NETIPX18A_GRID
+void captureVoiceStart(win32::WinApplication* app, x86::CPU& cpu, unsigned mode,
+                       const std::array<std::array<uint8_t, 6>, ipx16b::playerCapacity>& live,
+                       unsigned count)
+{
+    pendingVoiceCount = 0;
+    if (!requestedRoomOwner || count < 2 || count > startVoiceRoster.size() || (mode != 0 && mode != 3))
+        return;
+    const auto roster = ipx17a::raceRoster(app, cpu);
+    if (roster.players != count) return;
+    for (unsigned row = 0; row < count; ++row) {
+        const unsigned machine = roster.machineByRow[row];
+        if (machine == 0 || machine > count) return;
+        unsigned role = 0;
+        if (mode == 3) {
+            const auto interceptor = lobbyPlayerIsInterceptor(app, cpu, machine, false);
+            if (!interceptor) return;
+            role = *interceptor ? 2 : 1;
+        }
+        startVoiceRoster[machine - 1] = voicePeer(live[machine - 1], role);
+    }
+    pendingVoiceCount = count;
+    pendingVoiceKind = mode == 3;
+}
+#endif
+
+void publishLobbyVoice(const win32::WinApplication* app, const x86::CPU& cpu,
+                       const std::array<std::array<uint8_t, 6>, ipx16b::playerCapacity>& live,
+                       const std::optional<unsigned>& population)
+{
+    // This call site is the original native lobby poll, after 49a520.
+    if (!requestedRoomOwner || !population || voiceLobbyAnnounced) return;
+    (void)app;
+    (void)cpu;
+    VoiceRoster rows{};
+    for (unsigned i = 0; i < *population; ++i) rows[i] = voicePeer(live[i]);
+    emitVoiceRoster(2, 0, rows, *population);
+    voiceLobbyAnnounced = true;
+    voiceRace = false;
+}
+
+void publishVoiceStart() {
+    if (!pendingVoiceCount) return;
+    voiceRaceCount = pendingVoiceCount;
+    emitVoiceRoster(1, pendingVoiceKind, startVoiceRoster, voiceRaceCount);
+    pendingVoiceCount = 0;
+    voiceRace = true;
+    voiceLobbyAnnounced = false;
+    nextVoicePresence = 0;
 }
 
 bool pollCreatorControl(win32::WinApplication* app, x86::CPU& cpu,
@@ -554,6 +649,7 @@ bool pollCreatorControl(win32::WinApplication* app, x86::CPU& cpu,
         for (unsigned j = 0; j < live[i].size(); ++j)
             live[i][j] = app->getMemory<uint8_t>(record + 0x38 + j);
     }
+    publishLobbyVoice(app, cpu, live, population);
     if (!creator && !ambiguousFirstJoin && population && *population) {
         if (*population == 1) {
             creator = live[0];
@@ -674,6 +770,9 @@ bool pollCreatorControl(win32::WinApplication* app, x86::CPU& cpu,
             case 4:
                 result = !settingsSupported ? 6 : ready ? 5 : 2;
                 start = result == 5;
+#ifdef NFS_NETIPX18A_GRID
+                if (start) captureVoiceStart(app, cpu, mode, live, population.value_or(0));
+#endif
                 break;
             }
         }
@@ -781,15 +880,23 @@ bool supplyCreatorPauseAction(win32::WinApplication* app, x86::CPU& cpu)
     bool restart = false;
     for (const auto& request : pending) {
         const bool asksRestart = creatorRestartEnabled && request.op == 8;
-        if (request.op != 7 && !asksRestart) {
+        const bool asksReturn = request.op == returnToLobbyOp;
+        if (request.op != 7 && !asksRestart && !asksReturn) {
             replyRoomRequest(request, 6);
             continue;
         }
         const double age = emscripten_get_now() - request.receivedAt;
         const bool creator = request.node == *requestedRoomOwner && liveRaceMember(app, cpu, request.node);
+        // The stock Summary33 path excludes the wide (>8 machines)
+        // admission branch. The dedicated HOST contributes one machine.
+        const auto raceMode = uint32_t(app->getMemory<uint32_t>(0x6fd3b8));
+        const bool rosterRequired = asksRestart || asksReturn;
         const bool accept = creator && cpu.eax == 0 && age >= 0 && age <= 5000 &&
-            (!asksRestart || (int32_t(app->getMemory<uint32_t>(0x6fd3a0)) <= 1 &&
-                              netipx1::dedicatedRestartRoster(app, cpu)));
+            (!rosterRequired || (int32_t(app->getMemory<uint32_t>(0x6fd3a0)) <= 1 &&
+                                 netipx1::dedicatedRestartRoster(app, cpu))) &&
+            (!asksReturn || (!voiceResultsProbeRequested && voiceRace &&
+                (raceMode == 0 || raceMode == 3) && voiceRaceCount >= 2 && voiceRaceCount <= 7 &&
+                unsigned(app->getMemory<uint16_t>(0x7a2276)) == voiceRaceCount + 1));
         replyRoomRequest(request, accept ? 5 : creator ? 6 : 1);
         if (accept && asksRestart) {
             restart = true;
@@ -797,6 +904,11 @@ bool supplyCreatorPauseAction(win32::WinApplication* app, x86::CPU& cpu)
             std::printf("[ipx18b-native-room-restart] pc=4c4c0c action=2 tick=%u connections=%u\n",
                         uint32_t(app->getMemory<uint32_t>(0x7d3684)),
                         uint32_t(app->getMemory<uint32_t>(0x7a01e0)));
+        } else if (accept && asksReturn) {
+            voiceResultsProbeRequested = true;
+            frdprobe::resultsRoomPopulation = voiceRaceCount;
+            cpu.eax = 3;
+            std::printf("[voice-results-probe] pc=4c4c0c action=3 age=%.3f\n", age);
         } else if (accept) {
             creatorEndDispatched = true;
             cpu.eax = 4;
@@ -848,6 +960,8 @@ void joinDedicatedReceivers(win32::WinApplication& app)
     dedicatedReceivers.clear();
 }
 #endif
+
+void runNativeLobbyPoll(win32::WinApplication*, x86::CPU&);
 
 void directNativeLobby(win32::WinApplication* app, x86::CPU& cpu)
 {
@@ -963,6 +1077,13 @@ void directNativeLobby(win32::WinApplication* app, x86::CPU& cpu)
         }
         std::printf("[ipx17a-await-first-join] startBoundaryProbe=%u\n", unsigned(ipx17a::testStartBoundary));
     }
+#endif
+    runNativeLobbyPoll(app, cpu);
+}
+
+void runNativeLobbyPoll(win32::WinApplication* app, x86::CPU& cpu)
+{
+#ifdef SERVER_IPX17A_ROLE_PROBE
     bool reportedJoin = false;
     bool reportedAllReady = false;
     bool hadPlayer = false;
@@ -1106,6 +1227,7 @@ void directNativeLobby(win32::WinApplication* app, x86::CPU& cpu)
                             uint32_t(app->getMemory<uint32_t>(0x7a22e0)),
                             unsigned(app->getMemory<uint16_t>(0x7a22dc)));
                 if (started) {
+                    publishVoiceStart();
                     prepareRaceStart(app, cpu);
                     if (cpu.terminate || cpu.eax != 6)
                         blocked(app, cpu, "Start reached no native dispatch for Loading");
@@ -2082,11 +2204,20 @@ int runProbe()
 }
 
 #ifdef SERVER_1B_LIVE_IPX
+void observeVoiceNativeResults(win32::WinApplication*, const x86::CPU&, unsigned);
+
 bool nativeLobbyBeforeSetup(win32::WinApplication* app, x86::CPU& cpu)
 {
     if (liveIpxMode != nativeCpuThrashMode || !directNativeLobbyEnabled) return false;
     static thread_local bool bootstrapped = false;
     if (bootstrapped) {
+#ifdef SERVER_IPX17A_ROLE_PROBE
+        observeVoiceNativeResults(app, cpu, 0x4a3ec6);
+        if (voiceRace && !voiceLobbyMayResume) {
+            emitVoiceRoster(4, 0, VoiceRoster{}, 0);
+            voiceRace = false;
+        }
+#endif
         observeNativeStartup(app, cpu);
         std::printf("[native-frontend-return] site=0x4a3ec6 at=%.3f session=%u machines=%u dispatch=%u "
                     "mode=%u cancelled=%u\n",
@@ -2130,6 +2261,144 @@ void stopBeforeDedicatedRace(win32::WinApplication* app, x86::CPU& cpu)
     if (ipx17a::testRacePrefix)
         return;
     blocked(app, cpu, "dedicated view probe reached the native race entry");
+}
+
+void observeDedicatedVoiceRetirement(win32::WinApplication* app, const x86::CPU& cpu)
+{
+    // The native 49ecb0 call returned and 49eca1 changed the gate from 2 to 1.
+    // The race can be paused, and its live roster can change, at this boundary.
+    // Identify the cleared machine using the copy taken at accepted Start.
+    const unsigned machine = cpu.edx;
+    if (!voiceRace || !app->executionContextHeld(cpu) || machine == 0 || machine > voiceRaceCount ||
+        app->getMemory<uint16_t>(ipx16b::gates + 2 * machine) != 1)
+        return;
+    const uint32_t record = app->getMemory<uint32_t>(ipx16b::peerPointers + 4 * machine);
+    if (record < ipx16b::peerRecords ||
+        (record - ipx16b::peerRecords) % ipx16b::peerRecordSize ||
+        (record - ipx16b::peerRecords) / ipx16b::peerRecordSize >= ipx16b::remoteCapacity ||
+        !win32::MemMap::containsRange(record, ipx16b::peerRecordSize) ||
+        app->getMemory<uint32_t>(record + 16) || app->getMemory<uint32_t>(record + 36))
+        return;
+    auto peer = startVoiceRoster[machine - 1];
+    peer.role = 0;
+    emitVoiceRoster(5, 0, VoiceRoster{peer}, 1);
+}
+
+#define VOICE_LIVE_POSITIONS
+void traceVoicePositions(win32::WinApplication* app, const ipx17a::RaceRoster& roster,
+                         const VoiceRoster& peers,
+                         const std::array<unsigned, ipx16b::playerCapacity>& machines,
+                         unsigned count, double measuredAt)
+{
+#ifndef VOICE_LIVE_POSITIONS
+    // Diagnostic build only. This is reached at the owned native tick return.
+    static unsigned remainingSamples = 96;
+    if (!remainingSamples || !count) return;
+    --remainingSamples;
+#endif
+    const auto tick = app->getMemory<uint32_t>(0x7d3684);
+    const unsigned total = app->getMemory<uint32_t>(0x6fd510);
+    if (total < roster.players || total > ipx17d::capacity ||
+        !win32::MemMap::containsRange(ipx17d::liveAllCars, total * 4))
+        return;
+
+    std::array<uint32_t, ipx16b::playerCapacity> cars{};
+    std::array<bool, ipx16b::playerCapacity> ambiguous{};
+    for (unsigned index = 0; index < total; ++index) {
+        const uint32_t car = app->getMemory<uint32_t>(ipx17d::liveAllCars + 4 * index);
+        if (!win32::MemMap::containsRange(car, 0x224) ||
+            app->getMemory<uint32_t>(car + 0x1f0) != index)
+            continue;
+        const uint32_t config = app->getMemory<uint32_t>(car + 0x220);
+        if (config < ipx17d::liveConfig ||
+            (config - ipx17d::liveConfig) % ipx17d::configStride)
+            continue;
+        const unsigned row = (config - ipx17d::liveConfig) / ipx17d::configStride;
+        if (row >= roster.players) continue;
+        ambiguous[row] |= cars[row] != 0;
+        cars[row] = car;
+    }
+
+#ifdef VOICE_LIVE_POSITIONS
+    struct Position {
+        VoicePeer peer;
+        float x, y, z;
+    };
+    std::array<Position, ipx16b::playerCapacity> positions{};
+    unsigned valid = 0;
+#endif
+    for (unsigned i = 0; i < count; ++i) {
+        const int row = roster.rowFor(uint16_t(machines[i]));
+        if (row < 0 || ambiguous[row] || !cars[row]) continue;
+        const uint32_t car = cars[row];
+        const double x = app->getMemory<float>(car + 0x98);
+        const double y = app->getMemory<float>(car + 0x9c);
+        const double z = app->getMemory<float>(car + 0xa0);
+#ifdef VOICE_LIVE_POSITIONS
+        if (std::isfinite(x) && std::isfinite(y) && std::isfinite(z))
+            positions[valid++] = {peers[i], float(x), float(y), float(z)};
+#else
+        // Copy scalars; formatting and logging run on the Node main thread.
+        MAIN_THREAD_ASYNC_EM_ASM({
+            if (!Number.isFinite($6) || !Number.isFinite($7) || !Number.isFinite($8)) return;
+            const node = ($4 >>> 0).toString(16).padStart(8, '0') +
+                         ($5 >>> 0).toString(16).padStart(4, '0');
+            console.log('[voice-position] ' + JSON.stringify({
+              tick: $0 >>> 0, measuredAt: $1, publishedAt: performance.timeOrigin + performance.now(),
+              machine: $2, row: $3, node, x: $6, y: $7, z: $8
+            }));
+        }, uint32_t(tick), measuredAt, machines[i], row, peers[i].high, unsigned(peers[i].low), x, y, z);
+#endif
+    }
+#ifdef VOICE_LIVE_POSITIONS
+    // Snapshots are queued outside the simulation. The dedicated Node process
+    // assembles each batch from copied values before handing it to the relay.
+    static unsigned seq = 0;
+    ++seq;
+    MAIN_THREAD_ASYNC_EM_ASM({ Module['beginVoicePositions']?.($0, $1, $2, $3); },
+                           seq, uint32_t(tick), measuredAt, valid);
+    for (unsigned i = 0; i < valid; ++i) {
+        const auto& p = positions[i];
+        MAIN_THREAD_ASYNC_EM_ASM({ Module['appendVoicePosition']?.($0, $1, $2, $3, $4, $5); },
+                               seq, p.peer.high, unsigned(p.peer.low), double(p.x), double(p.y), double(p.z));
+    }
+#endif
+}
+
+#undef VOICE_LIVE_POSITIONS
+
+void observeDedicatedVoicePresence(win32::WinApplication* app, const x86::CPU& cpu)
+{
+    if (!voiceRace || !app->executionContextHeld(cpu) || !ipx17a::useHostCommandClock(app, cpu) ||
+        !app->getMemory<uint32_t>(0x7d3680) || app->getMemory<uint32_t>(0x7d369c) ||
+        app->getMemory<uint32_t>(0x56010c))
+        return;
+    const double now = emscripten_get_now();
+    if (now < nextVoicePresence) return;
+    nextVoicePresence = now + 300;
+    const auto roster = ipx17a::raceRoster(app, cpu);
+    if (!roster.players) return;
+    VoiceRoster rows{};
+    std::array<unsigned, ipx16b::playerCapacity> machines{};
+    unsigned count = 0;
+    for (unsigned i = 0; i < roster.players; ++i) {
+        const auto machine = roster.machineByRow[i];
+        if (machine == 0 || machine >= ipx16b::machines) return;
+        if (app->getMemory<uint16_t>(ipx16b::gates + 2 * machine)) continue;
+        const uint32_t record = app->getMemory<uint32_t>(ipx16b::peerPointers + 4 * machine);
+        if (record < ipx16b::peerRecords ||
+            (record - ipx16b::peerRecords) % ipx16b::peerRecordSize ||
+            (record - ipx16b::peerRecords) / ipx16b::peerRecordSize >= ipx16b::remoteCapacity ||
+            !win32::MemMap::containsRange(record, ipx16b::peerRecordSize) ||
+            !app->getMemory<uint32_t>(record + 36))
+            continue;
+        std::array<uint8_t, 6> node{};
+        for (unsigned j = 0; j < node.size(); ++j) node[j] = app->getMemory<uint8_t>(record + 0x38 + j);
+        machines[count] = machine;
+        rows[count++] = voicePeer(node);
+    }
+    traceVoicePositions(app, roster, rows, machines, count, now);
+    emitVoiceRoster(3, 0, rows, count);
 }
 
 bool supplyCreatorRoomPause(win32::WinApplication* app, x86::CPU& cpu)
@@ -2191,6 +2460,99 @@ void stopDedicatedRacePrefix(win32::WinApplication* app, x86::CPU& cpu, uint32_t
     blocked(app, cpu, "dedicated race prefix reached a guarded boundary");
 }
 #endif
+
+void observeVoiceNativeResults(win32::WinApplication* app, const x86::CPU& cpu, unsigned pc)
+{
+    if (!voiceResultsProbeRequested || !app->executionContextHeld(cpu)) return;
+    if (pc == 0x4a3edc) voiceLobbyMayResume = voiceRace && cpu.eax == 11;
+    std::printf("[voice-results-probe] pc=%06x eax=%u edx=%u session=%u machines=%u connections=%u "
+                "ended=%u reason=%u paused=%u at=%.3f\n", pc, uint32_t(cpu.eax), uint32_t(cpu.edx),
+                uint32_t(app->getMemory<uint32_t>(0x7a22e0)),
+                unsigned(app->getMemory<uint16_t>(0x7a2276)),
+                uint32_t(app->getMemory<uint32_t>(0x7a01e0)),
+                uint32_t(app->getMemory<uint32_t>(0x7d369c)),
+                uint32_t(app->getMemory<uint32_t>(0x7d36b4)),
+                uint32_t(app->getMemory<uint32_t>(0x7d36a0)), emscripten_get_now());
+}
+
+void restoreRetiredFrontendBatches(win32::WinApplication* app, x86::CPU& cpu)
+{
+    // Results has already reset THRASH. Retire the unowned font batches
+    // and both UI batches to which 484070 binds the same menu texture.
+    auto& textures = *static_cast<frdprobe::CpuTextureApp*>(app);
+    for (const uint32_t batch : {0x7f74c0u, 0x81b4d0u, 0x749a38u, 0x700248u}) {
+        if (!win32::MemMap::containsRange(batch, 0x24010))
+            blocked(app, cpu, "unmapped retained frontend draw batch");
+        const auto descriptor = uint32_t(app->getMemory<uint32_t>(batch));
+        if (!descriptor || textures.ownsTextureDescriptor(descriptor)) continue;
+
+        const auto queued = uint32_t(app->getMemory<uint32_t>(batch + 0xc));
+        const auto saved = cpu;
+        cpu.eax = batch;
+        cpu.edx = 0;
+        call(app, cpu, 0x49bc80);
+        cpu = saved;
+        if (app->getMemory<uint32_t>(batch) || app->getMemory<uint32_t>(batch + 8) ||
+            app->getMemory<uint32_t>(batch + 0xc))
+            blocked(app, cpu, "native retained frontend batch initialization failed");
+        std::printf("[voice-results-batch-retired] batch=%x descriptor=%x queued=%u at=%.3f\n",
+                    batch, descriptor, queued, emscripten_get_now());
+    }
+}
+
+bool resumeVoiceLobby(win32::WinApplication* app, x86::CPU& cpu)
+{
+    if (!voiceLobbyMayResume) return false;
+    voiceLobbyMayResume = false;
+    const win32::Mutex* mutex = app->getMemory<win32::Mutex*>(cpu.efs + 8);
+    win32::Mutex::AdmissionSnapshot vm;
+    const bool frontend = mutex && mutex->tryAdmissionSnapshot(vm) &&
+        vm.ownerEntry == 0x4f7fa0 && vm.depth == 1 && liveIpxMode == nativeCpuThrashMode &&
+        directNativeLobbyEnabled;
+    const auto population = frontend ? ipx17a::publishedLobbyPopulation(app, cpu) : std::nullopt;
+    bool retained = voiceRace && population && *population == voiceRaceCount &&
+        *population >= 2 && *population <= startVoiceRoster.size() && requestedRoomOwner;
+    for (unsigned i = 0; retained && i < *population; ++i) {
+        // publishedLobbyPopulation has checked the row, mapping and live handle
+        // under this same VM lease. Compare value copies with the Start roster.
+        const auto record = uint32_t(app->getMemory<uint32_t>(ipx16b::peerPointers + 4 * (i + 1)));
+        std::array<uint8_t, 6> node{};
+        for (unsigned j = 0; j < node.size(); ++j)
+            node[j] = app->getMemory<uint8_t>(record + 0x38 + j);
+        const auto address = voicePeer(node);
+        retained = address.high == startVoiceRoster[i].high && address.low == startVoiceRoster[i].low;
+    }
+    std::printf("[voice-results-resume] site=47328d retained=%u population=%d "
+                "session=%u phase=%u roster=%u frontend=%u at=%.3f\n",
+                unsigned(retained), population ? int(*population) : -1,
+                uint32_t(app->getMemory<uint32_t>(0x7a22e0)), uint32_t(app->getMemory<uint32_t>(0x7a22e4)),
+                unsigned(app->getMemory<uint8_t>(0x7a2214)), unsigned(frontend), emscripten_get_now());
+    voiceResultsProbeRequested = false;
+    frdprobe::resultsRoomPopulation = 0;
+    if (retained) {
+        // Results retires its textures in 44b90b. Restore the same unadorned
+        // frontend that the native video startup selects at 4bc793 before a
+        // dedicated Start draws its 49bab0 progress panel over that page.
+        constexpr uint32_t unadornedFrontend = 0x559234;
+        if (!app->getMemory<uint32_t>(unadornedFrontend)) {
+            call(app, cpu, 0x44ba30);
+            if (app->getMemory<uint32_t>(unadornedFrontend) != 1 ||
+                ipx17a::publishedLobbyPopulation(app, cpu) != population)
+                blocked(app, cpu, "dedicated frontend restoration changed the retained lobby");
+            std::printf("[voice-results-headless-frontend] entry=44ba30 at=%.3f\n", emscripten_get_now());
+        }
+        restoreRetiredFrontendBatches(app, cpu);
+        // Use the original dedicated lobby poll while the session is still live.
+        runNativeLobbyPoll(app, cpu);
+        return true;
+    }
+    if (voiceRace) {
+        emitVoiceRoster(4, 0, VoiceRoster{}, 0);
+        voiceRace = false;
+    }
+    return false;
+}
+
 
 void observeNativeRaceExit(win32::WinApplication* app, x86::CPU& cpu)
 {
@@ -2308,7 +2670,8 @@ extern "C" EMSCRIPTEN_KEEPALIVE int nfs_ipx17a_room_request(unsigned op, unsigne
     roomOperation |= lobbyTrafficEnabled && op == netipx1::lobby_options::trafficOp;
 #endif
 #endif
-    const bool raceOperation = requestedRoomOwner && (op == 7 || (op == 8 && creatorRestartEnabled));
+    const bool raceOperation = requestedRoomOwner &&
+        (op == 7 || (op == 8 && creatorRestartEnabled) || op == returnToLobbyOp);
     if (!creatorControl || (!roomOperation && !raceOperation) ||
         serial == 0 || serial > 255 || value > 255 ||
         n0 != 2 || n1 != 0 || n2 > 255 || n3 > 255 || n4 > 255 || n5 > 255 ||

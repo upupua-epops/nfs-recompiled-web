@@ -632,6 +632,7 @@ runtime.onRuntimeInitialized = async () => {
                 key.length === 16 && typeof runtime._nfs_ipx17a_room_request === 'function');
             room = {
                 open(send) {
+                    require('../voice/native-voice-bridge.cjs').attachNativeVoice(runtime, send);
                     runtime.replyDedicatedRoom = (op, id, value, ...node) =>
                         send(Uint8Array.of(0x17, 0x41, op + 16, id, value, ...node));
                     assert(send(Uint8Array.of(0x17, 0x41, 0, ...key)));

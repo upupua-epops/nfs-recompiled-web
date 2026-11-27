@@ -1676,6 +1676,11 @@ public:
 
     size_t textureCount() const { return textures.size(); }
 
+    bool ownsTextureDescriptor(uint32_t handle) const
+    {
+        return textures.find(handle) != textures.end();
+    }
+
     void checkTextures(x86::CPU& cpu, uint32_t table, unsigned entries, size_t existing = 0)
     {
         expect(cpu, textures.size() == existing + entries && uploads == existing + entries &&

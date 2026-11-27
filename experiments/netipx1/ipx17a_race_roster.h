@@ -83,10 +83,21 @@ inline bool fullDedicatedRaceRoster(win32::WinApplication* app, const x86::CPU& 
 // local player row. Keep the low-count predicate out of indexed barriers.
 inline bool namedDedicatedRaceRoster(win32::WinApplication* app, const x86::CPU& cpu) {
     if (fullDedicatedRaceRoster(app, cpu)) return true;
-    if (!ipx16b::dedicatedLobbyCapacity(app) || raceRoster(app, cpu).players != 2 ||
+    if (!ipx16b::dedicatedLobbyCapacity(app) ||
         !win32::MemMap::containsRange(ipx16b::slotMapStorage, 2 * ipx16b::playerCapacity))
         return false;
-    for (unsigned slot = 2; slot < ipx16b::playerCapacity; ++slot)
+    const auto roster = raceRoster(app, cpu);
+    if (roster.players == 4) {
+        // The voice trial uses Hometown Hot Pursuit. The HOST checks Off before Start.
+        if (app->getMemory<uint32_t>(0x6fd4ac) != 0 || app->getMemory<uint32_t>(0x6fd3b8) != 3)
+            return false;
+        for (unsigned slot = 0; slot < roster.players; ++slot)
+            if (app->getMemory<uint16_t>(ipx16b::slotMapStorage + 2 * slot) != slot + 1)
+                return false;
+    } else if (roster.players != 2) {
+        return false;
+    }
+    for (unsigned slot = roster.players; slot < ipx16b::playerCapacity; ++slot)
         if (app->getMemory<uint16_t>(ipx16b::slotMapStorage + 2 * slot) != 0xffff)
             return false;
     return true;

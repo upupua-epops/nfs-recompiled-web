@@ -39,6 +39,11 @@ case "$target" in
       --ipx18a-grid --ipx18b-room-options "${host_traffic_args[@]}"
     ;;
   client)
+    voice=OFF
+    if [[ -n "${NET_IPX_VOICE_SDK:-}" ]]; then
+      voice=ON
+      test "$(shasum -a 256 < "$NET_IPX_VOICE_SDK" | cut -d ' ' -f1)" = +        "$(cat experiments/netipx1/voice/browser-sdk.sha256)"
+    fi
     emcmake cmake -S . -B "$output" -G Ninja -DCMAKE_BUILD_TYPE=Release \
       -DNFS3_VARIANT=modern -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
       -DNFS3_MODERN_DISASSEMBLY_DIR="$project/build/glide3-graphics-defaults-profile-v1" \
@@ -47,9 +52,14 @@ case "$target" in
       -DNFS_GLIDE3_PERSISTENT_STORAGE=OFF -DNFS_NETIPX16B=ON -DNFS_NETIPX17A=ON \
       -DNFS_NETIPX17A_WIDE_START=ON -DNFS_NETIPX17B=ON -DNFS_NETIPX_MC1_WIRE=ON \
       -DNFS_NETIPX18A_GRID=ON -DNFS_NETIPX18B_NATIVE_LOBBY=ON -DNFS_NETIPX17D_TRAFFIC_STORAGE="$traffic_storage" \
+      -DNFS_GLIDE3_DEDICATED_VOICE="$voice" \
       -DNFS_WEB_PERFORMANCE=ON -DNFS_WEB_FLAVOR="glide3-fullhd-ipx-17b-$version" \
       -DPython3_EXECUTABLE="${NET_IPX_BUILD_PYTHON:-$python}" -DWITH_MMX=ON -DWITH_PEDANTIC_FPU=OFF
     cmake --build "$output" --target nfs3hp --parallel "${NET_IPX_BUILD_JOBS:-6}"
+    if [[ "$voice" = ON ]]; then
+      cp "$NET_IPX_VOICE_SDK" "$output/livekit-client.umd.js"
+      cp experiments/netipx1/voice/voice.js "$output/voice.js"
+    fi
     NET_IPX_CLIENT_REFERENCE="${NET_IPX_CLIENT_REFERENCE:?set the pinned v42 client build-info.json}" \
       python3 -B tests/netipx17a_client_manifest.py "ipx17b-client-$version"
     ;;

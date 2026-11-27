@@ -1195,10 +1195,84 @@ bool refreshNativeRoomTrafficValue(WinApplication* app, const x86::CPU& cpu, U w
     return true;
 }
 
+// The overlay installs this row in the isolated dedicated client's MEMFS.
+static std::atomic<unsigned> voiceLobbyConfig{0};
+enum VoiceLobbyBits : unsigned { voiceVisible = 4, voiceEditable = 8 };
+
+extern "C" EMSCRIPTEN_KEEPALIVE void nfs_ipx_lobby_voice(unsigned mode, unsigned visible, unsigned editable) {
+    if (mode < 3)
+        voiceLobbyConfig.store(mode | (visible ? voiceVisible : 0u) | (editable ? voiceEditable : 0u),
+                               std::memory_order_relaxed);
+}
+
+static bool voiceLobbyRow(WinApplication* app, U widget, const char* link, U bytes,
+                          unsigned voice) {
+    return (voice & voiceVisible) && range(widget, bytes) &&
+        guestLabel(app, app->getMemory<U>(widget + 0x10), link);
+}
+
+static void voiceLobbyFlags(WinApplication* app, U widget, unsigned voice) {
+    auto flags = app->getMemory<uint8_t>(widget + 4);
+    if ((voice & voiceEditable) && nativeRoomOwner()) flags &= 0xfe;
+    else flags |= 1;
+}
+
+void drawNativeRoomVoice(WinApplication* app, const x86::CPU& cpu, U widget, U text) {
+    const auto voice = voiceLobbyConfig.load(std::memory_order_relaxed);
+    if (!namedRoomLobby(app, cpu) || !voiceLobbyRow(app, widget, "hostonly VOICE_CHAT_BUTTON", 0x14, voice))
+        return;
+    constexpr char label[] = "Voice Chat";
+    if (range(text, sizeof(label))) std::memcpy(memory(app, text), label, sizeof(label));
+}
+
+class VoiceLobbyLabels final : public win32::GenericResource {
+public:
+    static VoiceLobbyLabels* active;
+    explicit VoiceLobbyLabels(WinApplication& app) : text(3 * 16) {
+        constexpr std::array words{"Full", "Team", "Proximity"};
+        for (unsigned i = 0; i < words.size(); ++i)
+            std::memcpy(memory(&app, address(i)), words[i], std::strlen(words[i]) + 1);
+        active = this;
+    }
+    ~VoiceLobbyLabels() override { active = nullptr; }
+    U address(unsigned mode) const { return text.getBlockStart() + mode * 16; }
+private:
+    MemMap text;
+};
+
+VoiceLobbyLabels* VoiceLobbyLabels::active = nullptr;
+
+void refreshNativeRoomVoiceValue(WinApplication* app, const x86::CPU& cpu, U widget) {
+    const auto voice = voiceLobbyConfig.load(std::memory_order_relaxed);
+    if (!namedRoomLobby(app, cpu) || !voiceLobbyRow(app, widget, "VOICE_CHAT", 0x40, voice))
+        return;
+    if (!VoiceLobbyLabels::active) app->allocateResource(new VoiceLobbyLabels(*app));
+    const auto label = VoiceLobbyLabels::active->address(voice & 3);
+    auto text = app->getMemory<U>(widget + 0x3c);
+    if (text != label) {
+        text = label;
+        std::printf("[ipx-voice-native-label] mode=%u editable=%u\n", voice & 3,
+                    unsigned((voice & voiceEditable) && nativeRoomOwner()));
+    }
+    voiceLobbyFlags(app, widget, voice);
+}
+
+bool handleNativeRoomVoice(WinApplication* app, const x86::CPU& cpu, U widget, U key) {
+    const auto voice = voiceLobbyConfig.load(std::memory_order_relaxed);
+    if ((key & 0xffff) != 13 || !namedRoomLobby(app, cpu) ||
+        !voiceLobbyRow(app, widget, "hostonly VOICE_CHAT_BUTTON", 0x14, voice))
+        return false;
+    if ((voice & voiceEditable) && nativeRoomOwner() && !(app->getMemory<uint8_t>(widget + 4) & 1)) {
+        MAIN_THREAD_ASYNC_EM_ASM({ Module['cycleNativeVoiceMode'](); });
+    }
+    return true;
+}
+
 static const char* roomControlName(WinApplication* app, U widget, U offset) {
     if (!range(widget, offset + sizeof(U))) return nullptr;
     const U name = app->getMemory<U>(widget + offset);
     if (offset == 0x10) {
+        if (guestLabel(app, name, "hostonly VOICE_CHAT_BUTTON")) return "Voice Chat";
         if (guestLabel(app, name, "hostonly MAIN_LOCATION_BUTTON")) return "Location";
         if (guestLabel(app, name, "hostonly NET_CLASS_BUTTON")) return "Class";
         if (guestLabel(app, name, "hostonly MAIN_OPPONENT_BUTTON")) return "Opponent";
@@ -1227,6 +1301,8 @@ void refreshNativeRoomControl(WinApplication* app, const x86::CPU& cpu, U widget
     if (!name || std::strcmp(name, "Race") == 0) return;
     const auto mode = app->getMemory<U>(0x6fd3b8);
     bool allowed = nativeRoomOwner();
+    if (std::strcmp(name, "Voice Chat") == 0)
+        allowed = allowed && (voiceLobbyConfig.load(std::memory_order_relaxed) & voiceEditable);
     if (std::strcmp(name, "Class") == 0)
         allowed = allowed && lobby_options::permitted(lobby_options::classOp, 0, mode);
     if (std::strcmp(name, "Opponent") == 0)

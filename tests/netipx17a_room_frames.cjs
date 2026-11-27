@@ -27,6 +27,13 @@ function createRoomFrames(token, log, startHost = null,
   };
   return {
     publishTraffic,
+    returnToLobby(peers, output) {
+      if (!host || !starting) return;
+      starting = false;
+      pendingTraffic = undefined;
+      publish(output, peers, 2);
+      log({ event: 'room-controls-resumed' });
+    },
     receive(client, packet, peers, output) {
       if (packet[0] !== 0x17 || packet[1] !== 0x41) return false;
       const op = packet[2], id = packet[3], value = packet[4];
@@ -63,11 +70,11 @@ function createRoomFrames(token, log, startHost = null,
         log({ event: 'room-host-bound', node: peer.id });
         if (startHost) publish(output, peers, 2);
         if (reservation) publishTraffic(output, reservation.creator);
-      } else if (startHost && (op === 7 || roomRestart && op === 8) && client !== host && packet.length === 5 && id && value === 0) {
+      } else if (startHost && (op === 7 || roomRestart && op === 8 || op === 10) && client !== host && packet.length === 5 && id && value === 0) {
         if (!host || !starting) output(client, Buffer.from([0x17, 0x41, op + 16, id, 6]));
         else if (reservation?.creator !== client) output(client, Buffer.from([0x17, 0x41, op + 16, id, 1]));
         else output(host, Buffer.concat([packet, Buffer.from(peer.id, 'hex')]));
-        log({ event: op === 7 ? 'room-end-request' : 'room-restart-request', node: peer.id, id,
+        log({ event: op === 7 ? 'room-end-request' : op === 8 ? 'room-restart-request' : 'room-return-request', node: peer.id, id,
               creator: reservation?.creator === client });
       } else if (client !== host && packet.length === 5 && id &&
                  (op >= 1 && op <= 4 || nativeOptions && op >= 32 && op <= 39 ||
@@ -85,7 +92,7 @@ function createRoomFrames(token, log, startHost = null,
           if (op !== 1) log({ event: 'room-request', node: peer.id, op, id, value });
         } else output(client, Buffer.from([0x17, 0x41, op + 16, id, 0]));
       } else if (client === host && packet.length === 11 && id &&
-                 (op >= 17 && op <= 20 || (startHost && starting && (op === 23 || roomRestart && op === 24)) ||
+                 (op >= 17 && op <= 20 || (startHost && starting && (op === 23 || roomRestart && op === 24 || op === 26)) ||
                   nativeOptions && op >= 48 && op <= 56 || lobbyTraffic && op === trafficResult)) {
         const node = packet.subarray(5).toString('hex');
         if (op === trafficResult && pendingTraffic?.node === node && pendingTraffic.id === id) {

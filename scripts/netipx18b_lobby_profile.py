@@ -91,13 +91,17 @@ def instrument(source, part, read_pe):
 
     # Substitute only the title in the button's native text buffer, and
     # intercept its Enter action before it can open the Driving Assist menu.
+    edit(0x45fdcf, '668b4644', '    netipx1::refreshNativeRoomVoiceValue(app, cpu, cpu.esi);\n')
     edit(0x4609c0, '8b45ec',
+         '    netipx1::drawNativeRoomVoice(app, cpu,\n'
+         '        app->getMemory<x86::reg32>(cpu.ebp - 0x14), cpu.ebp - 0x14c);\n'
          '    netipx1::drawNativeRoomTraffic(app, cpu,\n'
          '        app->getMemory<x86::reg32>(cpu.ebp - 0x14), cpu.ebp - 0x14c);\n'
          '    netipx1::drawNativeRoomRestart(app, cpu,\n'
          '        app->getMemory<x86::reg32>(cpu.ebp - 0x14), cpu.ebp - 0x14c);\n')
     edit(0x461279, '89c1',
-         '    if (netipx1::handleNativeRoomTraffic(app, cpu, cpu.eax, cpu.bx)) {\n'
+         '    if (netipx1::handleNativeRoomVoice(app, cpu, cpu.eax, cpu.bx) ||\n'
+         '        netipx1::handleNativeRoomTraffic(app, cpu, cpu.eax, cpu.bx)) {\n'
          '        cpu.ebx = 0;\n'
          '        goto L_0x004613d2;\n'
          '    }\n')

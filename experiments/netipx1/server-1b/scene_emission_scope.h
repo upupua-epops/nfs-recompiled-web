@@ -1,5 +1,6 @@
 #pragma once
 
+#include "room_return_state.h"
 #include "world_presentation_observer.h"
 #include "scene_producer_fragments.h"
 #include <emscripten/emscripten.h>
@@ -14,6 +15,7 @@ inline thread_local unsigned preparedTriangles = 0;
 inline thread_local unsigned rejectedSite = 0;
 inline thread_local const x86::CPU* hudCpu = nullptr;
 inline thread_local bool frontendScene = false;
+inline thread_local bool resultsDecoration = false;
 
 inline bool ownsOriginalWorldView(win32::WinApplication* app, x86::CPU& cpu)
 {
@@ -114,6 +116,141 @@ struct FrontendSceneEmission {
     }
 };
 
+inline thread_local const x86::CPU* resultsFrontendCpu = nullptr;
+inline thread_local bool resultsGameSetupAttempted = false;
+inline thread_local bool resultsModalMoved = false;
+inline thread_local bool resultsModalConfirmed = false;
+inline thread_local bool resultsReturningToSetup = false;
+
+struct ResultsFrontendProbe {
+    explicit ResultsFrontendProbe(const x86::CPU& cpu) : previous(resultsFrontendCpu)
+    {
+        resultsFrontendCpu = &cpu;
+        resultsGameSetupAttempted = false;
+        resultsModalMoved = false;
+        resultsModalConfirmed = false;
+        resultsReturningToSetup = false;
+    }
+
+    ~ResultsFrontendProbe() { resultsFrontendCpu = previous; }
+
+    const x86::CPU* previous;
+};
+
+// The callsite scope retains EA clipping and Modern's own triangle producer.
+// Native buffer reads remain guarded by the existing CPU THRASH provider.
+struct ResultsDecoration {
+    ResultsDecoration(win32::WinApplication* app, x86::CPU& cpu)
+    {
+        if (resultsFrontendCpu != &cpu || cpu.terminate || !app->executionContextHeld(cpu))
+            return;
+        const bool supported = (!sceneCpu || (frontendScene && sceneCpu == &cpu)) &&
+            !resultsDecoration && app->getMemory<uint32_t>(0x7a22e0) == 3 &&
+            app->getMemory<uint16_t>(0x7a2276) == frdprobe::resultsRoomPopulation + 1 && app->getMemory<uint32_t>(0x7a01e0) == frdprobe::resultsRoomPopulation &&
+            !app->getMemory<uint32_t>(0x7a2778) &&
+            cpu.eax == 0x563ab0 && cpu.edx == 0x563ad0 && cpu.ebx == 0x563af0 && cpu.ecx == 0x563b10;
+        static thread_local unsigned reports = 0;
+        if (reports++ < 4)
+            std::printf("[voice-results-decoration-scope] site=4d6c51 active=%u nested=%u page=%x "
+                        "scene=%u session=%u machines=%u connections=%u ended=%u size=%ux%u at=%.3f\n",
+                        unsigned(supported), unsigned(sceneCpu != nullptr),
+                        uint32_t(app->getMemory<uint32_t>(0x559230)),
+                        uint32_t(app->getMemory<uint32_t>(0x8b7630)),
+                        uint32_t(app->getMemory<uint32_t>(0x7a22e0)),
+                        unsigned(app->getMemory<uint16_t>(0x7a2276)),
+                        uint32_t(app->getMemory<uint32_t>(0x7a01e0)),
+                        uint32_t(app->getMemory<uint32_t>(0x7d369c)),
+                        uint32_t(app->getMemory<uint32_t>(0x9f38e4)),
+                        uint32_t(app->getMemory<uint32_t>(0x9f38e8)), emscripten_get_now());
+        if (!supported) return;
+        active = true;
+        if (!sceneCpu) {
+            preparedTriangles = 0;
+            sceneCpu = &cpu;
+            ownScene = true;
+        }
+        resultsDecoration = true;
+    }
+
+    ~ResultsDecoration()
+    {
+        if (!active) return;
+        resultsDecoration = false;
+        if (ownScene) sceneCpu = nullptr;
+    }
+
+    bool active = false;
+    bool ownScene = false;
+};
+
+inline thread_local bool resultsExitFanActive = false;
+
+// Only the verified Results exit decoration, after the native dialog returned
+// 11. Run Modern's preparation and keep the CPU provider's LFB read guard.
+struct ResultsExitFan {
+    ResultsExitFan(win32::WinApplication* app, x86::CPU& cpu)
+    {
+        if (resultsFrontendCpu != &cpu || !resultsReturningToSetup || sceneCpu ||
+            !renderingOriginalFrontend || cpu.terminate || !app->executionContextHeld(cpu) ||
+            app->getMemory<uint32_t>(0x559230) != 0x6040d0 ||
+            app->getMemory<uint32_t>(0x7a22e0) != 3 ||
+            app->getMemory<uint16_t>(0x7a2276) != frdprobe::resultsRoomPopulation + 1 ||
+            app->getMemory<uint32_t>(0x7a01e0) != frdprobe::resultsRoomPopulation ||
+            app->getMemory<uint32_t>(0x7a2778) ||
+            !app->getMemory<uint32_t>(0x7d369c) ||
+            app->getMemory<uint32_t>(0x9f38e4) != 640 ||
+            app->getMemory<uint32_t>(0x9f38e8) != 480 ||
+            cpu.eax != 0x563ab0 || cpu.edx != 0x563ad0 ||
+            cpu.ebx != 0x563af0 || cpu.ecx != 0x563b10)
+            return;
+        sceneCpu = &cpu;
+        preparedTriangles = 0;
+        resultsExitFanActive = active = true;
+    }
+
+    ~ResultsExitFan()
+    {
+        if (!active) return;
+        static thread_local unsigned reports = 0;
+        if (reports++ < 6)
+            std::printf("[voice-results-exit-fan] caller=4d714d triangles=%u terminated=%u at=%.3f\n",
+                        preparedTriangles, unsigned(sceneCpu->terminate), emscripten_get_now());
+        resultsExitFanActive = false;
+        sceneCpu = nullptr;
+    }
+
+    bool active = false;
+};
+
+inline thread_local bool resultsFadingOut = false;
+
+struct ResultsExitFade {
+    ResultsExitFade(win32::WinApplication* app, x86::CPU& cpu)
+        : cpu(cpu), active(!resultsFadingOut && resultsFrontendCpu == &cpu && resultsReturningToSetup &&
+              !cpu.terminate && app->executionContextHeld(cpu) && cpu.edx == 11 &&
+              app->getMemory<uint32_t>(0x7a22e0) == 3 &&
+              app->getMemory<uint16_t>(0x7a2276) == frdprobe::resultsRoomPopulation + 1 &&
+              app->getMemory<uint32_t>(0x7a01e0) == frdprobe::resultsRoomPopulation &&
+              app->getMemory<uint32_t>(0x7d369c))
+    {
+        if (!active) return;
+        resultsFadingOut = true;
+        std::printf("[voice-results-exit-fade] site=44b740 page=%x at=%.3f\n",
+                    uint32_t(cpu.eax), emscripten_get_now());
+    }
+
+    ~ResultsExitFade()
+    {
+        if (!active) return;
+        resultsFadingOut = false;
+        std::printf("[voice-results-exit-fade] site=44b740 exit terminated=%u at=%.3f\n",
+                    unsigned(cpu.terminate), emscripten_get_now());
+    }
+
+    const x86::CPU& cpu;
+    const bool active;
+};
+
 inline void observeFrontendProgress(win32::WinApplication* app, x86::CPU& cpu)
 {
     if (!renderingOriginalFrontend || !app->executionContextHeld(cpu)) return;
@@ -146,8 +283,20 @@ inline bool prepareSceneGeometry(win32::WinApplication* app, x86::CPU& cpu, unsi
     };
     if (sceneCpu != &cpu || cpu.terminate || app->getMemory<uint32_t>(0x7a2778))
         return reject("outside supported scene");
-    if (frontendScene && (!app->executionContextHeld(cpu) ||
-        (site != 0x4c1433 && site != 0x4c3aae))) return false;
+    const bool resultsTriangle = resultsDecoration && slot == 0x9ef974 &&
+        (site == 0x4c164f || site == 0x4c18c5);
+    const bool frontendEmitter = frontendScene && (site == 0x4c1433 || site == 0x4c3aae);
+    if ((frontendScene || resultsDecoration) &&
+        (!app->executionContextHeld(cpu) || (!frontendEmitter && !resultsTriangle)))
+        return false;
+    if (resultsTriangle) {
+        static thread_local unsigned boundaries = 0;
+        if (boundaries++ < 4)
+            std::printf("[voice-results-decoration-site] site=%x slot=%x esp=%x at=%.3f\n",
+                        site, slot, uint32_t(cpu.esp), emscripten_get_now());
+    }
+    if (resultsExitFanActive && (slot != 0x9ef960 || site != 0x4c3aae ||
+        !app->executionContextHeld(cpu))) return false;
     const bool fan = slot == 0x9ef960;
     const unsigned arguments = fan ? 2 : slot == 0x9ef94c ? 4 : 3;
     const uint32_t sp = cpu.esp;
@@ -157,6 +306,8 @@ inline bool prepareSceneGeometry(win32::WinApplication* app, x86::CPU& cpu, unsi
     if (fan) {
         const uint32_t count = app->getMemory<uint32_t>(sp);
         const uint32_t vertices = app->getMemory<uint32_t>(sp + 4);
+        if (resultsExitFanActive && (count != 2 || vertices != 0x7cdbb0))
+            return reject("Results exit fan arguments");
         if (!count || count > 30 || !win32::MemMap::containsRange(vertices, 32 * (count + 2)))
             return reject("fan range");
     } else {
@@ -185,6 +336,14 @@ inline bool prepareSceneGeometry(win32::WinApplication* app, x86::CPU& cpu, unsi
     else if (slot == 0x9ef94c) prepare_drawquad(app, cpu, omitEmission);
     else prepare_drawtri(app, cpu, omitEmission);
     NFS2_ASSERT(cpu.esp == sp + 4 * arguments);
+    if (resultsTriangle) {
+        static thread_local unsigned reports = 0;
+        if (reports < 6 && preparedTriangles) {
+            ++reports;
+            std::printf("[voice-results-decoration] caller=4d6c51 site=%x triangles=%u at=%.3f\n",
+                        site, preparedTriangles, emscripten_get_now());
+        }
+    }
     return true;
 }
 

@@ -1,5 +1,6 @@
 'use strict';
 
+const { receiveNativeVoice } = require('../experiments/netipx1/voice/native-voice-bridge.cjs');
 const { randomBytes } = require('node:crypto');
 const { performance } = require('node:perf_hooks');
 const { createRoomFrames } = require('./netipx17a_room_frames.cjs');
@@ -13,7 +14,8 @@ function isNative(packet, size, kind, source = gamePort, destination = gamePort)
     packet.readUInt16BE(6) === source && packet.readUInt16BE(8) === destination;
 }
 
-function createNamedRooms(startHost, log, options) {
+function createNamedRooms(startHost, log, options = {}) {
+  const { voice } = options;
   const rooms = new Map();
   const bySocket = new Map();
   const byNode = new Map();
@@ -42,6 +44,8 @@ function createNamedRooms(startHost, log, options) {
   }
 
   function detach(client) {
+    bySocket.get(client)?.frames.close(client);
+    voice?.leave(client);
     bySocket.get(client)?.members.delete(client);
     bySocket.delete(client);
     pending.delete(client);
@@ -49,7 +53,7 @@ function createNamedRooms(startHost, log, options) {
 
   function currentRoom(client) {
     const lease = pending.get(client);
-    if (lease !== undefined && performance.now() > lease) detach(client);
+    if (lease && performance.now() > lease.expires) detach(client);
     return bySocket.get(client);
   }
 
@@ -62,7 +66,10 @@ function createNamedRooms(startHost, log, options) {
       reply(output, client, 25, id, 1);
       return;
     }
-    if (currentRoom(client) || rooms.has(key) || rooms.size === 2) {
+    const reason = currentRoom(client) ? 'already-in-room' : rooms.has(key) ? 'name-in-use'
+      : rooms.size >= 2 ? 'room-capacity' : null;
+    if (reason) {
+      log({ event: 'room-create-rejected', room: name, node: peers.get(client).id, id, reason });
       reply(output, client, 25, id, 2);
       return;
     }
@@ -76,6 +83,7 @@ function createNamedRooms(startHost, log, options) {
     };
     room.frames = createRoomFrames(token, row => {
       if (row.event === 'room-creator-native-admission') room.admitted = true;
+      if (row.event === 'room-controls-stopped') voice?.startAccepted(room);
       log({ room: name, ...row });
     }, async owner => {
       try {
@@ -93,6 +101,27 @@ function createNamedRooms(startHost, log, options) {
 
   return {
     receive(client, packet, peers, output) {
+      if (voice && peers.has(client) && packet[0] === 0x17 && packet[1] === 0x42) {
+        if (packet[2] === 16 || packet[2] === 17) {
+          const room = bySocket.get(client);
+          if (room?.host === client && receiveNativeVoice(voice, room, packet) && packet[2] === 16) {
+            if (packet[3] === 2) room.frames.returnToLobby(memberTable(room, peers), output);
+            if (packet[3] === 5) {
+              // The authenticated HOST witnessed EA remove this participant.
+              // Release just this routing membership. A surviving race keeps
+              // its HOST, reservation, and voice channel.
+              const node = packet.subarray(6, 12).toString('hex');
+              const departed = [...room.members].find(socket => socket !== client && peers.get(socket)?.id === node);
+              if (departed) {
+                detach(departed);
+                reply(output, departed, 22, 0, 0);
+                log({ event: 'room-member-retired', node, host: room.hostNode });
+              }
+            }
+          }
+        } else voice.receive(client, packet, output);
+        return true;
+      }
       if (!packet.subarray(0, 2).equals(tag)) return false;
       if (!peers.has(client)) return true;
       const op = packet[2], id = packet[3];
@@ -114,7 +143,18 @@ function createNamedRooms(startHost, log, options) {
         return true;
       }
       const room = currentRoom(client);
-      if (room) room.frames.receive(client, packet, memberTable(room, peers), output);
+      if (room) {
+        room.frames.receive(client, packet, memberTable(room, peers), output);
+        if (voice && client === room.host && op === 17 && id && packet.length === 11) {
+          // The authenticated HOST answers the existing roster status poll.
+          // Guests also need the accepted native Join before becoming eligible.
+          const node = packet.subarray(5).toString('hex');
+          const target = [...room.members].find(socket => socket !== room.host && peers.get(socket)?.id === node);
+          if (target && room.admitted && !pending.has(target) &&
+              [1, 2, 4, 7, 8, 9].includes(packet[4])) voice.member(target, room, node, output);
+          else if (target) voice.leave(target);
+        }
+      }
       else if (op === 1 && id && packet.length === 5) reply(output, client, 22, 0, 0);
       else if (op >= 2 && op <= 7 && id && packet.length === 5) reply(output, client, op + 16, id, 0);
       return true;
@@ -130,7 +170,9 @@ function createNamedRooms(startHost, log, options) {
           packet.subarray(59, 65).toString('hex') !== node)
         return;
       attach(client, room);
-      pending.set(client, performance.now() + 15000);
+      // EA increments this native request number for each new Join from the
+      // same game instance and the HOST echoes it in the response.
+      pending.set(client, { sequence: packet.readUInt32BE(15), expires: performance.now() + 15000 });
       room.frames.publishTraffic(output, client);
     },
 
@@ -139,12 +181,17 @@ function createNamedRooms(startHost, log, options) {
       const to = currentRoom(destination);
       if (from && from === to && from.host) {
         const allowed = from.frames.allowNative(source, destination);
-        if (allowed && source === from.host && pending.has(destination) &&
-            isNative(packet, 36, 0xea727370)) {
-          if (packet.readUInt32BE(15) === 1 && packet.readUInt32BE(39) === 1)
-            pending.delete(destination);
-          else
-            detach(destination);
+        const lease = pending.get(destination);
+        if (allowed && source === from.host && lease && isNative(packet, 36, 0xea727370)) {
+          const sequence = packet.readUInt32BE(15);
+          const status = packet.readUInt32BE(39);
+          const matched = sequence === lease.sequence;
+          log({ event: 'room-join-response', host: from.hostNode, sequence,
+            requested: lease.sequence, status, matched });
+          if (matched) {
+            if (status === 1) pending.delete(destination);
+            else detach(destination);
+          }
         }
         return allowed;
       }
@@ -160,11 +207,11 @@ function createNamedRooms(startHost, log, options) {
     close(client) {
       const room = bySocket.get(client);
       if (room) {
-        room.frames.close(client);
         if (client === room.host) {
           byNode.delete(room.hostNode);
           room.host = undefined;
           room.admitted = false;
+          voice?.closeRoom(room);
         }
       }
       detach(client);

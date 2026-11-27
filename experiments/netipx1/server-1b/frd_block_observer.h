@@ -32,6 +32,23 @@ inline void stopMaterial(win32::WinApplication* app, x86::CPU& cpu, uint32_t sit
 }
 
 #ifdef SERVER_1B_FRD_SFX
+inline void initializeUnusedHometownDescriptors(win32::WinApplication* app, x86::CPU& cpu)
+{
+    constexpr uint32_t stride = 44, count = 176, end = 180;
+    if (!liveNativeRace || app->getMemory<uint32_t>(0x6fd4ac) != 0 ||
+        app->getMemory<uint32_t>(0x5dd854) != count)
+        return;
+    const uint32_t table = app->getMemory<uint32_t>(0x5dd858);
+    if (!table || !win32::MemMap::containsRange(table, end * stride))
+        headless::unavailable(app, cpu, "native Hometown texture descriptor table");
+    // 41db10 produced only the SHPI records. The pinned FRD also reads
+    // four unreferenced slots at the end, which the EA allocator leaves uninitialized.
+    for (uint32_t index = count; index < end; ++index)
+        app->getMemory<uint32_t>(table + index * stride + 4) = 0;
+    std::printf("[frd-unused-descriptors-initialized] site=41dc90 table=%x first=%u last=%u\n",
+                table, count, end - 1);
+}
+
 inline void checkPrimaryMaterial(win32::WinApplication* app, x86::CPU& cpu)
 {
     const uint32_t loaded = app->getMemory<uint32_t>(0x5dd854);

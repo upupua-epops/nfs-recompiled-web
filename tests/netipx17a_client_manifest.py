@@ -24,8 +24,12 @@ def main():
     assert bid.startswith('nfs3-glide3-fullhd-ipx-17b-' if expanded else 'nfs3-glide3-fullhd-ipx-17a-client-')
     if expanded:
         assert 'NFS_NETIPX17B:BOOL=ON' in cache
+    voice = 'NFS_GLIDE3_DEDICATED_VOICE:BOOL=ON' in cache
     artifacts = {}
-    for name in reference['artifacts']:
+    names = list(reference['artifacts'])
+    if voice:
+        names.extend(['voice.js', 'livekit-client.umd.js'])
+    for name in names:
         with (build / name).open('rb') as data:
             artifacts[name] = {'size': (build / name).stat().st_size, 'sha256': file_digest(data, 'sha256').hexdigest()}
     assert artifacts['nfs3hp.data'] == reference['artifacts']['nfs3hp.data']
@@ -54,6 +58,10 @@ def main():
     if pursuit_capacity:
         manifest['pursuitPopulation'] = {'allInterceptorAiRunners': 8, 'compactFromRacers': 9,
                                          'rushHourTraffic': 40}
+    if voice:
+        manifest['lobbyVoice'] = {'scope': 'lobby-and-race', 'modes': ['Full', 'Team', 'Proximity'],
+                                  'proximity': True, 'livekit': '1.13.11', 'browserSdk': '2.25.0',
+                                  'returnToLobby': True}
     with (build / 'build-info.json').open('x') as output:
         json.dump(manifest, output, indent=2)
     print(bid)

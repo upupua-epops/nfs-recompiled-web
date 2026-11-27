@@ -115,6 +115,20 @@ def instrument(source, part, read_pe=None, *, client_credit=False, wide_start=Fa
                                 "ipx17a::clientRoleOperand(app, cpu)")
             insert(0x4c6641, "b801000000", "    ipx17a::observeClientCredit(app, cpu);\n")
     elif part == "nfs3hp.26.cpp" and not client_credit:
+        insert(0x49efd6, "a1d8435600", "    ipx17a::beginLobbyPeerSetup(app, cpu);\n")
+        insert(0x49eb30, "e87b010000",
+               "    if (ipx17a::lobbyPeerReleaseAlreadyCompleted(app, cpu)) goto L_0x0049eb39;\n"
+               "    {\n"
+               "    const auto row = ipx17a::dedicatedLobbyPeerRow(app, cpu, cpu.eax);\n"
+               "    const auto generation = row ? ipx17a::lobbyPeers[*row].generation : 0;\n"
+               "    const auto before = row ? uint32_t(app->getMemory<uint32_t>(0x7a01e0)) : 0;\n")
+        insert(0x49eb35, "66894dfc",
+               "    ipx17a::completeLobbyPeerRelease(app, cpu, row, generation, before);\n"
+               "    }\n")
+        for pc, encoding in ((0x49eb30, "e87b010000"), (0x49ec9c, "e80f000000"),
+                             (0x49ef27, "e884fdffff")):
+            insert(pc, encoding,
+                   f"    ipx17a::observeLobbyRelease(app, cpu, {pc:#x});\n")
         for pc, encoding in ((0x49ec16, "ff0de0017a00"), (0x49ece6, "891de0017a00")):
             insert(pc, encoding, f"    if (ipx17a::lobbyEmptyGrace) std::printf("
                    f"\"[ipx17a-room-count] pc={pc:06x} before=%u\\n\", "
@@ -128,7 +142,8 @@ def instrument(source, part, read_pe=None, *, client_credit=False, wide_start=Fa
         if source.count(gate_store) != 1 or (read_pe and read_pe(0x49eca1, 7).hex() != "6689b1ca227a00"):
             raise ValueError("unexpected retirement gate transition at 49eca1")
         source = source.replace(gate_store, gate_store.replace("L_0x0049eca8:",
-                                "    ipx17a::observePeerRetirement(app, cpu, 0x49eca8);\nL_0x0049eca8:"))
+                                "    ipx17a::observePeerRetirement(app, cpu, 0x49eca8);\n"
+                                "    ::observeDedicatedVoiceRetirement(app, cpu);\nL_0x0049eca8:"))
     elif part == "nfs3hp.21.cpp":
         for pc in (0x473d58, 0x47415d, 0x474514, 0x474969):
             insert(pc, "a3f4d46f00",

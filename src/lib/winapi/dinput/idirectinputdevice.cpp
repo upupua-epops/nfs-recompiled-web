@@ -1,6 +1,10 @@
 #include <winapi/dinput/idirectinputdevice.h>
 #include <winapi/wrapper.h>
 #include <lib/gamepad.h>
+#ifdef __EMSCRIPTEN__
+#include <lib/web_menu_mouse.h>
+#include <cstring>
+#endif
 
 
 namespace win32 { namespace dinput
@@ -213,6 +217,21 @@ HRESULT IDirectInputDevice::GetDeviceData(WinApplication* app, x86::CPU& cpu,
     NFS2_USE(pdwInOut);
     NFS2_USE(dwFlags);
     NFS2_ASSERT(dynamic_cast<Mouse*>(m_resource));
+#ifdef __EMSCRIPTEN__
+    // NFS III uses the legacy 16-byte buffered record. A null-data call
+    // flushes DirectInput and has no menu coordinate output.
+    if (rgdod && cbObjectData == 16 && *pdwInOut >= 2 && !dwFlags) {
+        web_menu_mouse::Event events[2];
+        const auto count = web_menu_mouse::read(*app, events);
+        auto* buffer = reinterpret_cast<unsigned char*>(rgdod);
+        for (unsigned i = 0; i < count; ++i) {
+            const DWORD record[] = {events[i].offset, events[i].data, 0, 0};
+            std::memcpy(buffer + i * cbObjectData, record, sizeof(record));
+        }
+        *pdwInOut = count;
+        return 0;
+    }
+#endif
     *pdwInOut = 0;
     return 0;
 }

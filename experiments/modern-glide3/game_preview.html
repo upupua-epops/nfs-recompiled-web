@@ -22,6 +22,7 @@
 @NFS_LOG_DOWNLOAD_JS@
 @NFS_FRAME_CAPTURE_JS@
 @NFS_WEB_FULLSCREEN_JS@
+@NFS_WEB_MENU_MOUSE_JS@
 @NFS_GLIDE3_STORAGE_SCRIPTS@
 @NFS_GLIDE3_STORAGE_PROFILE_JS@
  'use strict';const previewBuild='@NFS_WEB_BUILD_ID@',storageMode='@NFS_GLIDE3_STORAGE_MODE@';let storageProfile=null;
@@ -263,6 +264,7 @@ var Module={canvas:document.querySelector('#canvas'),noInitialRun:true,print:rec
 const fullscreen=createNfsFullscreen({window,document,canvas:Module.canvas,log:record,
  root:document.getElementById('game-shell'),stage:document.getElementById('game-stage'),
  button:document.getElementById('fullscreen'),message:document.getElementById('fullscreen-status')});
+bindNfsMenuMouse(document, Module.canvas, (x, y, click) => Module._nfs_menu_mouse?.(x, y, click));
 document.getElementById('focus-game').addEventListener('click',()=>{Module.canvas.focus({preventScroll:true});fullscreen.report('focus-game');});
 if(previewBuild.includes('net2b-transition-preview')||previewBuild.includes('net2c-phase1-preview')||previewBuild.includes('net2e-host-ack15-preview')||previewBuild.includes('net2i-common-barrier-preview')||previewBuild.includes('net2k-runtime8-preview')){
  let activations=0,escapeEvents=0;

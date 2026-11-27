@@ -6,7 +6,7 @@ import runpy
 import sys
 from pathlib import Path
 
-from modern_inputs import PROJECT, verify_generation
+from modern_inputs import LAYOUT, PROJECT, fingerprint, verify_generation
 
 CHECKPOINTS = {
     'nfs3hp.11.cpp': (0x43f24c, 0x43f258, 0x43f26c, 0x43f287, 0x43f2d1, 0x43f30a, 0x43f314),
@@ -246,6 +246,25 @@ def observe_receiver(source):
                                                      'netipx1::dispatchReceivedPacket(app, cpu);'))
 
 
+def bind_menu_mouse(source, pe):
+    if fingerprint(pe) != LAYOUT['binaries']['nfs3.exe']:
+        raise ValueError('Menu mouse requires the verified Modern executable')
+    script = PROJECT / 'experiments/netipx1/server-1b/build_simhts_probe.py'
+    read_pe = runpy.run_path(str(script))['pe_reader'](pe)
+    for pc, encoding in ((0x49c01b, 'e8e054fbff'), (0x435355, 'ff5128'),
+                         (0x435419, '8b0df0385f00'), (0x435458, '8b0df4385f00')):
+        if read_pe(pc, len(encoding) // 2).hex() != encoding:
+            raise ValueError(f'Unexpected native mouse input boundary {pc:#x}')
+    marker = '    // 0049c01b  e8e054fbff             -call 0x451500\n'
+    body = '    cpu.esp -= 4;\n    sub_451500(app, cpu);\n    if (cpu.terminate) return;\n'
+    if source.count(marker + body) != 1:
+        raise ValueError('Unexpected translated native frontend mouse poll')
+    return '#include <lib/web_menu_mouse.h>\n' + source.replace(marker + body,
+        marker + '    {\n        web_menu_mouse::Poll mouse;\n'
+        '        cpu.esp -= 4;\n        sub_451500(app, cpu);\n'
+        '        if (cpu.terminate) return;\n    }\n')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('generation', type=Path)
@@ -259,6 +278,7 @@ def main():
     parser.add_argument('--ipx17d-traffic-pe', type=Path)
     parser.add_argument('--ipx18a-grid-pe', type=Path)
     parser.add_argument('--ipx18b-native-lobby-pe', type=Path)
+    parser.add_argument('--web-menu-mouse-pe', type=Path)
     args = parser.parse_args()
     if args.ipx17d_traffic_pe and not args.ipx17b:
         parser.error('traffic storage requires the dedicated 17B profile')
@@ -371,6 +391,8 @@ def main():
             translation = instrument(translation, unit, original)
             translation = translation.replace('#include "sc32_capacity.h"', '#include "server-1b/sc32_capacity.h"', 1)
         translation = patch_client(translation, unit, original)
+    if args.web_menu_mouse_pe and output.name == 'nfs3hp.25.cpp':
+        translation = bind_menu_mouse(translation, args.web_menu_mouse_pe)
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(translation)
 

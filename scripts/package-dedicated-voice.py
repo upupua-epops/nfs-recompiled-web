@@ -73,9 +73,15 @@ def main():
     parser.add_argument('--runtime', type=Path, required=True,
                         help='Local folder containing bin/ and licenses/ for this target')
     parser.add_argument('--preview', action='store_true')
+    parser.add_argument('--preview-main-port', type=int,
+                        help='Alternative isolated principal HTTP port for the preview package')
     parser.add_argument('--build-tag', metavar='disc-YYYYMMDDHHMMSS-PID',
                         help='Package the fresh outputs of build.sh')
     args = parser.parse_args()
+    if args.preview_main_port is not None and (
+            not args.preview or not 1024 <= args.preview_main_port <= 65535 or
+            args.preview_main_port in (8001, 8074, 8079, 8081, 7920, 7922, 7934, 7936)):
+        parser.error('--preview-main-port requires a distinct unprivileged preview port')
     modified = bool(subprocess.check_output(['git', 'status', '--porcelain'], cwd=ROOT))
     if args.build_tag and not re.fullmatch(r'disc-[0-9]{14}-[0-9]+', args.build_tag):
         parser.error('Invalid disc build tag')
@@ -116,7 +122,7 @@ def main():
     for name in ('game', 'hometown'):
         shutil.copytree(args.resources / name, destination / 'assets' / name)
     write(destination / 'settings.json', {
-        'mainPort': (8016 if args.build_tag else 8014) if args.preview else 8001,
+        'mainPort': (args.preview_main_port or (8016 if args.build_tag else 8014)) if args.preview else 8001,
         'roomsPort': (8081 if args.build_tag else 8079) if args.preview else 8074,
         'livekitHttpPort': 7934 if args.preview and args.build_tag else 7920,
         'livekitUdpPort': 7936 if args.preview and args.build_tag else 7922,

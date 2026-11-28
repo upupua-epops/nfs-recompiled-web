@@ -44,11 +44,14 @@ def main():
             raise ValueError(f'Unexpected native list boundary {marker}')
         text = text.replace(anchor, code + anchor)
 
+    def room_hook(code):
+        return '#ifdef NFS_NETIPX18B_NATIVE_LOBBY\n' + code + '#endif\n'
+
     if source.name == 'nfs3hp.12.cpp':
         for pc, labels in [('00442b90', 'false'), ('00442bf0', 'false'), ('00442c80', 'true')]:
-            insert(f'{pc}  53', f'    if (netipx1::resolveNativeRoomList(app, cpu, {labels})) return;\n')
+            insert(f'{pc}  53', room_hook(f'    if (netipx1::resolveNativeRoomList(app, cpu, {labels})) return;\n'))
     if source.name == 'nfs3hp.33.cpp':
-        insert('004d1850  3da2070000', '    if (netipx1::resolveNativeRoomListText(app, cpu)) return;\n')
+        insert('004d1850  3da2070000', room_hook('    if (netipx1::resolveNativeRoomListText(app, cpu)) return;\n'))
     if source.name == 'nfs3hp.25.cpp':
         for marker, code in (
             ('    // 0049af08  31f6', '    glide3_touch::LobbyRosterLayout roster(*app, cpu,\n'
@@ -66,12 +69,14 @@ def main():
             raise ValueError('Unexpected native ready lamp row')
         text = before + lamp[0] + after.replace(lamp[1], 'app->getMemory<x86::reg16>(cpu.ebp - 0x14)', 1)
     if source.name == 'nfs3hp.18.cpp':
-        insert('0046218a  e80100ffff', '    cpu.eax = netipx1::nativeRoomListTitle(app, cpu.esi, cpu.eax);\n')
+        insert('0046218a  e80100ffff', room_hook('    cpu.eax = netipx1::nativeRoomListTitle(app, cpu.esi, cpu.eax);\n'))
         sound = ('    // 004626aa  e8215bfbff             -call 0x4181d0\n'
                  '    cpu.esp -= 4;\n    sub_4181d0(app, cpu);\n    if (cpu.terminate) return;')
         if not text.count(sound):
             raise ValueError('Unexpected cascade sound boundary')
-        text = text.replace(sound, '    if (netipx1::useNativeRoomListSound(app, cpu.ebx)) {\n' + sound + '\n    }')
+        text = text.replace(sound,
+                            room_hook('    if (netipx1::useNativeRoomListSound(app, cpu.ebx))\n')
+                            + '    {\n' + sound + '\n    }')
         for kind, hover, rectangle, count_offset in (
             ('Setup', '00461e01  89c2', '00461f50  e86b6b0700', '0x1c'),
             ('Detail', '00463633  89c2', '00463786  e835530700', '0x30'),

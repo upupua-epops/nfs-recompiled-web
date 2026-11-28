@@ -620,12 +620,21 @@ def instrument_dedicated_command_clock(source, read_pe):
                          "    if (ipx17a::observeActiveWorld(app, cpu))\n"
                          "        ::stopDedicatedRacePrefix(app, cpu, 0x4c4ab5);\n")
     edit(0x4c54ae, "66833ddc227a0000", "    ipx17a::observeRaceVacancy(app, cpu);\n")
+    # A vacant running race uses the native action handler without opening
+    # the pause frontend. The normal frontend and action checks stay intact.
+    edit(0x4c4fab, "7407", original="if (cpu.flags.zf)",
+         replacement="if (cpu.flags.zf && !ipx17a::canCloseActiveVacantRace(app, cpu))")
+    frame = "    cpu.esp -= 4;\n    sub_44bac0(app, cpu);\n    if (cpu.terminate) return;"
+    edit(0x4c4c07, "e8b46ef8ff", original=frame,
+         replacement="    if (!ipx17a::supplyActiveVacantRoomAction(app, cpu)) {\n" + frame + "\n    }")
     frame = "    cpu.esp -= 4;\n    sub_4c5720(app, cpu);\n    if (cpu.terminate) return;"
     edit(0x4c4c0c, "e80f0b0000", original=frame, replacement=(
         "    {\n        const bool restart = ::supplyCreatorRoomPause(app, cpu);\n"
         "        netipx1::DedicatedRestartScope scope(cpu, restart);\n"
         "#ifdef NFS_NETIPX_TOUCH_ROOM_AI\n        ::continueAfterCreatorQuit(app, cpu);\n#endif\n"
         "        ipx17a::supplyVacantRoomAction(app, cpu);\n" + frame + "\n    }"))
+    edit(0x4c5475, "7517", original="if (!cpu.flags.zf)",
+         replacement="if (!cpu.flags.zf || ipx17a::skipVacantFinalFrame(app, cpu))")
     frame = "    cpu.esp -= 4;\n    sub_4ceae0(app, cpu);\n    if (cpu.terminate) return;"
     edit(0x4c4a8d, "e84ea00000", original=frame, replacement=(
         "    {\n        const bool observeResult = ipx17a::watchControlledResult(app, cpu);\n" + frame +

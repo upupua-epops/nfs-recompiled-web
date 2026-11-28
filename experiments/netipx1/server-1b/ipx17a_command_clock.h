@@ -28,6 +28,7 @@ struct HostCommandClock {
     double vacantAt = 0;
     bool reportedVacancyDeadline = false;
     bool expiryActionDispatched = false;
+    bool expiryFromActiveRace = false;
     unsigned controlledResultPolls = 0;
     bool controlledResultPublished = false;
 };
@@ -218,19 +219,46 @@ inline void observeRaceVacancy(win32::WinApplication* app, const x86::CPU& cpu) 
                 word(0x560104), word(0x7d5714), word(0x7d369c), word(0x7d36b4));
 }
 
-inline void supplyVacantRoomAction(win32::WinApplication* app, x86::CPU& cpu) {
-    if (!expireRaceVacancy || hostClock.app != app || !hostClock.reportedVacancyDeadline ||
-        hostClock.expiryActionDispatched || cpu.eax != 0 || !useHostCommandClock(app, cpu) ||
-        app->getMemory<uint32_t>(0x7d36a0) != 1 || app->getMemory<uint32_t>(0x7d369c) != 0 ||
-        !raceVacant(app, cpu))
-        return;
-    // The paused frontend has already polled. Supply the room owner's local
-    // shutdown command as an argument to EA's original action coordinator.
-    // The controlled result run instead lets EA evaluate the real retirement
-    // gates after both Safari players have already quit.
+inline bool vacantRoomActionReady(win32::WinApplication* app, const x86::CPU& cpu) {
+    return expireRaceVacancy && hostClock.reportedVacancyDeadline && !hostClock.expiryActionDispatched &&
+           useHostCommandClock(app, cpu) && app->getMemory<uint32_t>(0x7d369c) == 0 && raceVacant(app, cpu);
+}
+
+inline bool canCloseActiveVacantRace(win32::WinApplication* app, const x86::CPU& cpu) {
+    return !controlledRaceResult && app->getMemory<uint32_t>(0x7d36a0) == 0 && vacantRoomActionReady(app, cpu);
+}
+
+inline void dispatchVacantRoomAction(x86::CPU& cpu, bool paused) {
     hostClock.expiryActionDispatched = true;
+    hostClock.expiryFromActiveRace = !paused;
     cpu.eax = controlledRaceResult ? 1 : 5;
-    std::printf("[ipx17a-race-expiry] pc=4c4c0c action=%u at=%.3f\n", uint32_t(cpu.eax), emscripten_get_now());
+    std::printf("[ipx17a-race-expiry] pc=4c4c0c action=%u paused=%u at=%.3f\n",
+                uint32_t(cpu.eax), unsigned(paused), emscripten_get_now());
+}
+
+inline bool supplyActiveVacantRoomAction(win32::WinApplication* app, x86::CPU& cpu) {
+    if (!canCloseActiveVacantRace(app, cpu))
+        return false;
+    // Submit the local close action without polling the pause frontend.
+    dispatchVacantRoomAction(cpu, false);
+    return true;
+}
+
+inline void supplyVacantRoomAction(win32::WinApplication* app, x86::CPU& cpu) {
+    if (cpu.eax == 0 && app->getMemory<uint32_t>(0x7d36a0) == 1 && vacantRoomActionReady(app, cpu))
+        dispatchVacantRoomAction(cpu, true);
+}
+
+inline bool skipVacantFinalFrame(win32::WinApplication* app, const x86::CPU& cpu) {
+    if (hostClock.app != app || !hostClock.expiryFromActiveRace || !app->executionContextHeld(cpu) ||
+        app->getMemory<uint32_t>(0x7a01e0) != 0 || app->getMemory<uint16_t>(0x7a22dc) != 1 ||
+        app->getMemory<uint32_t>(0x7d369c) != 1 || app->getMemory<uint32_t>(0x7d36b4) != 1 ||
+        app->getMemory<uint32_t>(0x7a3d10) != 0 || app->getMemory<uint32_t>(0x7a2778) != 0)
+        return false;
+    // The native close action ended the race. No frontend page or capture
+    // owns this last frame. Continue at EA's existing post-render boundary.
+    std::puts("[ipx17a-race-expiry] pc=4c5475 final-frame-omitted ended=1 connections=0");
+    return true;
 }
 
 inline bool watchControlledResult(win32::WinApplication* app, const x86::CPU& cpu) {

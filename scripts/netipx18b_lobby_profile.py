@@ -1,7 +1,7 @@
 """Keep the native lobby widgets while routing dedicated room actions to the HOST."""
 
 
-PARTS = ('nfs3hp.11.cpp', 'nfs3hp.18.cpp', 'nfs3hp.14.cpp', 'nfs3hp.30.cpp')
+PARTS = ('nfs3hp.11.cpp', 'nfs3hp.18.cpp', 'nfs3hp.14.cpp', 'nfs3hp.30.cpp', 'nfs3hp.25.cpp')
 
 
 def instrument(source, part, read_pe):
@@ -19,7 +19,24 @@ def instrument(source, part, read_pe):
         else:
             source = source.replace(marker, prefix + marker)
 
+    if part == 'nfs3hp.25.cpp':
+        edit(0x49e49c, 'e80f6a0500',
+             '    if (netipx1::useRoomDirectory(app, cpu)) goto L_0x0049e4bc;\n')
+        return source
+
     if part == PARTS[0]:
+        edit(0x43f247, 'e884f10500', original=(
+            '    cpu.esp -= 4;\n    sub_49e3d0(app, cpu);\n    if (cpu.terminate) return;\n',
+            '    {\n        netipx1::RoomDirectoryScope directory(cpu);\n'
+            '        cpu.esp -= 4;\n        sub_49e3d0(app, cpu);\n'
+            '        if (cpu.terminate) return;\n    }\n'))
+        edit(0x43f2fc, '8b5670', '    cpu.eax = netipx1::roomDirectoryEmptyText(app, cpu.eax);\n')
+        edit(0x43f220, '53', '    netipx1::createdRoomSearchEntered(app, cpu);\n')
+        edit(0x440960, '55', '    netipx1::leaveCreatedRoomMenu();\n' '    netipx1::leaveRoomDirectory();\n')
+        edit(0x440829, '7e26', original=(
+            '    if (cpu.flags.zf || (cpu.flags.sf != cpu.flags.of))\n',
+            '    if ((cpu.flags.zf || (cpu.flags.sf != cpu.flags.of)) &&\n'
+            '        !netipx1::roomDirectoryReady(app, cpu) &&\n' '        !netipx1::createdRoomRefreshDue(app, cpu))\n'))
         edit(0x43f643, 'c60200', '    netipx1::traceNativeRoomName(app, cpu);\n')
         for pc, encoding in ((0x440498, '833d0cd56f0000'), (0x440890, '53'), (0x440960, '55')):
             edit(pc, encoding, f'    netipx1::traceNativeRoomMenu(app, cpu, {pc:#x});\n')

@@ -15,6 +15,22 @@ bool requestRoomChoice(win32::WinApplication*, const x86::CPU&);
 bool selectNamedRoom(win32::WinApplication*, const x86::CPU&);
 #ifdef NFS_NETIPX18B_NATIVE_LOBBY
 bool confirmNativeRoomName(win32::WinApplication*, const x86::CPU&);
+class RoomDirectoryScope {
+public:
+    explicit RoomDirectoryScope(const x86::CPU&);
+    ~RoomDirectoryScope();
+    RoomDirectoryScope(const RoomDirectoryScope&) = delete;
+    RoomDirectoryScope& operator=(const RoomDirectoryScope&) = delete;
+private:
+    const x86::CPU* previous;
+};
+bool useRoomDirectory(win32::WinApplication*, const x86::CPU&);
+bool roomDirectoryReady(win32::WinApplication*, const x86::CPU&);
+unsigned roomDirectoryEmptyText(win32::WinApplication*, unsigned original);
+void leaveRoomDirectory();
+bool createdRoomRefreshDue(win32::WinApplication*, const x86::CPU&);
+void createdRoomSearchEntered(win32::WinApplication*, const x86::CPU&);
+void leaveCreatedRoomMenu();
 bool nativeRoomJoinWidget(win32::WinApplication*, const x86::CPU&);
 void traceNativeRoomName(win32::WinApplication*, const x86::CPU&);
 void traceNativeRoomMenu(win32::WinApplication*, const x86::CPU&, unsigned pc);

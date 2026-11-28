@@ -185,6 +185,12 @@ function createIpxRoomControls(module, toolbar, log, playerCreatesRoom = false, 
   const returnButton = panel.querySelector('#room-return');
   const returnOp = 10;
   let send, timer, endTimeout, serial = 0, lastStatus = 0, transportState = 0;
+  let pendingCreate, assignedCreate;
+  const cancelCreate = () => {
+    const current = pendingCreate ?? assignedCreate;
+    if (current) module._nfs_ipx17d_cancel_created_room(current.attempt);
+    pendingCreate = assignedCreate = undefined;
+  };
   let endRequest = 0, exitAction = 0, racing = false, confirmExit = 0;
   const request = (op, value = 0, suffix = []) => {
     serial = serial % 255 + 1;
@@ -192,18 +198,26 @@ function createIpxRoomControls(module, toolbar, log, playerCreatesRoom = false, 
   };
   module.netIpxRoomRequest = request;
   if (nativeSettings) {
-    module.createNativeIpxRoom = (...words) => {
-      if (!send || transportState || create.disabled) return;
+    module.createNativeIpxRoom = (first, second, third, attempt = 0) => {
+      if (!send || transportState || create.disabled || pendingCreate) {
+        if (attempt) module._nfs_ipx17d_cancel_created_room(attempt);
+        return;
+      }
       const raw = new Uint8Array(12);
       const data = new DataView(raw.buffer);
-      words.forEach((word, index) => data.setUint32(index * 4, word, true));
+      [first, second, third].forEach((word, index) => data.setUint32(index * 4, word, true));
       const end = raw.indexOf(0);
       const name = String.fromCharCode(...raw.subarray(0, end < 0 ? raw.length : end)).trim();
       if (!/^[A-Za-z0-9][A-Za-z0-9 _-]{0,10}$/.test(name)) {
         status.textContent = 'Choose a room name with up to 11 letters or digits.';
+        if (attempt) module._nfs_ipx17d_cancel_created_room(attempt);
         return;
       }
-      if (request(5, 0, Array.from(name, c => c.charCodeAt(0)))) create.disabled = true;
+      const id = request(5, 0, Array.from(name, c => c.charCodeAt(0)));
+      if (id) {
+        create.disabled = true;
+        if (attempt) pendingCreate = {attempt, id, name};
+      } else if (attempt) module._nfs_ipx17d_cancel_created_room(attempt);
     };
   }
   const setSettingsAvailability = (settings, launch) => {
@@ -293,17 +307,43 @@ function createIpxRoomControls(module, toolbar, log, playerCreatesRoom = false, 
         }
       }
       if (namedRooms && bytes.length === 5 && bytes[2] === 25) {
+        module._nfs_ipx_directory_cancel_creation?.();
+        if (pendingCreate?.id === bytes[3]) cancelCreate();
         create.disabled = false;
         status.textContent = bytes[4] === 1 ? 'Choose a room name with up to 11 letters or digits.'
           : 'That room name is in use or the room limit was reached.';
         return;
       }
-      if (namedRooms && bytes.length === 11 && bytes[2] === 24) {
-        const node = bytes.slice(5);
+      if (namedRooms && (bytes.length === 11 || bytes.length === 27) && bytes[2] === 24) {
+        const node = bytes.slice(5, 11);
         const words = new DataView(node.buffer, node.byteOffset, node.byteLength);
-        module._nfs_ipx17d_select_room(words.getUint32(0, true), words.getUint16(4, true));
+        const first = words.getUint32(0, true), last = words.getUint16(4, true);
+        if (nativeJoin && module._nfs_ipx17d_assign_created_room) {
+          if (!pendingCreate || (bytes.length === 27 && bytes[3] !== pendingCreate.id)) return;
+          const pending = pendingCreate;
+          pendingCreate = undefined;
+          if (!module._nfs_ipx17d_assign_created_room(pending.attempt, first, last)) return;
+          if (bytes.length === 27) assignedCreate = {
+            ...pending, node: formatNode(node), roomId: formatNode(bytes.subarray(11)), first, last,
+          };
+        } else module._nfs_ipx17d_select_room(first, last);
         status.textContent = 'Joining the created room.';
         log('[room-create-ready]', formatNode(node));
+        return;
+      }
+      if (namedRooms && bytes.length === 27 && bytes[2] === 27) {
+        const assigned = assignedCreate;
+        if (!assigned || bytes[3] !== assigned.id || bytes[4] ||
+            formatNode(bytes.subarray(5, 11)) !== assigned.node ||
+            formatNode(bytes.subarray(11)) !== assigned.roomId) return;
+        const room = new Uint8Array(38);
+        room.set(bytes.subarray(11), 0);
+        room.set(bytes.subarray(5, 11), 16);
+        room.set(new TextEncoder().encode(assigned.name), 22);
+        module.HEAPU8.set(room, module._nfs_ipx_created_room_buffer());
+        const accepted = module._nfs_ipx_created_room_ready(assigned.attempt, assigned.first, assigned.last);
+        log('[ipx-create-direct] service', 'id=' + assigned.roomId, 'node=' + assigned.node,
+          'accepted=' + accepted, 'ms=' + (performance.timeOrigin + performance.now()).toFixed(3));
         return;
       }
       if (roomRestart && bytes.length === 5 && bytes[2] === 24 && racing) {
@@ -328,8 +368,11 @@ function createIpxRoomControls(module, toolbar, log, playerCreatesRoom = false, 
           trafficLevel = undefined;
           module._nfs_ipx18b_lobby_traffic(0);
         }
-        if (namedRooms && state === 0 && (transportState || lastStatus || racing))
+        if (namedRooms && state === 0 && (transportState || lastStatus || racing)) {
+          cancelCreate();
+          module._nfs_ipx_directory_cancel_creation?.();
           module._nfs_ipx17d_select_room(0, 0);
+        }
         transportState = state;
         panel.hidden = false;
         create.hidden = state !== 0;
@@ -392,6 +435,7 @@ function createIpxRoomControls(module, toolbar, log, playerCreatesRoom = false, 
       log('[ipx17a-room-result]', `op=${bytes[2] - 16} id=${bytes[3]} selected=${result & 0x7f}`);
     },
   close() {
+    cancelCreate();
     voice?.close();
     clearInterval(timer);
     clearTimeout(endTimeout);

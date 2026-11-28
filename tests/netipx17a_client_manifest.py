@@ -53,6 +53,8 @@ def main():
             net_ipx['roomRestart'] = True
         if port in ('8074', '8077'):
             net_ipx['nativeRoomJoin'] = True
+        if port == '8074':
+            net_ipx.update(roomDirectory=True, directCreate=True)
     manifest = {**reference, 'id': bid, 'scope': '17B loopback dedicated experiment' if expanded else '17A loopback CPU-host experiment, Safari client',
                 'netIpx1': net_ipx, 'artifacts': artifacts}
     if pursuit_capacity:

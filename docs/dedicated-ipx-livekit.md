@@ -17,6 +17,20 @@ unirse o crear. El relay coteja la secuencia nativa de Join y reserva cada sala 
 separado. EA cierra la carrera vacía tras la vacancia de 20 segundos y el relay
 retira el anuncio cuando sale el HOST.
 
+## Lista y creación de salas
+
+**Games Available** consulta el directorio del servicio y muestra las salas
+disponibles en el menú original. **Join Game** vuelve a comprobar el ID de la
+sala y el nodo del HOST antes de entregar la selección a EA. Si falla la
+consulta, el menú permite reintentar con **Refresh Game List**.
+
+Al confirmar el nombre de una sala, el creador espera el primer anuncio IPX
+válido del HOST asignado. El servicio confirma la disponibilidad para ese ID y
+el cliente ejecuta el Join nativo. El refresco nativo por anuncio queda como
+respaldo y comparte con la ruta directa la selección de un solo Join. Salir del
+menú invalida la creación pendiente. Si el creador nunca entra, el HOST se
+cierra al vencer su plazo de admisión.
+
 ## Reconstrucción
 
 Se necesita un checkout limpio de la revisión. Usa Emscripten 6.0.13 y los insumos
@@ -44,7 +58,8 @@ Usa `macos-arm64` con el runtime correspondiente. `--preview` prepara el mismo
 binario para los puertos aislados 8014 y 8079 y sustituye el enlace en la respuesta
 del servidor. Para un smoke test de persistencia usa el parámetro
 `storageTestRoot=/nfs3-storage-test-voice` en el origen aislado. Las salas
-dedicadas siempre usan MEMFS.
+dedicadas siempre usan MEMFS. El perfil de salas de producción genera
+`roomDirectory` y `directCreate` en su manifiesto.
 
 ## Arranque
 
@@ -75,6 +90,9 @@ arranque y apagado de una prueba de juego entre equipos.
 ```sh
 node --test tests/test_netipx_livekit_*.cjs tests/test_netipx17a_room_frames.cjs tests/test_netipx17d_named_rooms.cjs
 node --test tests/test_netipx_voice_package.cjs
+node --test tests/test_netipx_room_directory.cjs tests/test_netipx18a_room_controls.cjs
+c++ -std=c++17 tests/test_ipx_created_room_refresh.cpp -o /tmp/test_ipx_created_room_refresh
+/tmp/test_ipx_created_room_refresh
 python3 -B tests/test_lobby_release_generation.py
 python3 -B tests/test_retired_glyph_batches.py
 ```

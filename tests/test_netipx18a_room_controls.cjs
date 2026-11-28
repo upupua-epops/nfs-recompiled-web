@@ -153,3 +153,55 @@ for (const nativeJoin of [false, true]) {
   test(`The named lobby keeps its lifecycle with ${nativeJoin ? 'native' : 'web'} Join`,
     () => verifyNamedRoomLifecycle(nativeJoin));
 }
+
+test('Created-room assignment settles only the outstanding native attempt', () => {
+  const selectors = new Map();
+  const panel = { querySelector(key) {
+    if (!selectors.has(key)) selectors.set(key, {style: {}});
+    return selectors.get(key);
+  } };
+  const context = vm.createContext({
+    document: {createElement: () => panel},
+    setInterval() {}, clearInterval() {}, clearTimeout() {},
+  });
+  vm.runInContext(source, context);
+  const assigned = [], canceled = [], sent = [];
+  let current = 31;
+  const module = {
+    _nfs_ipx17d_named_room_frontend: () => 1,
+    _nfs_ipx18b_lobby_status() {},
+    _nfs_ipx17d_cancel_created_room: attempt => canceled.push(attempt),
+    _nfs_ipx17d_assign_created_room(attempt, first, last) {
+      assigned.push([attempt, first, last]);
+      return Number(attempt === current);
+    },
+    _nfs_ipx17d_select_room() {},
+  };
+  const room = context.createIpxRoomControls(module, {append() {}}, () => {}, true, true, false, false, true);
+  room.open(bytes => sent.push([...bytes]));
+  const ack = Uint8Array.of(0x17, 0x41, 24, 0, 0, 2, 0, 0, 0, 0, 4);
+  const name = Buffer.alloc(12);
+  name.write('Lobbytest', 'ascii');
+  const words = [0, 4, 8].map(offset => name.readUInt32LE(offset));
+  room.receive(ack);
+  assert.deepEqual(assigned, []);
+  module.createNativeIpxRoom(...words, current);
+  assert.equal(sent.filter(bytes => bytes[2]===5).length, 1);
+  current = 32; // The old menu exited before its HOST was assigned.
+  module.createNativeIpxRoom(...words, current);
+  assert.deepEqual(canceled, [32]);
+  assert.equal(sent.filter(bytes => bytes[2]===5).length, 1);
+  room.receive(ack);
+  room.receive(ack);
+  assert.deepEqual(assigned, [[31,2,0x400]]);
+  assert.notEqual(panel.querySelector('#room-status').textContent, 'Joining the created room.');
+  room.receive(Uint8Array.of(0x17,0x41,22,0,2));
+  room.receive(Uint8Array.of(0x17,0x41,22,0,0));
+  current = 33;
+  module.createNativeIpxRoom(...words,current);
+  room.receive(ack);
+  room.receive(ack);
+  assert.deepEqual(assigned, [[31,2,0x400],[33,2,0x400]]);
+  assert.equal(panel.querySelector('#room-status').textContent, 'Joining the created room.');
+  room.close();
+});

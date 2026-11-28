@@ -1,6 +1,8 @@
 #include "guest.h"
 #ifdef NFS_NETIPX18B_NATIVE_LOBBY
 #include "lobby_room_options.h"
+#include "room_directory.h"
+#include "created_room_refresh.h"
 #endif
 #ifdef NFS_NETIPX17C_TRACE
 #include "server-1b/ipx17c_clock_trace.h"
@@ -177,6 +179,20 @@ std::atomic<uint64_t> pendingNamedJoin{0};
 std::atomic<bool> namedRoomFrontend{false};
 #ifdef NFS_NETIPX18B_NATIVE_LOBBY
 std::atomic<bool> nativeNamedRoomJoin{false};
+std::atomic<bool> directoryEnabled{false};
+std::mutex directoryMutex;
+DirectorySnapshot directoryInbox{}, directoryView{};
+std::array<DirectoryRoom, 2> directoryInput{};
+uint32_t directoryGeneration = 0, directoryTicket = 0, outstandingDirectoryJoin = 0;
+uint64_t requestedDirectoryNode = 0, verifiedDirectoryNode = 0;
+bool directoryMenu = false, directoryCreating = false;
+bool directoryWaiting = false, directoryReady = false;
+enum class DirectoryPresentation { Native, Waiting, Listed, Error };
+DirectoryPresentation directoryPresentation = DirectoryPresentation::Native;
+thread_local const x86::CPU* directorySearchCpu = nullptr;
+CreatedRoomRefresh createdRoomRefresh; // Guarded by mutex.
+DirectoryRoom createdRoomInput{}, confirmedCreatedRoom{};
+bool createdRoomReady = false, createdRoomPublished = false;
 #endif
 thread_local const x86::CPU* resolvedRoomJoin = nullptr;
 #endif
@@ -864,6 +880,9 @@ extern "C" EMSCRIPTEN_KEEPALIVE uint8_t* nfs_ipx_buffer() {
 extern "C" EMSCRIPTEN_KEEPALIVE void nfs_ipx_input(unsigned size) {
     bool trace = false, traceJoin = false;
     U queued = 0;
+#if defined(NFS_NETIPX18B_NATIVE_LOBBY) && defined(NFS_NETIPX17B) && !defined(SERVER_IPX17A_ROLE_PROBE)
+    uint64_t announced = 0;
+#endif
     Node local{};
     unsigned source = 0, destination = 0;
     {
@@ -876,6 +895,10 @@ extern "C" EMSCRIPTEN_KEEPALIVE void nfs_ipx_input(unsigned size) {
                    browserBuffer.bytes[10] <= 1) {
             browserBuffer.size = size;
             queued = deliver(browserBuffer);
+#if defined(NFS_NETIPX18B_NATIVE_LOBBY) && defined(NFS_NETIPX17B) && !defined(SERVER_IPX17A_ROLE_PROBE)
+            const auto advertised = createdRoomAdvertisement(browserBuffer.bytes.data(), size);
+            if (createdRoomRefresh.announce(advertised)) announced = advertised;
+#endif
             traceJoin = joinPacket(browserBuffer);
             if (traceJoin) local = node;
             if (ingressTraces < 32) {
@@ -886,6 +909,11 @@ extern "C" EMSCRIPTEN_KEEPALIVE void nfs_ipx_input(unsigned size) {
             }
         }
     }
+#if defined(NFS_NETIPX18B_NATIVE_LOBBY) && defined(NFS_NETIPX17B) && !defined(SERVER_IPX17A_ROLE_PROBE)
+    if (announced)
+        std::printf("[ipx-create-refresh] announced node=%012llx ms=%.3f\n",
+                    static_cast<unsigned long long>(announced), emscripten_get_now());
+#endif
     if (trace) std::printf("[netipx2] IPX arrival srcPort=%04x dstPort=%04x size=%u queued=%d\n",
                            source, destination, size-header, queued != 0);
     if (traceJoin)
@@ -906,6 +934,11 @@ extern "C" EMSCRIPTEN_KEEPALIVE void nfs_ipx_offline() {
     online = false;
 #if defined(NFS_NETIPX17B) && !defined(SERVER_IPX17A_ROLE_PROBE)
     pendingNamedJoin.store(0);
+#ifdef NFS_NETIPX18B_NATIVE_LOBBY
+    createdRoomRefresh.cancel();
+    createdRoomReady = createdRoomPublished = false;
+    leaveRoomDirectory();
+#endif
 #endif
     outgoing.clear();
     changed.notify_all();
@@ -941,8 +974,36 @@ bool requestRoomName(WinApplication* app, const x86::CPU& cpu) {
 }
 
 extern "C" EMSCRIPTEN_KEEPALIVE void nfs_ipx17d_select_room(uint32_t first, uint32_t last) {
+#ifdef NFS_NETIPX18B_NATIVE_LOBBY
+    if (!first && !last) {
+        std::lock_guard<std::mutex> lock(mutex);
+        createdRoomRefresh.cancel();
+        createdRoomReady = createdRoomPublished = false;
+        pendingNamedJoin.store(0);
+        return;
+    }
+#endif
     pendingNamedJoin.store(last <= 0xffffu ? uint64_t(first) | (uint64_t(last) << 32) : 0);
 }
+
+#ifdef NFS_NETIPX18B_NATIVE_LOBBY
+extern "C" EMSCRIPTEN_KEEPALIVE unsigned nfs_ipx17d_assign_created_room(unsigned attempt, U first, U last) {
+    std::lock_guard<std::mutex> lock(mutex);
+    if (last > 0xffffu) return 0;
+    const uint64_t node = uint64_t(first) | (uint64_t(last) << 32);
+    if (!createdRoomRefresh.assign(attempt, node)) return 0;
+    pendingNamedJoin.store(node);
+    return 1;
+}
+
+extern "C" EMSCRIPTEN_KEEPALIVE void nfs_ipx17d_cancel_created_room(unsigned attempt) {
+    std::lock_guard<std::mutex> lock(mutex);
+    if (createdRoomRefresh.cancel(attempt)) {
+        pendingNamedJoin.store(0);
+        createdRoomReady = createdRoomPublished = false;
+    }
+}
+#endif
 
 struct NamedRoomList {
     U widget = 0, rows = 0;
@@ -974,6 +1035,241 @@ static uint64_t namedRoomNode(WinApplication* app, U row) {
     return packed;
 }
 
+#ifdef NFS_NETIPX18B_NATIVE_LOBBY
+static uint64_t directoryNode(const DirectoryRoom& room) {
+    uint64_t value = 0;
+    for (unsigned i = 0; i < room.node.size(); ++i) value |= uint64_t(room.node[i]) << (8*i);
+    return value;
+}
+
+extern "C" EMSCRIPTEN_KEEPALIVE DirectoryRoom* nfs_ipx_created_room_buffer() {
+    return &createdRoomInput;
+}
+
+extern "C" EMSCRIPTEN_KEEPALIVE unsigned nfs_ipx_created_room_ready(unsigned attempt, U first, U last) {
+    if (!directoryEnabled.load() || last > 0xffffu) return 0;
+    std::lock_guard<std::mutex> lock(mutex);
+    const uint64_t requested = uint64_t(first) | (uint64_t(last) << 32);
+    if (!createdRoomRefresh.matches(attempt, requested) || pendingNamedJoin.load() != requested ||
+        directoryNode(createdRoomInput) != requested || createdRoomReady)
+        return 0;
+    confirmedCreatedRoom = createdRoomInput;
+    createdRoomReady = true;
+    return 1;
+}
+
+static bool readyCreatedRoom() {
+    std::lock_guard<std::mutex> lock(mutex);
+    return createdRoomReady && !createdRoomPublished;
+}
+
+// The browser may deliver responses between menu iterations. Copy under
+// the directory mutex and touch guest memory only on the native owner.
+extern "C" EMSCRIPTEN_KEEPALIVE void nfs_ipx_directory_enable() {
+    directoryEnabled.store(true);
+}
+extern "C" EMSCRIPTEN_KEEPALIVE DirectoryRoom* nfs_ipx_directory_buffer() {
+    return directoryInput.data();
+}
+extern "C" EMSCRIPTEN_KEEPALIVE unsigned nfs_ipx_directory_result(unsigned generation, int count) {
+    std::lock_guard<std::mutex> lock(directoryMutex);
+    if (!directoryMenu || !directoryWaiting || generation != directoryGeneration ||
+        count < -1 || count > int(directoryInbox.rooms.size()))
+        return 0;
+    directoryInbox = {};
+    directoryInbox.failed = count < 0;
+    if (count > 0) {
+        directoryInbox.count = unsigned(count);
+        std::copy_n(directoryInput.begin(), count, directoryInbox.rooms.begin());
+    }
+    directoryWaiting = false;
+    directoryReady = true;
+    return 1;
+}
+
+static void invalidateRoomDirectory(bool creating) {
+    std::lock_guard<std::mutex> lock(directoryMutex);
+    directoryMenu = directoryWaiting = directoryReady = false;
+    outstandingDirectoryJoin = 0;
+    verifiedDirectoryNode = 0;
+    directoryCreating = creating;
+    directoryPresentation = DirectoryPresentation::Native;
+}
+
+void leaveRoomDirectory() {
+    if (!directoryEnabled.load()) return;
+    invalidateRoomDirectory(false);
+    MAIN_THREAD_ASYNC_EM_ASM({ Module.clearRoomDirectoryNotice?.(); });
+}
+
+extern "C" EMSCRIPTEN_KEEPALIVE void nfs_ipx_directory_cancel_creation() {
+    std::lock_guard<std::mutex> lock(directoryMutex);
+    directoryCreating = false;
+}
+
+RoomDirectoryScope::RoomDirectoryScope(const x86::CPU& cpu) : previous(directorySearchCpu) {
+    directorySearchCpu = &cpu;
+}
+RoomDirectoryScope::~RoomDirectoryScope() { directorySearchCpu = previous; }
+
+bool roomDirectoryReady(WinApplication* app, const x86::CPU& cpu) {
+    if (!directoryEnabled.load() || !namedRoomMenu(app, cpu) ||
+        cpu.ecx != app->getMemory<U>(0x559230)) return false;
+    {
+        std::lock_guard<std::mutex> lock(directoryMutex);
+        if (!directoryCreating) return directoryMenu && directoryReady;
+    }
+    return readyCreatedRoom();
+}
+
+bool useRoomDirectory(WinApplication* app, const x86::CPU& cpu) {
+    constexpr U countAddress = 0x55e858, rowsAddress = 0x79fce0;
+    if (!directoryEnabled.load() || !nativeNamedRoomJoin.load() || directorySearchCpu != &cpu ||
+        !namedRoomMenu(app, cpu) || !range(rowsAddress, 3*NamedRoomList::stride) ||
+        app->getMemory<U>(0x55e85c) != rowsAddress)
+        return false;
+    uint32_t request = 0;
+    bool creating;
+    {
+        std::lock_guard<std::mutex> lock(directoryMutex);
+        creating = directoryCreating;
+    }
+    if (creating) {
+        std::lock_guard<std::mutex> lock(mutex);
+        if (!createdRoomReady || createdRoomPublished || !pendingNamedJoin.load()) return false;
+        const auto row = directoryGuestRow(confirmedCreatedRoom);
+        std::memcpy(memory(app, rowsAddress), row.data(), row.size());
+        app->getMemory<uint16_t>(countAddress) = 1;
+        createdRoomPublished = true;
+        return true;
+    }
+
+    DirectorySnapshot snapshot;
+    bool published = false;
+    {
+        std::lock_guard<std::mutex> lock(directoryMutex);
+        directoryMenu = true;
+        if (directoryReady) {
+            directoryView = directoryInbox;
+            published = true;
+            directoryPresentation = directoryView.failed ? DirectoryPresentation::Error : DirectoryPresentation::Listed;
+            directoryReady = false;
+        } else {
+            if (!directoryWaiting) {
+                if (!++directoryGeneration) ++directoryGeneration;
+                request = directoryGeneration;
+                directoryWaiting = true;
+            }
+            directoryView = {};
+            directoryPresentation = DirectoryPresentation::Waiting;
+            outstandingDirectoryJoin = 0;
+            verifiedDirectoryNode = 0;
+        }
+        snapshot = directoryView;
+    }
+    app->getMemory<uint16_t>(countAddress) = uint16_t(snapshot.count);
+    for (unsigned i = 0; i < snapshot.count; ++i) {
+        const auto row = directoryGuestRow(snapshot.rooms[i]);
+        std::memcpy(memory(app, rowsAddress + i*NamedRoomList::stride), row.data(), row.size());
+    }
+    if (request) {
+        MAIN_THREAD_ASYNC_EM_ASM({ Module.readRoomDirectory($0); }, request);
+    } else if (published) {
+        std::printf("[ipx-directory] native-list count=%u failed=%d ms=%.3f\n",
+                    snapshot.count, snapshot.failed, emscripten_get_now());
+    }
+    return true;
+}
+
+unsigned roomDirectoryEmptyText(WinApplication* app, U original) {
+    if (!directoryEnabled.load()) return original;
+    std::lock_guard<std::mutex> lock(directoryMutex);
+    const char* text = directoryPresentation == DirectoryPresentation::Waiting ? "Looking for games..." :
+                       directoryPresentation == DirectoryPresentation::Error ? "Room list unavailable" : nullptr;
+    if (!text) return original;
+    // The collector owns room for 20 entries. Directory snapshots use two.
+    constexpr U scratch = 0x79fce0 + 2*NamedRoomList::stride;
+    std::memcpy(memory(app, scratch), text, std::strlen(text)+1);
+    return scratch;
+}
+
+static bool verifyDirectoryJoin(uint64_t node) {
+    if (!directoryEnabled.load()) return false;
+    std::array<uint32_t, 4> id{};
+    uint32_t ticket = 0;
+    {
+        std::lock_guard<std::mutex> lock(directoryMutex);
+        if (!directoryMenu) return false;
+        if (outstandingDirectoryJoin || verifiedDirectoryNode) return true;
+        for (unsigned i = 0; i < directoryView.count; ++i) {
+            const auto& room = directoryView.rooms[i];
+            if (directoryNode(room) != node) continue;
+            std::memcpy(id.data(), room.id.data(), room.id.size());
+            if (!++directoryTicket) ++directoryTicket;
+            ticket = outstandingDirectoryJoin = directoryTicket;
+            requestedDirectoryNode = node;
+            break;
+        }
+    }
+    if (ticket) {
+        MAIN_THREAD_ASYNC_EM_ASM({
+            Module.checkRoomDirectoryJoin($0, $1, $2, $3, $4, $5, $6);
+        }, ticket, id[0], id[1], id[2], id[3], U(node), U(node>>32));
+    }
+    return true;
+}
+
+extern "C" EMSCRIPTEN_KEEPALIVE unsigned nfs_ipx_directory_join_result(unsigned ticket, unsigned accepted) {
+    std::lock_guard<std::mutex> lock(directoryMutex);
+    if (!directoryMenu || !ticket || ticket != outstandingDirectoryJoin) return 0;
+    outstandingDirectoryJoin = 0;
+    if (accepted == 1) verifiedDirectoryNode = requestedDirectoryNode;
+    return 1;
+}
+
+static uint64_t readyDirectoryJoin() {
+    if (!directoryEnabled.load()) return 0;
+    std::lock_guard<std::mutex> lock(directoryMutex);
+    return verifiedDirectoryNode;
+}
+#endif
+
+#ifdef NFS_NETIPX18B_NATIVE_LOBBY
+bool createdRoomRefreshDue(WinApplication* app, const x86::CPU& cpu) {
+    if (!nativeNamedRoomJoin.load(std::memory_order_relaxed) || !namedRoomMenu(app, cpu) ||
+        cpu.ecx != app->getMemory<U>(0x559230))
+        return false;
+    uint64_t target;
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        target = createdRoomRefresh.target();
+    }
+    if (!target) return false;
+    const U widget = app->getMemory<U>(0x5556c8);
+    if (!range(widget, 0x74)) return false;
+    const auto list = namedRoomList(app);
+    for (unsigned index = 0; index < list.count; ++index)
+        if (namedRoomNode(app, list.rows + index * NamedRoomList::stride) == target) return false;
+    return true;
+}
+
+void createdRoomSearchEntered(WinApplication* app, const x86::CPU& cpu) {
+    if (!nativeNamedRoomJoin.load(std::memory_order_relaxed) || !namedRoomMenu(app, cpu) ||
+        cpu.eax != app->getMemory<U>(0x5556c8))
+        return;
+    uint64_t node = 0;
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        if (!createdRoomReady) node = createdRoomRefresh.startSearch();
+    }
+    if (node)
+        std::printf("[ipx-create-refresh] search node=%012llx ms=%.3f\n",
+                    static_cast<unsigned long long>(node), emscripten_get_now());
+}
+
+void leaveCreatedRoomMenu() { nfs_ipx17d_cancel_created_room(0); }
+#endif
+
 bool requestRoomChoice(WinApplication* app, const x86::CPU& cpu) {
     if (resolvedRoomJoin == &cpu) {
         resolvedRoomJoin = nullptr;
@@ -987,8 +1283,10 @@ bool requestRoomChoice(WinApplication* app, const x86::CPU& cpu) {
         // 43fdef consumes the active EA selection. The list can be empty
         // by the time an older highlighted Join reaches this callback.
         const U row = app->getMemory<U>(list.widget + 0x4c);
-        if (row >= list.count || !namedRoomNode(app, list.rows + row * NamedRoomList::stride))
-            return true;
+        if (row >= list.count) return true;
+        const auto node = namedRoomNode(app, list.rows + row * NamedRoomList::stride);
+        if (!node || verifyDirectoryJoin(node)) return true;
+        leaveCreatedRoomMenu();
         std::printf("[ipx18b-native-room-join] selected=%u count=%u\n", row, list.count);
         return false;
     }
@@ -1009,18 +1307,40 @@ bool requestRoomChoice(WinApplication* app, const x86::CPU& cpu) {
 
 bool selectNamedRoom(WinApplication* app, const x86::CPU& cpu) {
     auto target = pendingNamedJoin.load();
+    bool directoryJoin = false;
+#ifdef NFS_NETIPX18B_NATIVE_LOBBY
+    if (!target) {
+        target = readyDirectoryJoin();
+        directoryJoin = target != 0;
+    }
+#endif
     if (!target || !namedRoomMenu(app, cpu)) return false;
     const auto list = namedRoomList(app);
     for (unsigned index = 0; index < list.count; ++index) {
         if (namedRoomNode(app, list.rows + index * NamedRoomList::stride) != target) continue;
-        if (!pendingNamedJoin.compare_exchange_strong(target, 0)) return false;
+        bool directCreate = false;
+        if (!directoryJoin && !pendingNamedJoin.compare_exchange_strong(target, 0)) return false;
+#ifdef NFS_NETIPX18B_NATIVE_LOBBY
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            directCreate = createdRoomPublished && directoryNode(confirmedCreatedRoom) == target;
+        }
+        leaveCreatedRoomMenu();
+        if (directoryJoin) {
+            std::lock_guard<std::mutex> lock(directoryMutex);
+            if (verifiedDirectoryNode != target) return false;
+            verifiedDirectoryNode = 0;
+        }
+#endif
         app->getMemory<U>(list.widget + 0x44) = index;
         app->getMemory<U>(list.widget + 0x4c) = index;
         // The generated CALL enters 43fdd0 immediately. That entry consumes
         // this marker before calling the original Join or yielding the VM.
         resolvedRoomJoin = &cpu;
-        std::printf("[ipx17d-auto-join] row=%u count=%u node=%012llx\n",
-                    index, list.count, static_cast<unsigned long long>(target));
+        std::printf("[%s] row=%u count=%u node=%012llx ms=%.3f source=%s\n",
+                    directoryJoin ? "ipx-directory-native-join" : "ipx17d-auto-join",
+                    index, list.count, static_cast<unsigned long long>(target), emscripten_get_now(),
+                    directCreate ? "service" : directoryJoin ? "directory" : "ipx");
         return true;
     }
     return false;
@@ -1071,9 +1391,19 @@ bool confirmNativeRoomName(WinApplication* app, const x86::CPU& cpu) {
     if (!range(name, 12)) return true;
     std::array<U, 3> words{};
     std::memcpy(words.data(), memory(app, name), 12);
+    if (directoryEnabled.load()) {
+        invalidateRoomDirectory(true);
+        MAIN_THREAD_ASYNC_EM_ASM({ Module.clearRoomDirectoryNotice?.(); });
+    }
+    unsigned attempt = 0;
+    if (nativeNamedRoomJoin.load(std::memory_order_relaxed)) {
+        std::lock_guard<std::mutex> lock(mutex);
+        attempt = createdRoomRefresh.begin();
+        if (!attempt) return true;
+    }
     MAIN_THREAD_ASYNC_EM_ASM({
-        Module['createNativeIpxRoom']($0, $1, $2);
-    }, words[0], words[1], words[2]);
+        Module['createNativeIpxRoom']($0, $1, $2, $3);
+    }, words[0], words[1], words[2], attempt);
     return true;
 }
 

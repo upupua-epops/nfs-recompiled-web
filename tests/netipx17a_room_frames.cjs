@@ -27,6 +27,7 @@ function createRoomFrames(token, log, startHost = null,
   };
   return {
     publishTraffic,
+    joinable: () => Boolean(host && creatorAdmitted && !starting),
     returnToLobby(peers, output) {
       if (!host || !starting) return;
       starting = false;

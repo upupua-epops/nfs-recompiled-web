@@ -15,7 +15,7 @@ function isNative(packet, size, kind, source = gamePort, destination = gamePort)
 }
 
 function createNamedRooms(startHost, log, options = {}) {
-  const { voice } = options;
+  const { voice, directory = false, directCreate = false } = options;
   const rooms = new Map();
   const bySocket = new Map();
   const byNode = new Map();
@@ -74,7 +74,8 @@ function createNamedRooms(startHost, log, options = {}) {
       return;
     }
     const token = randomBytes(16).toString('hex');
-    const room = { creator: client, members: new Set(), admitted: false };
+    const room = { id: directory ? randomBytes(16).toString('hex') : undefined,
+      name, creator: client, request: id, members: new Set(), admitted: false };
     const closeRoom = () => {
       rooms.delete(key);
       byKey.delete(token);
@@ -99,7 +100,17 @@ function createNamedRooms(startHost, log, options = {}) {
     room.frames.receive(client, packet.subarray(0, 5), memberTable(room, peers), output);
   }
 
+  function joinable(room) {
+    return Boolean(room?.host && room.admitted && (room.description || room.creatorReady) &&
+      room.frames.joinable() && room.members.size < 17);
+  }
+
   return {
+    listRooms(id) {
+      return [...rooms.values()].filter(room => (!id || id === room.id) && joinable(room))
+        .map(room => ({id: room.id, name: room.name, host: room.hostNode,
+          attributes: room.description ?? [0, 0, 0, 0]}));
+    },
     receive(client, packet, peers, output) {
       if (voice && peers.has(client) && packet[0] === 0x17 && packet[1] === 0x42) {
         if (packet[2] === 16 || packet[2] === 17) {
@@ -137,8 +148,10 @@ function createNamedRooms(startHost, log, options = {}) {
           attach(client, room);
           byNode.set(room.hostNode, room);
           room.frames.receive(client, packet, memberTable(room, peers), output);
-          output(room.creator, Buffer.concat([Buffer.from([0x17, 0x41, 24, 0, 0]),
-            Buffer.from(room.hostNode, 'hex')]));
+          const assignment = [Buffer.from([0x17, 0x41, 24, directCreate ? room.request : 0, 0]),
+            Buffer.from(room.hostNode, 'hex')];
+          if (directCreate) assignment.push(Buffer.from(room.id, 'hex'));
+          output(room.creator, Buffer.concat(assignment));
         }
         return true;
       }
@@ -161,11 +174,27 @@ function createNamedRooms(startHost, log, options = {}) {
     },
 
     beforeNative(client, packet, peers, output) {
+      const ownerRoom = directCreate ? currentRoom(client) : undefined;
+      if (ownerRoom?.host === client && !ownerRoom.creatorReady && !ownerRoom.admitted &&
+          peers.has(ownerRoom.creator) && isNative(packet, 66, 0x000208be, servicePort, servicePort) &&
+          packet.subarray(0, 6).equals(Buffer.from('ffffffffffff', 'hex')) && packet[10] === 0 &&
+          packet.subarray(67, 73).toString('hex') === ownerRoom.hostNode &&
+          packet.readUInt16BE(73) === gamePort && packet.subarray(15, 22).toString('ascii') === 'EAGAME.') {
+        // The bound EA HOST emitted its live SAP with the native Join address.
+        // Its reservation still restricts Join to this creator until admission.
+        ownerRoom.creatorReady = true;
+        output(ownerRoom.creator, Buffer.concat([
+          Buffer.from([0x17, 0x41, 27, ownerRoom.request, 0]),
+          Buffer.from(ownerRoom.hostNode, 'hex'), Buffer.from(ownerRoom.id, 'hex'),
+        ]));
+        log({event: 'created-room-accepting', room: ownerRoom.name, id: ownerRoom.id,
+          host: ownerRoom.hostNode, node: peers.get(ownerRoom.creator).id, request: ownerRoom.request});
+      }
       if (!isNative(packet, 140, 0xea616464)) return;
       const node = peers.get(client)?.id;
       const destination = packet.subarray(0, 6).toString('hex');
       const room = byNode.get(destination);
-      if (!node || !room?.admitted || currentRoom(client) ||
+      if (!node || !room?.admitted || (directory && !joinable(room)) || currentRoom(client) ||
           packet.subarray(23, 29).toString('hex') !== destination ||
           packet.subarray(59, 65).toString('hex') !== node)
         return;
@@ -179,6 +208,15 @@ function createNamedRooms(startHost, log, options = {}) {
     allowNative(source, destination, packet) {
       const from = currentRoom(source);
       const to = currentRoom(destination);
+      if (directory && source === from?.host && from === to && isNative(packet, 176, 0xea646563)) {
+        const payload = packet.subarray(11);
+        const label = payload.subarray(44, 76);
+        const end = label.indexOf(0);
+        if (payload.subarray(12, 18).toString('hex') === from.hostNode &&
+            payload.readUInt16BE(18) === gamePort && end >= 1 &&
+            label.subarray(0, end).toString('ascii') === from.name)
+          from.description = Array.from(payload.subarray(76, 80));
+      }
       if (from && from === to && from.host) {
         const allowed = from.frames.allowNative(source, destination);
         const lease = pending.get(destination);
@@ -210,6 +248,8 @@ function createNamedRooms(startHost, log, options = {}) {
         if (client === room.host) {
           byNode.delete(room.hostNode);
           room.host = undefined;
+          room.description = undefined;
+          room.creatorReady = false;
           room.admitted = false;
           voice?.closeRoom(room);
         }

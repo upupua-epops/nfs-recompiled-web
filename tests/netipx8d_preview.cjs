@@ -115,8 +115,10 @@ async function main() {
   const voice = namedRooms && manifest.lobbyVoice ? createLobbyVoice({ ...configFromFile(process.env.NFS_VOICE_CONFIG),
     proximity: manifest.lobbyVoice?.proximity === true, audit: process.env.NFS_VOICE_AUDIT === '1' }, log) : null;
   await voice?.refresh();
+  const roomDirectory = namedRooms && nativeRoomJoin && manifest.netIpx1.roomDirectory === true;
   const roomFrames = namedRooms ? createNamedRooms(service.start, log, {
     nativeOptions: process.env.NET_IPX_18B_ROOM_OPTIONS === '1', lobbyTraffic, roomRestart, voice,
+    directory: roomDirectory, directCreate: roomDirectory && manifest.netIpx1.directCreate === true,
   })
     : hostKey ? createRoomFrames(hostKey, log, service?.start) : null;
   if (service) manifest.netIpx1.playerCreatesRoom = true;
@@ -177,6 +179,16 @@ async function main() {
   relay.server.removeAllListeners('request');
   relay.server.on('request', (request, response) => {
     const name = request.url.split('?', 1)[0].slice(1);
+    const match = roomDirectory && request.method === 'GET' &&
+      /^netipx1\/rooms(?:\/([0-9a-f]{32}))?$/.exec(name);
+    if (match) {
+      const rooms = roomFrames.listRooms(match[1]);
+      const body = JSON.stringify({rooms});
+      log({event: 'room-directory', lookup: Boolean(match[1]), count: rooms.length});
+      response.writeHead(200, {'Content-Type': 'application/json', 'Cache-Control': 'no-store',
+        'Cross-Origin-Resource-Policy': 'same-origin'}).end(body);
+      return;
+    }
     const metadata = name === 'build-info.json';
     if (!['GET', 'HEAD'].includes(request.method) ||
         (!metadata && !Object.hasOwn(types, name))) {

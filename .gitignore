@@ -5,5 +5,7 @@ build
 # Local-only game resources, build output and host metadata
 /local/
 /build/
+/inputs/
+/.build-tools/
 .DS_Store
 __pycache__/

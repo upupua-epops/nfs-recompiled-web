@@ -703,6 +703,8 @@ def main():
     cli.add_argument("archive", type=Path, help="checkout containing the existing headless experiment")
     cli.add_argument("pe", type=Path, help="original Modern Patch PE")
     cli.add_argument("output", type=Path, help="new isolated build directory")
+    cli.add_argument('--headless-generation', type=Path, help='Fresh prepare-headless-probe.py output')
+    cli.add_argument('--headless-objects', type=Path, help='Fresh headless object target output')
     cli.add_argument("--collision", action="store_true", help="exercise the original COL loader and its resources")
     cli.add_argument("--frd", action="store_true", help="continue COL into the original FRD prerequisites")
     cli.add_argument("--exact-x87-copy", action="store_true",
@@ -849,8 +851,11 @@ def main():
     if args.ipx17c_clock_trace and not (args.ipx17b and args.live_ipx):
         cli.error("--ipx17c-clock-trace requires the isolated 17B HOST")
     archive = args.archive.resolve()
-    generation = archive / "build/headless-bootstrap-generation-v1"
-    historical = archive / "build/headless-bootstrap-wasm-v1"
+    if bool(args.headless_generation) != bool(args.headless_objects):
+        cli.error('--headless-generation and --headless-objects must be supplied together')
+    generation = (args.headless_generation or archive / 'build/headless-bootstrap-generation-v1').resolve()
+    object_directory = (args.headless_objects or archive /
+        'build/headless-bootstrap-wasm-v1/CMakeFiles/nfs3_headless_probe.dir').resolve()
     checkout = Path(__file__).resolve().parents[3]
     # Match the transport's existing resource-mutex and audit ABI.
     core = (checkout / ("build/server-1b-loop/libnfs_core.a" if args.simulation_compare else
@@ -861,7 +866,8 @@ def main():
     pe_hash = sha256(args.pe)
     if pe_hash != "240a083a78ac3b836f0bdf3fe643a1c6568c12eefa5a186a2f6edd808596dca6":
         raise ValueError("unexpected Modern PE identity")
-    subprocess.run([sys.executable, "-B", archive / "scripts/prepare-headless-probe.py",
+    headless_checkout = checkout if args.headless_generation else archive
+    subprocess.run([sys.executable, "-B", headless_checkout / "scripts/prepare-headless-probe.py",
                     "--verify", generation], check=True)
     collision = args.collision or args.frd
     units = {5, 36, 49}
@@ -908,7 +914,7 @@ def main():
         "inline void enterSimhtsCrt(win32::WinApplication* app, x86::CPU& cpu) {"
         + prefix + "}\n"
     )
-    objects = [obj for obj in sorted((historical / "CMakeFiles/nfs3_headless_probe.dir").rglob("*.o"))
+    objects = [obj for obj in sorted(object_directory.rglob("*.o"))
                if obj.name != "headless_main.cpp.o"]
     if not any(obj.name == "nfs3hp.5.cpp.o" for obj in objects):
         raise ValueError("original loader object unavailable")
@@ -1362,7 +1368,7 @@ def main():
             objects = [obj for obj in objects if obj.name != f"nfs3hp.{unit}.cpp.o"]
             observed_sources.append(observed)
     command = ["em++", *options, "-fno-access-control", f"-I{checkout / 'include'}",
-               f"-I{archive / 'experiments/headless'}", f"-I{generation}", f"-I{output}",
+               f"-I{headless_checkout / 'experiments/headless'}", f"-I{generation}", f"-I{output}",
                f"-I{Path(__file__).resolve().parent}",
                Path(__file__).with_name("simhts_probe.cpp"), *observed_sources, *objects, core,
                "-sENVIRONMENT=node", "-sINVOKE_RUN=0", "-sEXIT_RUNTIME=1", "-sASSERTIONS=2",

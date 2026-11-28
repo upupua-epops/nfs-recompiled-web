@@ -121,6 +121,8 @@ def main():
     p.add_argument('--data',type=Path,required=True)
     p.add_argument('--output',type=Path,required=True)
     p.add_argument('--output-data',type=Path,required=True)
+    p.add_argument('--driver-resources',type=Path,
+        help='Extracted Modern Patch drivers/nglide directory')
     p.add_argument('--reuse-data',action='store_true',help='Read-only reuse of an already prepared temporary-session resource layer')
     a=p.parse_args();game=a.game_generation.resolve();driver=a.driver_generation.resolve()
     info=verify_generation(game);verify_driver(driver)
@@ -157,7 +159,9 @@ def main():
         shutil.copytree(a.data,data)
         ini=data/'nfs3.ini';text=ini.read_text();assert text.count('ThrashDriver=webglide2')==1
         ini.write_text(text.replace('ThrashDriver=webglide2','ThrashDriver=nglide'))
-        reference=ROOT/'local/resource-audit-egqtxajs/patch-files/drivers/nglide'
+        reference=a.driver_resources or ROOT/'local/resource-audit-egqtxajs/patch-files/drivers/nglide'
+        driver_info=json.loads((driver/'generation-info.json').read_text())
+        if fingerprint(reference/'voodoo2a.dll')!=driver_info['input']:raise ValueError('Glide3 resource does not match the translated driver')
         shutil.copytree(reference,data/'drivers/nglide')
     assert fingerprint(src)==before
     print('GLIDE3-GAME-PREPARED:',out,data,'no persistent storage mounted; no game executed')

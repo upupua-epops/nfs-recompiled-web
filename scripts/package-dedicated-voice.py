@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Package the three builds from a committed checkout with local licensed inputs."""
+"""Package the three builds with locally prepared game resources."""
 
 import argparse
 from hashlib import file_digest
 import json
 from pathlib import Path
+import re
 import shutil
 import subprocess
 
@@ -72,11 +73,16 @@ def main():
     parser.add_argument('--runtime', type=Path, required=True,
                         help='Local folder containing bin/ and licenses/ for this target')
     parser.add_argument('--preview', action='store_true')
+    parser.add_argument('--build-tag', metavar='disc-YYYYMMDDHHMMSS-PID',
+                        help='Package the fresh outputs of build.sh')
     args = parser.parse_args()
-    if subprocess.check_output(['git', 'status', '--porcelain'], cwd=ROOT):
+    modified = bool(subprocess.check_output(['git', 'status', '--porcelain'], cwd=ROOT))
+    if args.build_tag and not re.fullmatch(r'disc-[0-9]{14}-[0-9]+', args.build_tag):
+        parser.error('Invalid disc build tag')
+    if not args.build_tag and modified:
         parser.error('Package from a clean, committed checkout')
     revision = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
-    version = f'voice-{revision[:12]}'
+    version = args.build_tag or f'voice-{revision[:12]}'
     build = ROOT / 'build'
     if (build / f'{version}.revision').read_text().strip() != revision:
         parser.error('Builds were not produced from this revision')
@@ -110,13 +116,15 @@ def main():
     for name in ('game', 'hometown'):
         shutil.copytree(args.resources / name, destination / 'assets' / name)
     write(destination / 'settings.json', {
-        'mainPort': 8014 if args.preview else 8001,
-        'roomsPort': 8079 if args.preview else 8074,
-        'livekitHttpPort': 7920, 'livekitUdpPort': 7922, 'voiceStartupMs': 12000,
+        'mainPort': (8016 if args.build_tag else 8014) if args.preview else 8001,
+        'roomsPort': (8081 if args.build_tag else 8079) if args.preview else 8074,
+        'livekitHttpPort': 7934 if args.preview and args.build_tag else 7920,
+        'livekitUdpPort': 7936 if args.preview and args.build_tag else 7922,
+        'voiceStartupMs': 12000,
     })
     check_room_files(destination, contract)
     write(destination / 'release.json', {
-        'target': args.target, 'revision': revision,
+        'target': args.target, 'revision': revision, 'sourceModified': modified,
         'files': {p.relative_to(destination).as_posix(): digest(p)
                   for p in sorted(destination.rglob('*')) if p.is_file()},
     })

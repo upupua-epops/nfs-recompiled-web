@@ -35,7 +35,7 @@ const dedicatedIpx = manifest.netIpx1.dedicatedLobby === true;
 const expandedIpx = manifest.netIpx1.dedicatedProfile === 'ipx17b';
 // Validate the release bytes on a separate listener. Only the served
 // loopback URL changes. The 8074 build manifest on disk remains intact.
-const releasePreview = [8077, 8078, 8079].includes(port) && manifest.netIpx1.nativeRoomJoin === true &&
+const releasePreview = [8077, 8078, 8079, 8081].includes(port) && manifest.netIpx1.nativeRoomJoin === true &&
   manifest.netIpx1.url === 'ws://127.0.0.1:8074/netipx1/ipx17b';
 const manifestPort = releasePreview ? 8074 : port;
 const types = {

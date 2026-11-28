@@ -13,7 +13,16 @@ def main():
     expanded = name.startswith('ipx17b-client-')
     reference_path = (checkout / 'build/ipx17a-client-room-v42/build-info.json' if expanded else
                       checkout.parents[1] / 'net-ipx-16b/checkout/build/ipx16b/build-info.json')
-    reference = json.loads(Path(os.environ.get("NET_IPX_CLIENT_REFERENCE", reference_path)).read_text())
+    main_build = os.environ.get('NET_IPX_CLIENT_MAIN_MANIFEST')
+    if main_build:
+        main = json.loads(Path(main_build).read_text())
+        assert main['configuration']['profile'] == 'glide3-fullhd-ipx-main'
+        reference = {'storage': 'temporary-MEMFS-only', 'storageRoot': None,
+                     'artifacts': main['artifacts'],
+                     'netIpx1': {'defaultProvider': 'IPX', 'nativeProvider': 'IPX',
+                                 'tcpInMenu': False, 'ninePlayerProfile': True}}
+    else:
+        reference = json.loads(Path(os.environ.get("NET_IPX_CLIENT_REFERENCE", reference_path)).read_text())
     build = checkout / 'build' / name
     cache = (build / 'CMakeCache.txt').read_text()
     assert all(flag in cache for flag in ('NFS_GLIDE3_PERSISTENT_STORAGE:BOOL=OFF', 'NFS_NETIPX16B:BOOL=ON'))

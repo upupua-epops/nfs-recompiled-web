@@ -12,9 +12,10 @@ cache="$checkout/local/dedicated-ipx"
 export EM_CACHE="$cache/emscripten-cache" EM_PORTS="$cache/emscripten-ports"
 mkdir -p "$EM_CACHE" "$EM_PORTS"
 set -u
-driver="$project/build/modern-glide3-driver-generation-1080-v1"
-game="$project/local/web-data-glide3-five-fog-v1"
-python="$sdk/python/3.13.3_64bit/bin/python3"
+driver="${NET_IPX_DRIVER_GENERATION:-$project/build/modern-glide3-driver-generation-1080-v1}"
+game="${NET_IPX_GAME_DATA:-$project/local/web-data-glide3-five-fog-v1}"
+generation="${NET_IPX_GAME_GENERATION:-$project/build/glide3-graphics-defaults-profile-v1}"
+python="${NET_IPX_BUILD_PYTHON:-$sdk/python/3.13.3_64bit/bin/python3}"
 output="$checkout/build/ipx17b-$target-$version"
 test ! -e "$output"
 traffic_storage=OFF
@@ -31,23 +32,29 @@ case "$target" in
     core="${NET_IPX_HOST_CORE:-$project/build/server-1b/libnfs_core.a}"
     fragments="$cache/driver-$version.cpp"
     (set -C; cat "$driver"/src/modern_glide3_probe/disassembly/modern_glide3_thrash.[0-9].cpp > "$fragments")
+    object_args=()
+    if [[ -n "${NET_IPX_HEADLESS_GENERATION:-}" ]]; then
+        object_args=(--headless-generation "$NET_IPX_HEADLESS_GENERATION"
+                     --headless-objects "${NET_IPX_HOST_OBJECTS:?Missing freshly compiled HOST objects}")
+    fi
     "$python" -B experiments/netipx1/server-1b/build_simhts_probe.py "$project" "$game/nfs3.exe" "$output" \
       --frd --exact-x87-copy --cpu-textures --sfx-material --live-ipx --ipx17c-clock-trace \
       --ipx17a-core "$core" --ipx17a-lobby-capacity --ipx17b \
       --separate-scene-emission "$fragments" --separate-hud-emission --separate-overlay-emission \
       --native-race-input --native-pause-input --separate-pause-emission --separate-frontend-emission \
-      --ipx18a-grid --ipx18b-room-options "${host_traffic_args[@]}"
+      --ipx18a-grid --ipx18b-room-options ${host_traffic_args[@]+"${host_traffic_args[@]}"} \
+      ${object_args[@]+"${object_args[@]}"}
     ;;
   client)
     voice=OFF
     if [[ -n "${NET_IPX_VOICE_SDK:-}" ]]; then
       voice=ON
-      sdk_digest="$(shasum -a 256 < "$NET_IPX_VOICE_SDK" | cut -d ' ' -f1)"
+      sdk_digest="$("$python" -c 'import hashlib, sys; print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest())' < "$NET_IPX_VOICE_SDK")"
       test "$sdk_digest" = "$(cat experiments/netipx1/voice/browser-sdk.sha256)"
     fi
     emcmake cmake -S . -B "$output" -G Ninja -DCMAKE_BUILD_TYPE=Release \
       -DNFS3_VARIANT=modern -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
-      -DNFS3_MODERN_DISASSEMBLY_DIR="$project/build/glide3-graphics-defaults-profile-v1" \
+      -DNFS3_MODERN_DISASSEMBLY_DIR="$generation" \
       -DNFS3_WEB_DATA_DIR="$game" -DNFS_GLIDE3_GENERATED_DIR="$driver" \
       -DNFS_GLIDE3_GAME_PREVIEW=ON -DNFS_GLIDE3_IPX=ON -DNFS_GLIDE3_HOST_RANGE_TIMING=ON \
       -DNFS_GLIDE3_PERSISTENT_STORAGE=OFF -DNFS_NETIPX16B=ON -DNFS_NETIPX17A=ON \
@@ -61,8 +68,7 @@ case "$target" in
       cp "$NET_IPX_VOICE_SDK" "$output/livekit-client.umd.js"
       cp experiments/netipx1/voice/voice.js "$output/voice.js"
     fi
-    NET_IPX_CLIENT_REFERENCE="${NET_IPX_CLIENT_REFERENCE:?set the pinned v42 client build-info.json}" \
-      python3 -B tests/netipx17a_client_manifest.py "ipx17b-client-$version"
+    "$python" -B tests/netipx17a_client_manifest.py "ipx17b-client-$version"
     ;;
   *) exit 2 ;;
 esac

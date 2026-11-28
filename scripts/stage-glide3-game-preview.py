@@ -15,11 +15,13 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--storage-probe',action='store_true',help='Stage isolated synthetic IDBFS tests under this new preview')
     p.add_argument('--main-manifest',action='store_true',help='Write the main FullHD + IPX manifest without copying build artifacts')
-    p.add_argument('--build',type=Path,required=True);p.add_argument('--served-directory',type=Path,required=True)
-    a=p.parse_args();build=a.build.resolve();server=a.served_directory.resolve()
-    if not build.is_relative_to(ROOT/'build') or not server.is_relative_to(ROOT/'build'):p.error('Ignored build directories only')
-    original=json.loads((server/'build-info.json').read_text())
-    for name,expected in original['artifacts'].items():assert fingerprint(server/name)==expected,name
+    p.add_argument('--build',type=Path,required=True);p.add_argument('--served-directory',type=Path)
+    a=p.parse_args();build=a.build.resolve();server=a.served_directory.resolve() if a.served_directory else None
+    if not build.is_relative_to(ROOT/'build') or (server and not server.is_relative_to(ROOT/'build')):p.error('Ignored build directories only')
+    if not a.main_manifest and not server:p.error('--served-directory is required when staging a preview')
+    original=json.loads((server/'build-info.json').read_text()) if server else None
+    if original:
+        for name,expected in original['artifacts'].items():assert fingerprint(server/name)==expected,name
     cache={line.split(':')[0]:line.split('=',1)[1] for line in (build/'CMakeCache.txt').read_text().splitlines() if ':' in line and '=' in line and not line.startswith('//')}
     assert cache['NFS_GLIDE3_GAME_PREVIEW']=='ON'
     persistent=cache.get('NFS_GLIDE3_PERSISTENT_STORAGE')=='ON'
@@ -29,7 +31,7 @@ def main():
     net4g6b=cache.get('NFS_NET4G6B_RELAY')=='ON'
     if a.main_manifest and (a.storage_probe or not persistent or not unified_ipx or net1
                             or cache['NFS_WEB_FLAVOR']!='glide3-fullhd-ipx-main'
-                            or build.is_relative_to(server) or server.is_relative_to(build)):
+                            or server and (build.is_relative_to(server) or server.is_relative_to(build))):
         p.error('The main manifest requires a separate, persistent FullHD + IPX build')
     if net1:
         assert not persistent,'NET-1 must not mount user databases'
@@ -61,11 +63,13 @@ def main():
         assert (ROOT/name).stat().st_mtime_ns<=(build/'nfs3hp.html').stat().st_mtime_ns,'Launcher source newer than built HTML: '+name
     artifacts={name:fingerprint(build/name) for name in ('nfs3hp.html','nfs3hp.js','nfs3hp.wasm','nfs3hp.data','nfs3hp.html.symbols')}
     result={'id':bid,'scope':'Main Modern Glide3 FullHD + IPX' if a.main_manifest else 'Real NFS startup with experimental Modern Glide3; no gameplay validation',
-        'storage':'isolated-IDBFS-glide3' if persistent else 'temporary-MEMFS-only','storageRoot':'/nfs3-glide3-user' if persistent else None,'functionalBuildUnchanged':original['id'],'artifacts':artifacts,'sources':sources,
+        'storage':'isolated-IDBFS-glide3' if persistent else 'temporary-MEMFS-only','storageRoot':'/nfs3-glide3-user' if persistent else None,'artifacts':artifacts,'sources':sources,
         'gameIntegration':json.loads((game/'glide3-integration.json').read_text()),'driverManifest':fingerprint(driver/'generation-info.json'),
         'compiledHeaderDependencies':sorted(str(path.relative_to(ROOT)) for path in dependencies if path.suffix=='.h'),
         'configuration':{'variant':'modern','profile':cache['NFS_WEB_FLAVOR'] if a.main_manifest else 'glide3-game-preview','buildType':cache['CMAKE_BUILD_TYPE'],'proxyToPthread':True,'persistentStorageEnabled':persistent},
         'limits':['16MiB virtual TMU and texture edge256 provisional','Unsupported contracts remain fatal','No Windows visual parity or audible validation']}
+    if original:
+        result['functionalBuildUnchanged'] = original['id']
     if cache.get('NFS_NET4E12C_DIAGNOSTICS')=='ON':
         from importlib.util import spec_from_file_location,module_from_spec
         spec=spec_from_file_location('net4e12c_profile',ROOT/'scripts/prepare-net4e12c-profile.py')

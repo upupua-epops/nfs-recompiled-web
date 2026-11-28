@@ -54,7 +54,7 @@ function settings() {
   const ports = [result.mainPort, result.roomsPort, result.livekitHttpPort, result.livekitUdpPort];
   if (!ports.every(p => Number.isInteger(p) && p >= 1024 && p <= 65535) ||
       new Set(ports).size !== ports.length ||
-      ![8074, 8078, 8079].includes(result.roomsPort) ||
+      ![8074, 8078, 8079, 8081].includes(result.roomsPort) ||
       !Number.isInteger(result.voiceStartupMs) || result.voiceStartupMs < 100 || result.voiceStartupMs > 12000)
     throw Error('Invalid loopback ports or voice startup deadline');
   return result;

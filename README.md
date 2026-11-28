@@ -1,166 +1,104 @@
-**DISCLAIMER**
+# NFS Recompiled
 
-Readme and CMakeLists mostly AI-generated.
+Port para navegador de **Need for Speed III: Hot Pursuit** (PC, 1998), basado en recompilación estática del código x86. La rama `port-web` ofrece One Player, renderizado Glide3 sobre WebGL2, salas IPX con HOST dedicado y voz LiveKit integrada. El paquete sirve el juego y las salas en loopback.
 
-# nfs-recompiled
+El repositorio no distribuye el juego completo, sus recursos originales, su música ni Modern Patch. Incluye algunos binarios de referencia heredados para herramientas antiguas. Para compilar, aporta **tu propia ISO del disco** y **tu descarga de Modern Patch**. La build extrae los recursos y las DLL originales de la ISO y el ejecutable actualizado del parche.
 
-Modern Patch 1.6.1 is the only active NFS III web development target.
-Build and run instructions, CRT limitations and the PlaySoundA subset are in
-[docs/modern-active-development.md](docs/modern-active-development.md).
-The fixed development URL is **http://127.0.0.1:8001/nfs3hp.html**.
-For the Glide3 FullHD + IPX main deployment, see the
-[main build and rollback instructions](docs/net-integration-3-main-promotion.md).
-The separate Glide2 build is available at
-[the Glide2 entry](http://127.0.0.1:8001/nfs3hp.html?profile=glide2).
+## Archivos de entrada
 
-The user manually completed a Modern race without problems in Safari 26.2 with
-`nfs3-modern-stack-fixed-20261025T132916Z`. This validates that run only;
-automation did not complete it. See [docs/manual-validation.md](docs/manual-validation.md).
-The Modern checkpoint is `dbee0b919f70cb439e0b2fd49696e84bb417ed33`.
-The original executable port remains recoverable from Git history, including
-base checkpoint `65c8bc2f86c0132a1b334e936de95cc4217717ce`; it is no longer served
-or required as a regression build. The original translator/address references
-and shared code are retained where Modern still consumes them.
+Después de clonar, crea `inputs/` en la raíz y guarda allí los dos archivos con estos nombres.
 
-The upstream desktop description below is background; use the active web guide
-above for current preparation, generation, build and validation commands.
-
-A static recompilation of **Need for Speed II: Special Edition** and **Need for Speed III: Hot Pursuit** from their original Win32 x86 executables into portable C++ that runs natively on Linux (and potentially other platforms). This is a toy project and not meant to be serious. But it works.
-
-<a href="screenshots/nfsiise-1.png"><img src="screenshots/nfsiise-1.png" alt="nfs2 intro video" width="50%"></a>
-
-<a href="screenshots/nfsiise-2.png"><img src="screenshots/nfsiise-2.png" alt="nfs2 menu" width="50%"></a>
-
-<a href="screenshots/nfsiise-3.png"><img src="screenshots/nfsiise-3.png" alt="nfs2 gameplay" width="50%"></a>
-
-<a href="screenshots/nfsiiihp-1.png"><img src="screenshots/nfsiiihp-1.png" alt="nfs3 menu" width="50%"></a>
-
-<a href="screenshots/nfsiiihp-2.png"><img src="screenshots/nfsiiihp-2.png" alt="nfs3 gameplay" width="50%"></a>
-
-## Quick Start: Running the Game
-
-If you have obtained a release binary, here is how to get the game running.
-
-### 1. Game Data
-You need the original game files.
-1.  **Install the game** from your original CD (or mount the iso).
-    On Linux, install the game from the CD-ROM through Wine, e.g. `WINEARCH=win32 WINEPREFIX=/opt/win98 wine /mnt/AUTORUN.EXE`
-2.  **Copy CD data**: The game expects certain files to be on the CD. To run without the CD, copy the `Fedata` and `GameData` folders from the CD-ROM into your game installation directory (merging with existing folders if necessary).
-    *   *Tip*: You can check the `install.win` file in your installation directory. It lists paths; any path starting with a drive letter (like `D:\`) needs to be present on your disk relative to the executable for portable play.
-
-### 2. Running
-Run the executable from the terminal. The game supports positional arguments to locate data files.
-
-| Arguments | Behavior |
-|---|---|
-| **0 args** | `./nfs3hp` | Uses the current directory for both game data and "CD" files. |
-| **1 arg** | `./nfs3hp /path/to/game` | Uses the specified path for both game data and "CD" files. |
-| **2 args** | `./nfs3hp /path/to/install /path/to/cdrom` | Specifies separate paths for the installed files and the CD-ROM content. |
-
-**Examples:**
-```bash
-# Data and executable in the same folder
-$ ./nfs3hp
-
-# Executable separate from data
-$ ./build/nfs3hp /home/user/games/nfs3
-
-# Separate install and CD mount
-$ ./build/nfs2se /home/user/games/nfs2 /mnt/cdrom
+```text
+nfs3-web/
+├── build.sh
+└── inputs/
+    ├── NFS3.iso
+    └── nfs3_modern_patch_v1.6.1.7z
 ```
 
-## Building from source
+| Ruta | Formato y versión |
+| --- | --- |
+| `inputs/NFS3.iso` | Imagen ISO 9660 de la pista de datos del CD original de **NFS III: Hot Pursuit para Windows**, con sectores de 2.048 bytes. Se verificó la **reedición europea en inglés, español y sueco**. La build comprueba la identidad de sus recursos extraídos y de las DLL originales. Otras ediciones, discos de consola y descargas que ya contienen un juego instalado quedan fuera de esta receta. |
+| `inputs/nfs3_modern_patch_v1.6.1.7z` | [Distribución oficial de Modern Patch 1.6.1 de VEG](https://veg.by/en/projects/nfs3/), fechada el **28 de octubre de 2016**. Si el navegador la guarda como `nfs3_modern_patch.7z`, renómbrala. El script comprueba el SHA-256 `c023058bde17d1430d874c29dae71b61cf998a66e8a1b6994dae401205b444b3` y extrae el `.7z`. No hay que aplicar el parche ni ejecutar el instalador. |
 
-### Prerequisites
-- CMake ≥ 3.15
-- A C++17 compiler (GCC or Clang)
-- SDL2 development libraries
-- OpenGL development libraries
-- NASM (for x87 FPU optimizations)
-- Python 3 (only if regenerating disassembly)
+La imagen verificada solo tenía una pista de datos. Contiene música del juego en `GAMEDATA/AUDIO/PC` como pares `.MAP` y `.MUS`, que se copian desde el disco. ISO 9660 no conserva pistas de audio CD-DA separadas. Esta receta no acepta BIN/CUE ni extrae pistas de audio aparte. Si la copia de tu disco está en sectores crudos de 2.352 bytes, proporciona una ISO de su pista de datos.
 
-**Debian / Ubuntu:**
-```bash
-sudo apt install build-essential cmake nasm python3 python3-pip \
-               libsdl2-dev libgl-dev
+## Herramientas de compilación
+
+Usa un navegador con WebGL 2, WebAssembly SIMD y memoria compartida. Para **compilar**, instala Git, curl, CMake 3.20 o posterior, Ninja, 7-Zip y Python 3.11 o posterior. Emscripten está fijado a **6.0.13**, su port SDL3 a **3.4.2** y el traductor Python a **Capstone 5.0.7**. Se necesita Internet en la primera build para descargar el port SDL3 y los runtimes públicos verificados. Reserva unos 10 GiB libres para las herramientas, la compilación y el paquete.
+
+Clona la rama y crea los directorios de entradas y herramientas.
+
+```sh
+git clone --branch port-web --single-branch https://github.com/upupua-epops/nfs3-web.git
+cd nfs3-web
+mkdir -p inputs .build-tools
 ```
 
-### Build Instructions
-Windows users with the bundled SDL2 library can point CMake at the `/sdl2` subdirectory (this is done automatically if you configure from within the project root).
+### macOS Tahoe ARM64
 
-```bash
-cmake -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build
+Si faltan las herramientas de línea de comandos de Xcode, ejecuta `xcode-select --install`. Instala las dependencias con Homebrew. [Homebrew](https://brew.sh/)
+
+```sh
+brew install git curl cmake ninja sevenzip python@3.13
+git clone https://github.com/emscripten-core/emsdk.git .build-tools/emsdk
+EMSDK_OS=macos EMSDK_PYTHON="$(brew --prefix python@3.13)/bin/python3.13" \
+  .build-tools/emsdk/emsdk install 6.0.13
+.build-tools/emsdk/emsdk activate 6.0.13
+.build-tools/emsdk/python/3.13.3_64bit/bin/python3 -m venv .build-tools/python
 ```
 
-### CMake Options
-| Option | Default | Description |
-|---|---|---|
-| `WITH_PEDANTIC_FPU` | `OFF` | Use strict 80-bit extended-precision FPU emulation. Required for NFS3 software renderer glitches on Linux. |
-| `WITH_MMX` | `ON` | Enable MMX instruction support. |
+Homebrew Python inicia la instalación del SDK. El entorno de traducción usa el Python 3.13.3 que instala el SDK. El binario fijado de LiveKit requiere macOS 26.0 o posterior en ARM64. La validación se hizo de forma nativa en macOS 26.2 sobre Apple Silicon.
 
-Example:
-```bash
-cmake -B build -DWITH_PEDANTIC_FPU=ON
+### Linux x86-64
+
+En Debian con glibc, instala las herramientas de compilación en el sistema.
+
+```sh
+sudo apt-get update
+sudo apt-get install git curl ca-certificates cmake ninja-build 7zip python3 python3-venv
+git clone https://github.com/emscripten-core/emsdk.git .build-tools/emsdk
+.build-tools/emsdk/emsdk install 6.0.13
+.build-tools/emsdk/emsdk activate 6.0.13
+python3 -m venv .build-tools/python
 ```
 
-## Regenerating Disassembled Files
+La validación de Debian 13.8 x86-64 se hizo en una VM emulada con QEMU TCG sobre Apple Silicon. Consulta el informe de build para el alcance de las comprobaciones.
 
-The repository contains pre-generated C++ code in `src/nfs2se/disassembly` and `src/nfs3hp/disassembly`. You do not need to run the disassembler to build the project.
+### Traductor en ambos sistemas
 
-If you modify the disassembly logic in `disasm/`, you must regenerate the sources:
+Instala Capstone en el entorno que acabas de crear. Este paso solo se hace una vez por clon.
 
-1.  Ensure you have the original executables and DLLs:
-    *   **NFS II SE**: Place `nfs2sen.exe` and `eacsnd.dll` in the `nfs2se/` folder.
-    *   **NFS III HP**: Place `nfs3.exe`, `eacsnd.dll`, `softtria.dll`, and `voodoo2a.dll` in the `nfs3hp/` folder.
-2.  Install Python dependencies:
-    ```bash
-    pip3 install capstone
-    ```
-3.  Run the generation scripts:
-    ```bash
-    python3 disassemble_nfs2se.py
-    python3 disassemble_nfs3hp.py
-    ```
-
-## Project Structure
-
-### Supported Games
-| Game | Executable | Generated Target |
-|---|---|---|
-| NFS II: SE | `nfs2se/nfs2sen.exe` | `nfs2se` |
-| NFS III: HP | `nfs3hp/nfs3.exe` | `nfs3hp` |
-
-### How it works
-1. **Python disassembler** (`disasm/`) — Uses Capstone to disassemble the original `.exe` and `.dll` files and emit C++ source files that reproduce the original program logic as function calls on a virtual CPU.
-2. **Virtual x86 CPU** — A `x86::CPU` struct (`include/cpu.h`) with general-purpose registers, flags, a full x87 FPU (with optional 80-bit extended precision via NASM routines), and MMX support.
-3. **Win32 API layer** — Minimal, native C++ reimplementations of 18 Win32 API modules (kernel32, user32, gdi32, DirectDraw, DirectInput, DirectSound, Glide 2x, etc.) provide the runtime environment the original code needs.
-4. **SDL2 + OpenGL backend** — Platform services (windowing, audio, input, file I/O, timers, threads) are implemented on top of SDL2. The Glide 2x renderer translates 3Dfx draw calls into OpenGL.
-
-### File Tree
+```sh
+.build-tools/python/bin/python -m pip install capstone==5.0.7
 ```
-disasm/                  Python disassembly framework
-  codegen/               x86 instruction -> C++ code generators
-  ordlookup/             DLL ordinal-to-name lookup tables
-disassemble_nfs2se.py    Disassembly driver for NFS II: SE
-disassemble_nfs3hp.py    Disassembly driver for NFS III: HP
-include/
-  cpu.h                  Virtual x86 CPU struct (registers, flags)
-  fpu.h                  x87 FPU emulation (80-bit extended precision)
-  mmx.h                  MMX instruction support
-  x86.h                  Base register types and utility macros
-  lib/                   Platform abstraction headers
-  winapi/                Win32 API reimplementation headers
-    ddraw/               IDirectDraw interfaces
-    dinput/              IDirectInput interfaces
-    dsound/              IDirectSound interfaces
-src/
-  lib/                   Shared runtime library (nfs_core)
-    sdl-backend/         SDL2 platform backend (file, audio, events, etc.)
-    winapi/              Win32 API implementations
-    x87.asm              NASM routines for 80-bit FPU operations
-  nfs2se/                NFS II: SE entry point + generated disassembly
-  nfs3hp/                NFS III: HP entry point + generated disassembly
-nfs2se/                  Original executables that can be decompiled for NFS2: SE
-nfs3hp/                  Original executables that can be decompiled for NFS3: HP
+
+## Compilar
+
+Con los dos archivos en `inputs/`, ejecuta la build desde la raíz.
+
+```sh
+./build.sh
 ```
+
+El comando comprueba y extrae las entradas, genera las traducciones, compila la principal, el cliente de salas y el HOST, y prepara un paquete de servidor autocontenido en `build/disc-*/nfs3-<plataforma>/`. Imprime la ruta exacta al terminar. Cada ejecución usa directorios nuevos. `inputs/`, `.build-tools/`, `local/` y `build/` están excluidos de Git.
+
+La build incorpora **Node 24.19.0**, **LiveKit Server 1.13.11** y el **SDK de navegador LiveKit 2.25.0** con hashes fijados. Los archivos de salida incorporan recursos de tu copia del juego. Mantenlos fuera de Git. [Node](https://nodejs.org/dist/v24.19.0/) · [LiveKit Server](https://github.com/livekit/livekit/releases/tag/v1.13.11) · [SDK de navegador](https://www.npmjs.com/package/livekit-client/v/2.25.0)
+
+## Arrancar y apagar
+
+Entra en el directorio del paquete que imprimió la build para ejecutar el servicio.
+
+```sh
+./service verify
+./service start
+./service status
+# Para apagar el servidor local
+./service stop
+```
+
+Abre [la principal](http://127.0.0.1:8001/nfs3hp.html) para entrar en **One Player**. Usa el enlace **Salas dedicadas** en la principal o abre [las salas](http://127.0.0.1:8074/nfs3hp.html) para crear o unirte a una partida IPX. El servidor necesita una shell POSIX y los puertos locales 8001, 8074 y 7920 TCP, más 7922 UDP. El paquete incluye los ejecutables de Node y LiveKit. Arranca sin Docker, sin herramientas de compilación y desde un directorio que puedes copiar fuera del checkout. La principal guarda en el navegador. El cliente de salas usa almacenamiento temporal.
+
+Para validar junto a una instalación local ya activa, `./build.sh --preview` genera un paquete separado para 8016 y 8081, con LiveKit en 7934 TCP y 7936 UDP. Para ensayos de persistencia de la principal, abre esa preview con `?storageTestRoot=/nfs3-storage-test-disc` y usa un perfil de navegador de prueba.
+
+Consulta los entornos probados y las comprobaciones realizadas en el [informe de build desde el disco](docs/build-from-disc-validation.md).

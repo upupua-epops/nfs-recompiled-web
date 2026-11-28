@@ -33,33 +33,17 @@ cierra al vencer su plazo de admisión.
 
 ## Reconstrucción
 
-Se necesita un checkout limpio de la revisión. Usa Emscripten 6.0.13 y los insumos
-verificados de la base consolidada 6984d07, con los recursos del juego obtenidos
-localmente. Proporciona también el UMD de LiveKit Client 2.25.0 y la distribución
-local de Node 24.19.0 y LiveKit Server 1.13.11 para la arquitectura del paquete.
-La compilación verifica el SHA-256 del UMD y el empaquetador verifica los binarios
-de ejecución. El repositorio contiene la receta y el código del servicio.
-El empaquetador y `./service verify` comprueban los archivos del arranque
-de salas, incluidos el transporte compartido que lee el HOST y el
-catálogo de recursos del juego.
-La receta verifica el manifiesto del control de colisiones archivado y usa su
-ruta en la copia de trabajo del manifiesto del driver.
+En el checkout de la revisión, sigue el README del código fuente para instalar
+las dependencias y colocar `inputs/NFS3.iso` y
+`inputs/nfs3_modern_patch_v1.6.1.7z`. Ejecuta `./build.sh` en la raíz del
+checkout. La receta descarga y verifica Node 24.19.0, LiveKit Server 1.13.11 y
+LiveKit Client 2.25.0. El empaquetador y `./service verify` comprueban los
+archivos de arranque de salas y el catálogo de recursos.
 
-```sh
-export NFS_VOICE_BASE=/ruta/a/stable-6984d07
-export NFS_EMSDK=/ruta/al/emsdk
-export NET_IPX_VOICE_SDK=/ruta/a/livekit-client.umd.js
-bash scripts/build-dedicated-voice.sh
-python3 -B scripts/package-dedicated-voice.py linux-x64 /ruta/a/paquete \
-  --resources "$NFS_VOICE_BASE/assets" --runtime /ruta/a/runtime-linux-x64
-```
-
-Usa `macos-arm64` con el runtime correspondiente. `--preview` prepara el mismo
-binario para los puertos aislados 8014 y 8079 y sustituye el enlace en la respuesta
-del servidor. Para un smoke test de persistencia usa el parámetro
-`storageTestRoot=/nfs3-storage-test-voice` en el origen aislado. Las salas
-dedicadas siempre usan MEMFS. El perfil de salas de producción genera
-`roomDirectory` y `directCreate` en su manifiesto.
+`./build.sh --preview` usa los puertos aislados 8016 y 8081 y actualiza el
+enlace en la principal servida. Puedes aislar la persistencia de One Player
+con `?storageTestRoot=/nfs3-storage-test-voice` en ese origen. Las salas
+dedicadas usan MEMFS.
 
 ## Arranque
 

@@ -152,7 +152,12 @@ inline uint32_t raceConfigOffset(win32::WinApplication* app, const x86::CPU& cpu
 inline bool keepDedicatedOpponentOption(win32::WinApplication* app, const x86::CPU& cpu) {
     // The receiving lobby already applied Opponent Car: None. The local
     // car-class menu would otherwise select AI again after that publication.
+#ifdef NFS_NETIPX17B
+    // Named two-player rooms also use the dedicated allocation.
+    bool supported = namedDedicatedRaceRoster(app, cpu);
+#else
     bool supported = fullDedicatedRaceRoster(app, cpu);
+#endif
 #ifdef NFS_NETIPX17D_TRAFFIC_STORAGE
     supported |= ipx16b::lobbyCapacity(app) == ipx16b::legacyMachines &&
         app->getMemory<uint32_t>(0x6fd4ac) == 0 && app->getMemory<uint32_t>(0x6fd4e8) == 0 &&

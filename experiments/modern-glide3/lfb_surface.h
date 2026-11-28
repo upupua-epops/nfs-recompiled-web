@@ -1,4 +1,7 @@
 #pragma once
+#ifdef NFS_GLIDE3_TOUCH_PREVIEW
+#include "touch_preview_bridge.h"
+#endif
 #include <lib/winapp.h>
 #include "webgl_device.h"
 #include "draw_contract.h"
@@ -66,6 +69,11 @@ public:
                 const auto rgba=decode565(word);std::copy(rgba.begin(),rgba.end(),candidate.begin()+4*i);++changed;
             }
             if(changed && !device.writeSurface(buffer,candidate))return false;
+#ifdef NFS_GLIDE3_TOUCH_PREVIEW
+            // The intro writes the front LFB directly. A successful front
+            // upload already published it to the canvas without grBufferSwap.
+            if (changed && buffer == 0) glide3_touch::introPublication();
+#endif
             if(trace || (device.startupImageTrace && !sawNonblack && nonblack)) {
                 if(!trace)for(size_t i=0;i<surface.packed.size()*2;++i)hash=(hash^source[i])*16777619u;
                 ++imageReports;

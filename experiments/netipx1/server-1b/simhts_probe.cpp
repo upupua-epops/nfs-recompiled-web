@@ -542,6 +542,10 @@ bool supportedStartRoster(win32::WinApplication* app, const x86::CPU& cpu)
     if (!ipx16b::dedicatedLobbyCapacity(app)) return true;
 #if defined(NFS_NETIPX17B) && defined(NFS_NETIPX18B_ROOM_OPTIONS) && defined(NFS_NETIPX17D_TRAFFIC_STORAGE)
     if (lobbyTrafficEnabled) {
+#ifdef NFS_NETIPX_TOUCH_ROOM_AI
+        if (app->getMemory<uint32_t>(0x6fd3b8) == 0)
+            return ipx17a::namedDedicatedRaceRoster(app, cpu);
+#endif
         if (ipx17a::raceRoster(app, cpu).players == 4 &&
             ipx17d::configuredTrafficPool.load(std::memory_order_relaxed) != 0)
             return false;
@@ -592,7 +596,11 @@ void captureVoiceStart(win32::WinApplication* app, x86::CPU& cpu, unsigned mode,
                        unsigned count)
 {
     pendingVoiceCount = 0;
-    if (!requestedRoomOwner || count < 2 || count > startVoiceRoster.size() || (mode != 0 && mode != 3))
+    unsigned minHumans = 2;
+#ifdef NFS_NETIPX_TOUCH_ROOM_AI
+    if (mode == 0) minHumans = 1;
+#endif
+    if (!requestedRoomOwner || count < minHumans || count > startVoiceRoster.size() || (mode != 0 && mode != 3))
         return;
     const auto roster = ipx17a::raceRoster(app, cpu);
     if (roster.players != count) return;
@@ -677,6 +685,23 @@ bool pollCreatorControl(win32::WinApplication* app, x86::CPU& cpu,
         bool settingsSupported = (mode == 0 && (track == 0 || (creatorAlternateTrack && track == 1))) ||
             (creatorHotPursuit && mode == 3 && track == 0 && population == 2 && !expandedPursuit);
         unsigned result = member ? 1 : 0;
+#ifdef NFS_NETIPX_TOUCH_ROOM_AI
+        netipx1::lobby_options::NormalRacePlan normalPlan{};
+        const bool normalRoom = lobbyTrafficEnabled && mode == 0 && ipx16b::dedicatedLobbyCapacity(app);
+        if (normalRoom) {
+            normalPlan = netipx1::lobby_options::normalRacePlan(population.value_or(0),
+                app->getMemory<uint32_t>(netipx1::lobby_options::opponentCountOption),
+                ipx17d::configuredTrafficPool.load(std::memory_order_relaxed));
+        }
+        if (lobbyTrafficEnabled && request.op == netipx1::lobby_options::opponentNumberOp) {
+            if (isCreator && requestedRoomOwner == request.node && !start && normalRoom && request.value <= 2) {
+                app->getMemory<uint32_t>(netipx1::lobby_options::opponentCountOption) = request.value;
+                result = 0x80 | request.value;
+            } else if (isCreator) result = 6;
+            replyRoomRequest(request, result);
+            continue;
+        }
+#endif
 #if defined(NFS_NETIPX18B_ROOM_OPTIONS) && defined(NFS_NETIPX17D_TRAFFIC_STORAGE)
         using namespace netipx1::lobby_options;
         if (lobbyTrafficEnabled && request.op == trafficOp) {
@@ -700,8 +725,11 @@ bool pollCreatorControl(win32::WinApplication* app, x86::CPU& cpu,
             settingsSupported &= pool == 0 || track == 0;
         }
 #endif
-        const bool ready = ipx17a::testStartBoundary && ipx17a::lobbyPeersReady(app) &&
+        bool ready = ipx17a::testStartBoundary && ipx17a::lobbyPeersReady(app) &&
             supportedStartRoster(app, cpu);
+#ifdef NFS_NETIPX_TOUCH_ROOM_AI
+        if (normalRoom) ready &= normalPlan.canStart;
+#endif
 #if defined(NFS_NETIPX18A_GRID) && defined(NFS_NETIPX17D_TRAFFIC_STORAGE)
         if (!start && expandedPursuit && ready && isCreator && (request.op == 1 || request.op == 4))
             settingsSupported = canStartExpandedPursuit(app, cpu, request.op == 4);
@@ -735,6 +763,12 @@ bool pollCreatorControl(win32::WinApplication* app, x86::CPU& cpu,
         }
 #endif
         if (isCreator && !start) {
+#ifdef NFS_NETIPX_TOUCH_ROOM_AI
+            if (normalRoom && normalPlan.trafficConflict && (request.op == 1 || request.op == 4)) {
+                replyRoomRequest(request, netipx1::lobby_options::aiTrafficIncompatible);
+                continue;
+            }
+#endif
             switch (request.op) {
             case 1: result = ready && settingsSupported ? 4 : 2; break;
             case 2: {
@@ -770,6 +804,17 @@ bool pollCreatorControl(win32::WinApplication* app, x86::CPU& cpu,
             case 4:
                 result = !settingsSupported ? 6 : ready ? 5 : 2;
                 start = result == 5;
+#ifdef NFS_NETIPX_TOUCH_ROOM_AI
+                if (start && normalRoom) {
+                    // Type 2 carries the original option. EA expands option 2
+                    // to eight minus the verified human rows at 0x473cf3.
+                    if (!normalPlan.rivals)
+                        app->getMemory<uint32_t>(netipx1::lobby_options::opponentCountOption) = 0;
+                    std::printf("[touch-room-race-plan] humans=%u rivals=%u traffic=%u opponent=%u\n",
+                        population.value_or(0), normalPlan.rivals, ipx17d::configuredTrafficPool.load(std::memory_order_relaxed),
+                        uint32_t(app->getMemory<uint32_t>(netipx1::lobby_options::opponentAddress)));
+                }
+#endif
 #ifdef NFS_NETIPX18A_GRID
                 if (start) captureVoiceStart(app, cpu, mode, live, population.value_or(0));
 #endif
@@ -1056,6 +1101,10 @@ void directNativeLobby(win32::WinApplication* app, x86::CPU& cpu)
             // Same Opponent Car: None selection as the visible 16B fixture.
             // The lobby's original poll publishes it through the options callback.
             app->getMemory<uint32_t>(0x6fd4d0) = 0;
+#ifdef NFS_NETIPX_TOUCH_ROOM_AI
+            if (lobbyTrafficEnabled && app->getMemory<uint32_t>(0x6fd3b8) == 0)
+                app->getMemory<uint32_t>(netipx1::lobby_options::opponentAddress) = 0;
+#endif
             std::puts("[ipx17a-start-fixture] track=Hometown opponentCar=none");
         }
         bool setTrafficOption = originalTwo || (wideStart && (testTrafficOption == 0 || testTrafficOption == 1));
@@ -1211,7 +1260,7 @@ void runNativeLobbyPoll(win32::WinApplication* app, x86::CPU& cpu)
                                                    : lobbyStart.exchange(false);
             if (ipx17a::testStartBoundary && wantsStart) {
                 if (!reportedAllReady || !ipx17a::lobbyPeersReady(app))
-                    blocked(app, cpu, "Start probe requires live Ready records from both peers");
+                    blocked(app, cpu, "Start probe requires live Ready records from every human peer");
                 if (!supportedStartRoster(app, cpu))
                     blocked(app, cpu, "dedicated Start requires a complete supported native roster");
                 const auto baseline = call(app, cpu, 0x49abd0);
@@ -2263,6 +2312,11 @@ void stopBeforeDedicatedRace(win32::WinApplication* app, x86::CPU& cpu)
     blocked(app, cpu, "dedicated view probe reached the native race entry");
 }
 
+#ifdef NFS_NETIPX_TOUCH_ROOM_AI
+// Only the native retirement boundary and the pause coordinator use this flag.
+static bool creatorQuitResumePending = false;
+#endif
+
 void observeDedicatedVoiceRetirement(win32::WinApplication* app, const x86::CPU& cpu)
 {
     // The native 49ecb0 call returned and 49eca1 changed the gate from 2 to 1.
@@ -2280,6 +2334,19 @@ void observeDedicatedVoiceRetirement(win32::WinApplication* app, const x86::CPU&
         app->getMemory<uint32_t>(record + 16) || app->getMemory<uint32_t>(record + 36))
         return;
     auto peer = startVoiceRoster[machine - 1];
+#ifdef NFS_NETIPX_TOUCH_ROOM_AI
+    const auto remaining = uint32_t(app->getMemory<uint32_t>(0x7a01e0));
+    if (requestedRoomOwner && lobbyTrafficEnabled && remaining &&
+        ipx17a::useHostCommandClock(app, cpu) && ipx17a::hostClock.goAt &&
+        app->getMemory<uint32_t>(0x6fd3b8) == 0 && app->getMemory<uint32_t>(0x6fd520) &&
+        app->getMemory<uint32_t>(0x7d36a0) == 1 && !app->getMemory<uint32_t>(0x7d369c)) {
+        const auto owner = voicePeer(*requestedRoomOwner);
+        if (peer.high == owner.high && peer.low == owner.low) {
+            creatorQuitResumePending = true;
+            std::printf("[touch-room-creator-quit] pc=49eca8 machine=%u peers=%u\n", machine, remaining);
+        }
+    }
+#endif
     peer.role = 0;
     emitVoiceRoster(5, 0, VoiceRoster{peer}, 1);
 }
@@ -2400,6 +2467,22 @@ void observeDedicatedVoicePresence(win32::WinApplication* app, const x86::CPU& c
     traceVoicePositions(app, roster, rows, machines, count, now);
     emitVoiceRoster(3, 0, rows, count);
 }
+
+#ifdef NFS_NETIPX_TOUCH_ROOM_AI
+void continueAfterCreatorQuit(win32::WinApplication* app, x86::CPU& cpu)
+{
+    if (!creatorQuitResumePending) return;
+    creatorQuitResumePending = false;
+    const auto remaining = uint32_t(app->getMemory<uint32_t>(0x7a01e0));
+    if (cpu.eax == 0 && remaining && app->getMemory<uint32_t>(0x7d36a0) == 1 &&
+        !app->getMemory<uint32_t>(0x7d369c)) {
+        // Action 1 goes through EA's Continue (9, then 1) barriers and its
+        // own pause clear. The normal vacancy path owns the zero-peer case.
+        cpu.eax = 1;
+        std::printf("[touch-room-creator-quit-continue] pc=4c4c0c peers=%u\n", remaining);
+    }
+}
+#endif
 
 bool supplyCreatorRoomPause(win32::WinApplication* app, x86::CPU& cpu)
 {
@@ -2668,6 +2751,9 @@ extern "C" EMSCRIPTEN_KEEPALIVE int nfs_ipx17a_room_request(unsigned op, unsigne
     roomOperation |= requestedRoomOwner && netipx1::lobby_options::writable(op);
 #ifdef NFS_NETIPX17D_TRAFFIC_STORAGE
     roomOperation |= lobbyTrafficEnabled && op == netipx1::lobby_options::trafficOp;
+#endif
+#ifdef NFS_NETIPX_TOUCH_ROOM_AI
+    roomOperation |= lobbyTrafficEnabled && op == netipx1::lobby_options::opponentNumberOp;
 #endif
 #endif
     const bool raceOperation = requestedRoomOwner &&

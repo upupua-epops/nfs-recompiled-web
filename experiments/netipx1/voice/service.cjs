@@ -9,6 +9,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { setTimeout: delay } = require('node:timers/promises');
 const { configFromFile, roomService } = require('./experiments/netipx1/voice/voice.cjs');
+const { readLanVoice, livekitRtc } = require('./experiments/netipx1/voice/lan-voice.cjs');
 const roomFiles = require('./experiments/netipx1/voice/room-package-files.json');
 
 const root = __dirname;
@@ -145,6 +146,7 @@ function cleanEnv() {
 
 async function supervise(temporary, logs) {
   const configuration = settings();
+  const lan = readLanVoice(process.env.NFS_VOICE_LAN_CONFIG);
   const control = path.join(temporary, 'control.sock');
   const keyFile = path.join(temporary, 'voice.json');
   const livekitFile = path.join(temporary, 'livekit.yaml');
@@ -177,14 +179,7 @@ async function supervise(temporary, logs) {
     writePrivate(livekitFile, [
       'port: ' + configuration.livekitHttpPort,
       'bind_addresses: [127.0.0.1]',
-      'rtc:',
-      '  use_external_ip: false',
-      '  node_ip: 127.0.0.1',
-      '  udp_port: ' + configuration.livekitUdpPort,
-      '  tcp_port: 0',
-      '  enable_loopback_candidate: true',
-      '  ips:',
-      '    includes: [127.0.0.0/8]',
+      ...livekitRtc(configuration.livekitUdpPort, lan),
       'keys:',
       '  "' + key + '": "' + secret + '"',
       '',
@@ -198,6 +193,7 @@ async function supervise(temporary, logs) {
     if (!voiceReady) await stopChild(livekit, 1500);
     relay = child('relay', process.execPath, ['tests/netipx8d_preview.cjs', 'control'], logs, {
       ...env, NFS_VOICE_CONFIG: keyFile,
+      ...(lan ? { NFS_VOICE_INTERNAL_SIGNAL_PORT: String(configuration.livekitHttpPort) } : {}),
       NFS_IPX_TEST_PORT: String(roomsPort), NFS_IPX_TEST_CAPACITY: '17', NFS_IPX_TEST_ALLOW_NODE: '1',
       NFS_IPX_TEST_CREDIT_TRACE: '1', NFS_IPX8D_RAW: '1',
       NFS_IPX_TEST_ARTIFACTS: client, NFS_IPX_TEST_ID: fs.readFileSync(path.join(client, 'web-build-id.txt'), 'utf8').trim(),
@@ -211,7 +207,7 @@ async function supervise(temporary, logs) {
       // The log identifies our child, even when the port is already occupied.
       const own = fs.readFileSync(path.join(logs, 'relay.log'), 'utf8').split('\n')
         .some(line => line.includes('"event":"listen"') && line.includes('"pid":' + relay.pid + ','));
-      return own && reply.ok && (await reply.json()).storage === 'temporary-MEMFS-only';
+      return own && reply.ok && (await reply.json()).storage === json(path.join(client, 'build-info.json')).storage;
     }, 18000);
     if (shutdown) return;
     if (!relayReady) throw Error('The isolated relay did not start');
@@ -225,6 +221,7 @@ async function supervise(temporary, logs) {
       return { main: 'http://' + loopback + ':' + mainPort + '/nfs3hp.html',
         rooms: 'http://' + loopback + ':' + roomsPort + '/nfs3hp.html',
         voice: available ? 'ready' : 'Voz no disponible', logs,
+        ...(lan ? { lanRooms: lan.origin + '/nfs3hp.html' } : {}),
         pids: { supervisor: process.pid, relay: relay.pid, livekit: available ? livekit.pid : null } };
     };
     controlServer = net.createServer(socket => {
@@ -272,6 +269,7 @@ function request(command) {
 
 async function start() {
   settings();
+  readLanVoice(process.env.NFS_VOICE_LAN_CONFIG);
   console.log('Verified ' + await verify() + ' package files');
   fs.mkdirSync(run, { recursive: true, mode: 0o700 });
   fs.mkdirSync(owner, { mode: 0o700 }); // Exclusive across concurrent invocations.

@@ -40,6 +40,12 @@ inline RaceRoster raceRoster(win32::WinApplication* app, const x86::CPU& cpu) {
 #endif
     const unsigned machines = app->getMemory<uint16_t>(0x7a2276);
     const auto local = app->getMemory<uint16_t>(0x7a2278);
+#if defined(NFS_GLIDE3_TOUCH_PREVIEW) || defined(NFS_NETIPX_TOUCH_ROOM_AI)
+    const unsigned minMachines = ipx16b::dedicatedLobbyCapacity(app) &&
+        app->getMemory<uint32_t>(0x6fd3b8) == 0 ? 2 : 3;
+#else
+    constexpr unsigned minMachines = 3;
+#endif
 #ifdef NFS_NETIPX17B
     const bool fullDedicated = machines > 8 && machines <= ipx16b::dedicatedMachines &&
                                ipx16b::dedicatedLobbyCapacity(app);
@@ -47,7 +53,7 @@ inline RaceRoster raceRoster(win32::WinApplication* app, const x86::CPU& cpu) {
     const bool fullDedicated = machines == ipx16b::dedicatedMachines && ipx16b::dedicatedLobbyCapacity(app);
 #endif
     if (!testRaceConfiguration || cpu.terminate || !app->executionContextHeld(cpu) ||
-        machines < 3 || (machines > 8 && !fullDedicated) || local >= machines ||
+        machines < minMachines || (machines > 8 && !fullDedicated) || local >= machines ||
         app->getMemory<uint32_t>(0x6fd3b0) != 4 ||
         app->getMemory<uint32_t>(0x55e71c) != 1 ||
         app->getMemory<uint32_t>(0x7a22e0) != 3 || app->getMemory<uint32_t>(0x7a22e4) != 1 ||
@@ -87,14 +93,18 @@ inline bool namedDedicatedRaceRoster(win32::WinApplication* app, const x86::CPU&
         !win32::MemMap::containsRange(ipx16b::slotMapStorage, 2 * ipx16b::playerCapacity))
         return false;
     const auto roster = raceRoster(app, cpu);
-    if (roster.players == 4) {
+    bool normal = false;
+#if defined(NFS_GLIDE3_TOUCH_PREVIEW) || defined(NFS_NETIPX_TOUCH_ROOM_AI)
+    normal = roster.players > 0 && app->getMemory<uint32_t>(0x6fd3b8) == 0;
+#endif
+    if (!normal && roster.players == 4) {
         // The voice trial uses Hometown Hot Pursuit. The HOST checks Off before Start.
         if (app->getMemory<uint32_t>(0x6fd4ac) != 0 || app->getMemory<uint32_t>(0x6fd3b8) != 3)
             return false;
         for (unsigned slot = 0; slot < roster.players; ++slot)
             if (app->getMemory<uint16_t>(ipx16b::slotMapStorage + 2 * slot) != slot + 1)
                 return false;
-    } else if (roster.players != 2) {
+    } else if (!normal && roster.players != 2) {
         return false;
     }
     for (unsigned slot = roster.players; slot < ipx16b::playerCapacity; ++slot)
@@ -228,6 +238,11 @@ inline void traceRaceConfiguration(win32::WinApplication* app, const x86::CPU& c
                 pc, unsigned(app->getMemory<uint16_t>(0x7a2278)),
                 unsigned(app->getMemory<uint16_t>(0x7a2276)), humans, cars,
                 int32_t(app->getMemory<uint32_t>(0x6fd4f4)));
+#if defined(NFS_GLIDE3_TOUCH_PREVIEW) || defined(NFS_NETIPX_TOUCH_ROOM_AI)
+    if (pc == 0x473e9f) std::printf("[touch-room-loading] machine=%u humans=%u rivals=%u traffic=%u opponent=%u\n",
+        unsigned(app->getMemory<uint16_t>(0x7a2278)), humans, uint32_t(app->getMemory<uint32_t>(0x6fd520)),
+        uint32_t(app->getMemory<uint32_t>(0x6fd528)), uint32_t(app->getMemory<uint32_t>(0x6fd4d4)));
+#endif
     for (unsigned row = 0; row < roster.players; ++row) {
         char name[12]{};
         const uint32_t config = configs + 108 * row;

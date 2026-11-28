@@ -15,16 +15,29 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--storage-probe',action='store_true',help='Stage isolated synthetic IDBFS tests under this new preview')
     p.add_argument('--main-manifest',action='store_true',help='Write the main FullHD + IPX manifest without copying build artifacts')
+    p.add_argument('--preview-manifest',action='store_true',help='Write a standalone MEMFS preview manifest without copying build artifacts')
+    p.add_argument('--touch-host-release',type=Path,help='Verified dedicated HOST release used by the touch MEMFS preview')
+    p.add_argument('--touch-host-build',type=Path,help='Isolated HOST build for the touch lobby experiment')
     p.add_argument('--build',type=Path,required=True);p.add_argument('--served-directory',type=Path)
     a=p.parse_args();build=a.build.resolve();server=a.served_directory.resolve() if a.served_directory else None
     if not build.is_relative_to(ROOT/'build') or (server and not server.is_relative_to(ROOT/'build')):p.error('Ignored build directories only')
-    if not a.main_manifest and not server:p.error('--served-directory is required when staging a preview')
+    if not (a.main_manifest or a.preview_manifest or server):p.error('--served-directory is required when staging a preview')
     original=json.loads((server/'build-info.json').read_text()) if server else None
     if original:
         for name,expected in original['artifacts'].items():assert fingerprint(server/name)==expected,name
     cache={line.split(':')[0]:line.split('=',1)[1] for line in (build/'CMakeCache.txt').read_text().splitlines() if ':' in line and '=' in line and not line.startswith('//')}
     assert cache['NFS_GLIDE3_GAME_PREVIEW']=='ON'
     persistent=cache.get('NFS_GLIDE3_PERSISTENT_STORAGE')=='ON'
+    if a.preview_manifest and (persistent or a.main_manifest or server or a.storage_probe):
+        p.error('--preview-manifest requires a standalone temporary MEMFS build')
+    touch = cache['NFS_WEB_FLAVOR'] == 'glide3-fullhd-touch' and not persistent
+    touch_dedicated = touch and cache.get('NFS_NETIPX18B_NATIVE_LOBBY') == 'ON'
+    if bool(a.touch_host_release) != touch_dedicated or (touch_dedicated and not a.preview_manifest):
+        p.error('The dedicated touch build requires --preview-manifest and its verified HOST release')
+    host_build=a.touch_host_build.resolve() if a.touch_host_build else None
+    if host_build and (not touch_dedicated or host_build.parent != ROOT/'build' or
+                       not re.fullmatch(r'ipx17b-host-touch-r1[56][a-z0-9-]*',host_build.name)):
+        p.error('Expected an isolated R15 or R16 touch HOST build')
     unified_ipx=cache.get('NFS_GLIDE3_IPX')=='ON'
     net1=cache.get('NFS_NET1')=='ON'
     net3=cache.get('NFS_NET3_AUTOMATIC_ROLE')=='ON'
@@ -55,7 +68,11 @@ def main():
             if source.resolve() in dependencies:
                 assert source.stat().st_mtime_ns<=(build/'nfs3hp.wasm').stat().st_mtime_ns,'Compiled header newer than linked WASM: '+str(source)
             sources[str(source.relative_to(ROOT))]=fingerprint(source)
-    for name in ('CMakeLists.txt','cmake/Web.cmake','experiments/modern-glide3/game_preview.html','experiments/modern-glide3/frame_capture.js','experiments/modern-glide3/log_download.js','web/fullscreen.js','web/user-storage.js','web/fog-state.js','experiments/modern-glide3/storage_profile.js','scripts/prepare-glide3-game-preview.py',str(Path(__file__).relative_to(ROOT))):sources[name]=fingerprint(ROOT/name)
+    for name in ('CMakeLists.txt','cmake/Web.cmake','experiments/modern-glide3/game_preview.html','experiments/modern-glide3/frame_capture.js','experiments/modern-glide3/log_download.js','web/fullscreen.js','web/touch-controls.js','web/touch-controls.css','web/user-storage.js','web/fog-state.js','experiments/modern-glide3/storage_profile.js','scripts/prepare-glide3-game-preview.py',str(Path(__file__).relative_to(ROOT))):sources[name]=fingerprint(ROOT/name)
+    for name in ('web/touch-launcher.js', 'web/menu-mouse.js'):
+        sources[name]=fingerprint(ROOT/name)
+    if touch:
+        name='scripts/prepare-touch-preview.py';sources[name]=fingerprint(ROOT/name)
     if net1:
         for source in (ROOT/'experiments/net1').glob('*'):
             if source.is_file():sources[str(source.relative_to(ROOT))]=fingerprint(source)
@@ -164,11 +181,51 @@ def main():
                 package.seek(start)
                 assert package.read(end-start)==menu.read_bytes(), 'Packaged IPX menu mismatch'
             result['netIpx1'].update(defaultProvider='IPX', tcpInMenu=False, providerMenu=fingerprint(menu))
+            if touch:
+                result['netIpx1'].update(url='/netipx1/ipx2', sameOrigin=True)
             sources['scripts/prepare-glide3-ipx-menu.py']=fingerprint(ROOT/'scripts/prepare-glide3-ipx-menu.py')
         for name in ('guest.cpp','guest.h','relay.cjs','browser.js'):
             path=ROOT/'experiments/netipx1'/name
             sources[str(path.relative_to(ROOT))]=fingerprint(path)
         sources['experiments/net1/relay.cjs']=fingerprint(ROOT/'experiments/net1/relay.cjs')
+    if touch:
+        result.update(revision=subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip(),
+                      sourceModified=bool(subprocess.check_output(['git','status','--porcelain'],cwd=ROOT)))
+        result['configuration']['profile']=cache['NFS_WEB_FLAVOR']
+    if touch_dedicated:
+        host_root=a.touch_host_release.resolve()
+        release=json.loads((host_root/'release.json').read_text())
+        reference=json.loads((host_root/'build/ipx17b-client-release/build-info.json').read_text())
+        assert reference['revision']==release['revision'] and reference['storage']=='temporary-MEMFS-only'
+        assert reference['artifacts']['nfs3hp.data']==artifacts['nfs3hp.data']
+        assert all(cache.get(flag)=='ON' for flag in ('NFS_NETIPX17B','NFS_NETIPX18A_GRID','NFS_NETIPX17D_TRAFFIC_STORAGE'))
+        host_artifacts={}
+        for name in ('simhts_probe.js','simhts_probe.wasm'):
+            path=f'build/ipx17b-host-release/{name}'
+            record=fingerprint(host_root/path)
+            assert record['sha256']==release['files'][path],path
+            host_artifacts[name]=record
+        result['dedicatedHost']={'revision':release['revision'],'artifacts':host_artifacts,
+                                'releaseManifest':fingerprint(host_root/'release.json')}
+        if host_build:
+            result['dedicatedHost'].update(build=host_build.name, sourceBase=result['revision'], artifacts={
+                name:fingerprint(host_build/name) for name in host_artifacts})
+            result['touchLobbyR15']=True
+            if host_build.name.startswith('ipx17b-host-touch-r16'):
+                result['touchLobbyR16']=True
+        result['netIpx1'].update(reference['netIpx1'],url='/netipx1/ipx17b',sameOrigin=True,
+                                playerCreatesRoom=True,namedRooms=True,creatorControl=True)
+        result['pursuitPopulation']=reference['pursuitPopulation']
+        if cache.get('NFS_GLIDE3_DEDICATED_VOICE') == 'ON':
+            sdk='build/ipx17b-client-release/livekit-client.umd.js'
+            source='experiments/netipx1/voice/voice.js'
+            assert fingerprint(host_root/sdk)['sha256']==release['files'][sdk]
+            shutil.copyfile(host_root/sdk,build/'livekit-client.umd.js')
+            shutil.copyfile(ROOT/source,build/'voice.js')
+            sources[source]=fingerprint(ROOT/source)
+            for name in ('livekit-client.umd.js','voice.js'):
+                artifacts[name]=fingerprint(build/name)
+            result['touchVoice']={'signalPath':'/touch-voice','scope':'isolated LiveKit for this preview'}
     if net1:
         result['net1']={'scope':'Original TCP lobby experiment only; not an authoritative simulation server',
             'relay':'ws://127.0.0.1:8002/net1','virtualHost':'10.0.0.1','roleQuery':'netRole=host or netRole=client',
@@ -255,11 +312,11 @@ def main():
             result['net1'].update(relay=relay,scope='Experimental native Client-Server transport')
             result['net4b'].update(maxEndpoints=8,scope='Native lobby and automatic role baseline')
     manifest = json.dumps(result,indent=2)+'\n'
-    if a.main_manifest:
+    if a.main_manifest or a.preview_manifest:
         out=build/'build-info.json.tmp'
         out.write_text(manifest)
         out.replace(build/'build-info.json')
-        print(f'{bid}: main build manifest written to {build}')
+        print(f'{bid}: build manifest written to {build}')
         return
     destination=server/'glide3-game-preview'/bid;destination.mkdir(parents=True,exist_ok=False)
     for name in artifacts:shutil.copyfile(build/name,destination/name);assert fingerprint(destination/name)==artifacts[name]

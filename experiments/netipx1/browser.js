@@ -2,12 +2,18 @@ function formatNode(bytes) {
   return Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
 }
 
-function connectNetIpx(module, url, log, room = null, legacyRoomRoster = false) {
+function connectNetIpx(module, url, log, room = null, legacyRoomRoster = false, touchPreview = false) {
   return new Promise((resolve, reject) => {
     const endpoint = new URL(url);
     const ipxNine = endpoint.pathname === '/netipx1/ipx9';
     const expandedLobby = endpoint.pathname === '/netipx1/ipx17b';
     const dedicatedLobby = expandedLobby || endpoint.pathname === '/netipx1/ipx17a';
+    const touchEndpoint = touchPreview && expandedLobby &&
+      endpoint.host === location.host && endpoint.protocol === (location.protocol === 'https:' ? 'wss:' : 'ws:') &&
+      (endpoint.protocol === 'wss:' || (endpoint.hostname === '127.0.0.1' &&
+        ['8096', '8099', '8100'].includes(endpoint.port)));
+    const loopbackLobby = endpoint.protocol === 'ws:' && endpoint.hostname === '127.0.0.1' &&
+      (expandedLobby ? ['8067', '8068', '8069', '8074', '8075', '8076', '8077', '8078', '8079', '8081'].includes(endpoint.port) : endpoint.port === '8064');
     if (room && !dedicatedLobby && !(ipxNine && endpoint.port === '8065')) {
       reject(new Error('Room controls require the dedicated loopback profile'));
       return;
@@ -19,11 +25,10 @@ function connectNetIpx(module, url, log, room = null, legacyRoomRoster = false) 
       return;
     }
     const enableLobby = legacyRoomRoster ? module._nfs_ipx16b_enable : module._nfs_ipx17a_lobby_capacity_enable;
-    if (dedicatedLobby && (endpoint.protocol !== 'ws:' || endpoint.hostname !== '127.0.0.1' ||
-        !(expandedLobby ? ['8067', '8068', '8069', '8074', '8075', '8076', '8077', '8078', '8079', '8081'].includes(endpoint.port) : endpoint.port === '8064') ||
+    if (dedicatedLobby && (!(loopbackLobby || touchEndpoint) ||
         (legacyRoomRoster && (!expandedLobby || !room)) ||
         typeof enableLobby !== 'function' || !enableLobby())) {
-      reject(new Error('Dedicated IPX requires the matching loopback profile'));
+      reject(new Error('Dedicated IPX requires the matching preview endpoint'));
       return;
     }
     const socket = new WebSocket(url);
@@ -96,10 +101,12 @@ function connectNetIpx(module, url, log, room = null, legacyRoomRoster = false) 
 }
 
 function createIpxRoomControls(module, toolbar, log, playerCreatesRoom = false, namedRooms = false,
-                               lobbyTraffic = false, roomRestart = false, nativeJoin = false) {
+                               lobbyTraffic = false, roomRestart = false, nativeJoin = false, choices = null,
+                               nativeLists = false) {
   const voice = namedRooms && typeof createIpxLobbyVoice === 'function'
-    ? createIpxLobbyVoice(module, toolbar, log) : null;
-  if (voice) installNativeVoiceRow(module);
+    ? createIpxLobbyVoice(module, toolbar, log, Boolean(choices), choices?.voicePanel) : null;
+  module.nfsLobbyVoice = voice;
+  if (voice) installNativeVoiceRow(module, nativeLists);
   module._nfs_ipx_voice_focus_audit?.(Number(new URLSearchParams(location.search).get('inputAudit') === '1'));
   const nativeSettings = namedRooms && typeof module._nfs_ipx18b_lobby_status === 'function';
   if (lobbyTraffic && (!nativeSettings || module._nfs_ipx18b_enable_lobby_traffic?.() !== 1))
@@ -112,7 +119,7 @@ function createIpxRoomControls(module, toolbar, log, playerCreatesRoom = false, 
     if (nativeJoin && enabled !== 1) throw Error('Expected native dedicated Join');
   }
   const trafficRequest = 41, trafficResult = 57, trafficState = 58;
-  let trafficLevel;
+  let trafficLevel, pendingTraffic;
   const panel = document.createElement('fieldset');
   panel.hidden = true;
   panel.innerHTML = `<legend>Race room</legend>
@@ -196,6 +203,28 @@ function createIpxRoomControls(module, toolbar, log, playerCreatesRoom = false, 
     serial = serial % 255 + 1;
     return send?.(Uint8Array.of(0x17, 0x41, op, serial, value, ...suffix)) ? serial : 0;
   };
+  const choiceSound = () => module._nfs_touch_room_choice_sound?.();
+  const creatorStatus = result => [2, 4, 7, 8, 10].includes(result);
+  if (choices) {
+    const mayEdit = () => Boolean(send && !racing && creatorStatus(lastStatus));
+    module.openNativeLobbyChoices = (op, x, y) => {
+      if (op === trafficRequest && lobbyTraffic && trafficLevel !== undefined) {
+        choices.open('Traffic', ['Off', 'Original', 'Medium', 'High', 'Rush Hour'], trafficLevel, x, y,
+          mayEdit, value => {
+            if (pendingTraffic) return;
+            const id = request(trafficRequest, value);
+            if (id) pendingTraffic = {id, value};
+          });
+      } else if (op === 2 && voice) {
+        const current = voice.modeChoices();
+        const labels = ['Full', 'Team', 'Proximity', 'Off'];
+        if (current) choices.open('Voice Chat', current.modes.map(mode => labels[mode]),
+          current.modes.indexOf(current.mode), x, y,
+          () => mayEdit() && voice.modeChoices()?.revision === current.revision,
+          index => voice.setMode(current.modes[index], choiceSound));
+      }
+    };
+  }
   module.netIpxRoomRequest = request;
   if (nativeSettings) {
     module.createNativeIpxRoom = (first, second, third, attempt = 0) => {
@@ -228,11 +257,22 @@ function createIpxRoomControls(module, toolbar, log, playerCreatesRoom = false, 
   if (nativeSettings) {
     module.requestNativeRoomSetting = (op, value) => {
       if (racing && roomRestart && !end.hidden && !end.disabled && op === 8 && value === 0) request(op);
+      if (nativeLists && !racing && creatorStatus(lastStatus)) {
+        if (op === 44) { voice?.setMode(value, choiceSound); return; }
+        if (op === trafficRequest) {
+          if (lobbyTraffic && !pendingTraffic && Number.isInteger(value) && value >= 0 && value < 5) {
+            const id = request(op, value);
+            if (id) pendingTraffic = {id, value};
+          }
+          return;
+        }
+      }
       if (!racing && ((op === 2 && (value === 0 || value === 3))
           || (op === 3 && (value === 0 || value === 1)) || (op === 4 && value === 0)
           || (op === 32 && value >= 0 && value <= 3)
           || (op === 33 && value >= 0 && value < 53)
           || (op >= 34 && op <= 39 && (value === 0 || value === 1))
+          || (nativeLists && op === 43 && Number.isInteger(value) && value >= 0 && value <= 2)
           || (lobbyTraffic && op === trafficRequest && Number.isInteger(value) && value >= 0 && value < 5)))
         request(op, value);
     };
@@ -287,6 +327,11 @@ function createIpxRoomControls(module, toolbar, log, playerCreatesRoom = false, 
           return;
         }
         if (bytes[2] === trafficResult) {
+          if (pendingTraffic?.id === bytes[3]) {
+            const {value} = pendingTraffic;
+            pendingTraffic = undefined;
+            if (bytes[4] === (0x80 | value)) choiceSound();
+          }
           status.textContent = bytes[4] & 0x80 ? 'Traffic setting accepted.'
             : bytes[4] === 1 ? 'Only the room creator can change traffic.'
             : bytes[4] === 2 ? 'Waiting for the dedicated host to confirm traffic.'
@@ -300,7 +345,7 @@ function createIpxRoomControls(module, toolbar, log, playerCreatesRoom = false, 
           module._nfs_ipx18b_lobby_assists(bytes[4]);
           return;
         }
-        if (bytes[2] >= 48 && bytes[2] <= 55) {
+        if ((bytes[2] >= 48 && bytes[2] <= 55) || (nativeLists && bytes[2] === 59)) {
           status.textContent = bytes[4] & 0x80 ? 'Race setting accepted.'
             : bytes[4] === 1 ? 'Only the room creator can do this.' : 'That setting is unavailable in this mode.';
           return;
@@ -363,6 +408,7 @@ function createIpxRoomControls(module, toolbar, log, playerCreatesRoom = false, 
         return;
       }
       if (playerCreatesRoom && bytes.length === 5 && bytes[2] === 22 && bytes[3] === 0) {
+        choices?.close();
         const state = bytes[4];
         if (lobbyTraffic && state === 0 && trafficLevel !== undefined) {
           trafficLevel = undefined;
@@ -393,6 +439,7 @@ function createIpxRoomControls(module, toolbar, log, playerCreatesRoom = false, 
       }
       if (bytes.length === 5 && (bytes[2] === 21 || (bytes[2] === 20 && bytes[4] === 5))) {
         if (playerCreatesRoom && !racing) {
+          choices?.close();
           racing = true;
           create.hidden = true;
           end.hidden = bytes[2] !== 20;
@@ -413,13 +460,19 @@ function createIpxRoomControls(module, toolbar, log, playerCreatesRoom = false, 
       const interceptorRequired = result === 7 || result === 9
         ? 'Open Player Car in the game, choose an interceptor, then select Ready to Race.'
         : result === 8 ? 'Each player must choose an interceptor in Player Car before you can start.' : '';
+      const trafficConflict = 'Set Traffic to Off or Opponent Car to None to start this race.';
       if (bytes[2] === 17) {
+        if (!creatorStatus(result)) choices?.close();
+        if (choices?.startNote) {
+          choices.startNote.textContent = result === 10 ? trafficConflict : '';
+          choices.startNote.hidden = result !== 10;
+        }
         panel.hidden = !playerCreatesRoom && (result === 0 || result === 3);
         create.hidden = true;
-        setSettingsAvailability([2, 4, 7, 8].includes(result), result === 4);
+        setSettingsAvailability(creatorStatus(result), result === 4);
         if (nativeSettings && !racing) module._nfs_ipx18b_lobby_status(result);
         if (result !== lastStatus) {
-          status.textContent = interceptorRequired || (result === 0 ? 'Join the race room through Games Available.' : result === 1 ? 'Only the room creator can change settings.'
+          status.textContent = interceptorRequired || (result === 10 ? trafficConflict : result === 0 ? 'Join the race room through Games Available.' : result === 1 ? 'Only the room creator can change settings.'
             : result === 4 ? 'Ready to start.' : 'Waiting for players to be ready.');
           lastStatus = result;
         }
@@ -435,6 +488,8 @@ function createIpxRoomControls(module, toolbar, log, playerCreatesRoom = false, 
       log('[ipx17a-room-result]', `op=${bytes[2] - 16} id=${bytes[3]} selected=${result & 0x7f}`);
     },
   close() {
+    choices?.close();
+    pendingTraffic = undefined;
     cancelCreate();
     voice?.close();
     clearInterval(timer);

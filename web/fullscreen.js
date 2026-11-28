@@ -1,8 +1,9 @@
 // Presentation only: never resize the backing canvas or call SDL/GL fullscreen.
-function createNfsFullscreen({window: win, document: doc, root, stage, canvas, button, message, log}) {
+function createNfsFullscreen({window: win, document: doc, root, stage, canvas, button, message, log, iconOnly = false}) {
   const supported = doc.fullscreenEnabled === true &&
     typeof root.requestFullscreen === 'function' && typeof doc.exitFullscreen === 'function';
   button.disabled = !supported;
+  if (iconOnly) button.hidden = !supported;
   button.setAttribute('aria-pressed', 'false');
   if (!supported) {
     message.textContent = 'Standard fullscreen is unavailable. Play in the window.';
@@ -23,7 +24,7 @@ function createNfsFullscreen({window: win, document: doc, root, stage, canvas, b
   function controls() {
     const foreign = doc.fullscreenElement && doc.fullscreenElement !== root;
     button.disabled = pending || !!foreign;
-    button.textContent = pending ? 'Changing fullscreen…' : active ? 'Exit fullscreen' : 'Enter fullscreen';
+    if (!iconOnly) button.textContent = pending ? 'Changing fullscreen…' : active ? 'Exit fullscreen' : 'Enter fullscreen';
     button.setAttribute('aria-pressed', String(active));
   }
   function focusGame() {
@@ -64,7 +65,8 @@ function createNfsFullscreen({window: win, document: doc, root, stage, canvas, b
         savedStyle = undefined;
       }
       message.textContent = active
-        ? 'Fullscreen. Escape exits through the browser. Launcher controls remain above the game.'
+        ? iconOnly ? 'Use the browser or system controls to exit fullscreen.'
+          : 'Fullscreen. Escape exits through the browser. Launcher controls remain above the game.'
         : 'Windowed. Click Focus game if the controls do not respond.';
       focusGame();
       report(active ? 'entered' : 'exited');

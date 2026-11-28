@@ -1467,11 +1467,44 @@ static bool namedRoomLobby(WinApplication* app, const x86::CPU& cpu) {
 
 static bool nativeRoomOwner() {
     const unsigned status = nativeRoomStatus.load(std::memory_order_relaxed);
+#ifdef NFS_GLIDE3_TOUCH_PREVIEW
+    if (status == lobby_options::aiTrafficIncompatible) return true;
+#endif
     return status == 2 || status == 4 || status == 7 || status == 8;
 }
 
 bool nativeRoomMayEdit(WinApplication* app, const x86::CPU& cpu) {
     return namedRoomLobby(app, cpu) && nativeRoomOwner();
+}
+
+#ifdef NFS_GLIDE3_TOUCH_PREVIEW
+bool nativeRoomRosterActive(WinApplication* app, const x86::CPU& cpu) {
+    return namedRoomLobby(app, cpu) && ipx16b::dedicatedLobbyCapacity(app) &&
+        range(ipx16b::slotMapStorage, 2 * ipx16b::playerCapacity) &&
+        range(ipx16b::readyRows, ipx16b::readyBytes);
+}
+
+bool nativeRoomMayViewOpponent(WinApplication* app, const x86::CPU& cpu) {
+    return namedRoomLobby(app, cpu) && app->getMemory<U>(0x6fd3b8) == 0;
+}
+#endif
+
+bool keepNativeRoomOpponentModel(WinApplication* app, const x86::CPU& cpu) {
+    if (!namedRoomLobby(app, cpu) || !nativeRoomTrafficEnabled.load(std::memory_order_relaxed) ||
+        app->getMemory<U>(0x6fd3b8) != 0 || app->getMemory<uint8_t>(0x79f8f0) != 2 ||
+        app->getMemory<uint8_t>(0x79f8f1) != 0 ||
+        app->getMemory<U>(0x6fd4ac) != app->getMemory<uint8_t>(0x79f8f2))
+        return false;
+
+    // The native type-2 receiver has applied the HOST's model (including
+    // EA's catalog-name lookup) and rival option. Preserve both when the
+    // local setup screen would derive a rival option from the model.
+    const unsigned rivalOption = app->getMemory<uint8_t>(0x79f908);
+    if (rivalOption > 2) return false;
+    app->getMemory<U>(0x6fd4d0) = rivalOption;
+    app->getMemory<U>(0x559258) = rivalOption;
+    app->getMemory<U>(0x55925c) = app->getMemory<U>(lobby_options::opponentAddress);
+    return true;
 }
 
 bool applyNativeRoomAssistState(WinApplication* app, const x86::CPU& cpu) {
@@ -1552,7 +1585,7 @@ static std::atomic<unsigned> voiceLobbyConfig{0};
 enum VoiceLobbyBits : unsigned { voiceVisible = 4, voiceEditable = 8 };
 
 extern "C" EMSCRIPTEN_KEEPALIVE void nfs_ipx_lobby_voice(unsigned mode, unsigned visible, unsigned editable) {
-    if (mode < 3)
+    if (mode < 4)
         voiceLobbyConfig.store(mode | (visible ? voiceVisible : 0u) | (editable ? voiceEditable : 0u),
                                std::memory_order_relaxed);
 }
@@ -1569,6 +1602,78 @@ static void voiceLobbyFlags(WinApplication* app, U widget, unsigned voice) {
     else flags |= 1;
 }
 
+#ifdef NFS_GLIDE3_TOUCH_PREVIEW
+class RoomChoiceLists final : public win32::GenericResource {
+public:
+    static RoomChoiceLists* active;
+    static constexpr unsigned textId = 0x7f00;
+    static constexpr std::array words{"Off", "Original", "Medium", "High", "Rush Hour",
+        "Full", "Team", "Proximity", "None", "One", "Full Grid", "Select voice chat..."};
+    explicit RoomChoiceLists(WinApplication& app) : storage(64 + words.size() * 32) {
+        const uint16_t traffic[]{textId, textId + 1, textId + 2, textId + 3, textId + 4, 0};
+        const uint16_t voice[]{textId, textId + 5, textId + 6, textId + 7, 0};
+        const uint16_t number[]{textId + 8, textId + 9, textId + 10, 0};
+        std::memcpy(memory(&app, labels(0)), traffic, sizeof(traffic));
+        std::memcpy(memory(&app, labels(1)), voice, sizeof(voice));
+        std::memcpy(memory(&app, labels(2)), number, sizeof(number));
+        for (unsigned i = 0; i < words.size(); ++i)
+            std::memcpy(memory(&app, text(i)), words[i], std::strlen(words[i]) + 1);
+        active = this;
+    }
+    ~RoomChoiceLists() override { active = nullptr; }
+    U selected(unsigned list) const { return storage.getBlockStart() + list * 4; }
+    U labels(unsigned list) const { return storage.getBlockStart() + 16 + list * 16; }
+    U text(unsigned row) const { return storage.getBlockStart() + 64 + row * 32; }
+private:
+    MemMap storage;
+};
+RoomChoiceLists* RoomChoiceLists::active = nullptr;
+
+static int roomChoiceList(WinApplication* app, U name) {
+    if (guestLabel(app, name, "ipxtraffic")) return 0;
+    if (guestLabel(app, name, "ipxvoice")) return 1;
+    return -1;
+}
+
+bool resolveNativeRoomList(WinApplication* app, x86::CPU& cpu, bool labels) {
+    int list = roomChoiceList(app, cpu.eax);
+    if (list < 0 && guestLabel(app, cpu.eax, "oppnumber") && namedRoomLobby(app, cpu) &&
+        app->getMemory<U>(0x6fd3b8) == 0) list = 2;
+    if (list < 0) return false;
+    if (labels && !range(cpu.edx, 4)) return false; // Native out-parameter for the selected index.
+    if (!RoomChoiceLists::active) app->allocateResource(new RoomChoiceLists(*app));
+    auto& lists = *RoomChoiceLists::active;
+    if (labels) {
+        const auto voice = voiceLobbyConfig.load(std::memory_order_relaxed) & 3;
+        app->getMemory<U>(lists.selected(0)) = nativeRoomTraffic.load(std::memory_order_relaxed);
+        app->getMemory<U>(lists.selected(1)) = (voice + 1) % 4;
+        app->getMemory<U>(cpu.edx) = list == 2 ? lobby_options::opponentCountOption : lists.selected(list);
+    }
+    cpu.eax = labels ? lists.labels(list) : 0; // No per-row font or enable table.
+    cpu.esp += 4;
+    return true;
+}
+
+bool resolveNativeRoomListText(WinApplication*, x86::CPU& cpu) {
+    const unsigned row = uint32_t(cpu.eax) - RoomChoiceLists::textId;
+    if (!RoomChoiceLists::active || row >= RoomChoiceLists::words.size()) return false;
+    cpu.eax = RoomChoiceLists::active->text(row);
+    cpu.esp += 4;
+    return true;
+}
+
+bool useNativeRoomListSound(WinApplication* app, U widget) {
+    return !range(widget, 0x64) || roomChoiceList(app, app->getMemory<U>(widget + 0x60)) < 0;
+}
+
+U nativeRoomListTitle(WinApplication* app, U widget, U original) {
+    if (RoomChoiceLists::active && range(widget, 0x64) &&
+        roomChoiceList(app, app->getMemory<U>(widget + 0x60)) == 1)
+        return RoomChoiceLists::active->text(11);
+    return original;
+}
+#endif
+
 void drawNativeRoomVoice(WinApplication* app, const x86::CPU& cpu, U widget, U text) {
     const auto voice = voiceLobbyConfig.load(std::memory_order_relaxed);
     if (!namedRoomLobby(app, cpu) || !voiceLobbyRow(app, widget, "hostonly VOICE_CHAT_BUTTON", 0x14, voice))
@@ -1580,8 +1685,8 @@ void drawNativeRoomVoice(WinApplication* app, const x86::CPU& cpu, U widget, U t
 class VoiceLobbyLabels final : public win32::GenericResource {
 public:
     static VoiceLobbyLabels* active;
-    explicit VoiceLobbyLabels(WinApplication& app) : text(3 * 16) {
-        constexpr std::array words{"Full", "Team", "Proximity"};
+    explicit VoiceLobbyLabels(WinApplication& app) : text(4 * 16) {
+        constexpr std::array words{"Full", "Team", "Proximity", "Off"};
         for (unsigned i = 0; i < words.size(); ++i)
             std::memcpy(memory(&app, address(i)), words[i], std::strlen(words[i]) + 1);
         active = this;
@@ -1615,7 +1720,11 @@ bool handleNativeRoomVoice(WinApplication* app, const x86::CPU& cpu, U widget, U
         !voiceLobbyRow(app, widget, "hostonly VOICE_CHAT_BUTTON", 0x14, voice))
         return false;
     if ((voice & voiceEditable) && nativeRoomOwner() && !(app->getMemory<uint8_t>(widget + 4) & 1)) {
+#ifdef NFS_GLIDE3_TOUCH_PREVIEW
+        return false; // The MEMFS menu supplies an EA cascade for this row.
+#else
         MAIN_THREAD_ASYNC_EM_ASM({ Module['cycleNativeVoiceMode'](); });
+#endif
     }
     return true;
 }
@@ -1628,6 +1737,11 @@ static const char* roomControlName(WinApplication* app, U widget, U offset) {
         if (guestLabel(app, name, "hostonly MAIN_LOCATION_BUTTON")) return "Location";
         if (guestLabel(app, name, "hostonly NET_CLASS_BUTTON")) return "Class";
         if (guestLabel(app, name, "hostonly MAIN_OPPONENT_BUTTON")) return "Opponent";
+#ifdef NFS_GLIDE3_TOUCH_PREVIEW
+        if (guestLabel(app, name, "hostonly OPPNUM")) return "Number";
+        if (guestLabel(app, name, "hostonly  TRAFFIC_BUTTON") ||
+            guestLabel(app, name, "hostonly TRAFFIC_BUTTON")) return "Legacy Traffic";
+#endif
         if (guestLabel(app, name, "hostonly ASSISTS_BUTTON"))
             return trafficRow(app, widget) ? "Traffic" : "Assists";
         constexpr const char* assistButtons[] = {"hostonly disable1", "hostonly disable3",
@@ -1640,6 +1754,12 @@ static const char* roomControlName(WinApplication* app, U widget, U offset) {
         if (guestLabel(app, name, "tracks")) return "Tracks";
         if (guestLabel(app, name, "classLimiter")) return "Class";
         if (guestLabel(app, name, "opcars")) return "Opponent";
+#ifdef NFS_GLIDE3_TOUCH_PREVIEW
+        if (guestLabel(app, name, "oppnumber")) return "Number";
+        if (guestLabel(app, name, "ipxtraffic")) return "Traffic";
+        if (guestLabel(app, name, "ipxvoice")) return "Voice Chat";
+        if (guestLabel(app, name, "traffic")) return "Legacy Traffic";
+#endif
         constexpr const char* assistLists[] = {"braking", "collision", "traction", "bestline", "navigator", "steering"};
         for (const char* list : assistLists)
             if (guestLabel(app, name, list)) return "AssistOption";
@@ -1659,8 +1779,17 @@ void refreshNativeRoomControl(WinApplication* app, const x86::CPU& cpu, U widget
         allowed = allowed && lobby_options::permitted(lobby_options::classOp, 0, mode);
     if (std::strcmp(name, "Opponent") == 0)
         allowed = allowed && lobby_options::permitted(lobby_options::opponentOp, 0, mode);
+#ifdef NFS_GLIDE3_TOUCH_PREVIEW
+    if (nameOffset == 0x10 && std::strcmp(name, "Opponent") == 0 && mode == 0) allowed = true;
+    if (std::strcmp(name, "Number") == 0) {
+        if (mode != 0) return;
+        allowed = allowed && nativeRoomTrafficEnabled.load(std::memory_order_relaxed);
+    }
+#endif
     if (std::strcmp(name, "Assists") == 0 || std::strcmp(name, "AssistOption") == 0)
         allowed = allowed && mode == 0;
+    if (std::strcmp(name, "Legacy Traffic") == 0)
+        allowed = false; // The dedicated selector lives in the race lobby.
     auto flags = app->getMemory<uint8_t>(widget + 4);
     if (allowed) flags &= 0xfe;
     else flags |= 1;
@@ -1690,8 +1819,12 @@ void drawNativeRoomTraffic(WinApplication* app, const x86::CPU& cpu, U widget, U
 bool handleNativeRoomTraffic(WinApplication* app, const x86::CPU& cpu, U widget, U key) {
     if ((key & 0xffff) != 13 || !namedRoomLobby(app, cpu) || !trafficRow(app, widget)) return false;
     if (nativeRoomOwner() && !(app->getMemory<uint8_t>(widget + 4) & 1)) {
+#ifdef NFS_GLIDE3_TOUCH_PREVIEW
+        return false;
+#else
         const unsigned level = nativeRoomTraffic.load(std::memory_order_relaxed);
         sendNativeRoomRequest(lobby_options::trafficOp, (level + 1) % lobby_options::trafficPools.size());
+#endif
     }
     return true;
 }
@@ -1701,6 +1834,23 @@ bool requestNativeRoomChoice(WinApplication* app, const x86::CPU& cpu, U destina
     // list descriptors. The lobby refresh continues to read EA's published values.
     constexpr U track = 0x6fd4ac;
     constexpr U mode = 0x5556d8;
+#ifdef NFS_GLIDE3_TOUCH_PREVIEW
+    if (RoomChoiceLists::active && namedRoomLobby(app, cpu)) {
+        const auto& lists = *RoomChoiceLists::active;
+        if (destination == lists.selected(0) || destination == lists.selected(1)) {
+            const bool voice = destination == lists.selected(1);
+            if (nativeRoomOwner() && ordinal < (voice ? 4 : 5))
+                sendNativeRoomRequest(voice ? 44 : lobby_options::trafficOp, voice ? (ordinal + 3) % 4 : ordinal);
+            return true;
+        }
+    }
+    if (destination == lobby_options::opponentCountOption && namedRoomLobby(app, cpu) &&
+        app->getMemory<U>(0x6fd3b8) == 0 && nativeRoomTrafficEnabled.load(std::memory_order_relaxed)) {
+        if (nativeRoomOwner() && ordinal <= 2 && app->getMemory<U>(destination) != ordinal)
+            sendNativeRoomRequest(lobby_options::opponentNumberOp, ordinal);
+        return true;
+    }
+#endif
     const unsigned operation = lobby_options::operation(destination);
     if (!operation && destination != track && destination != mode) return false;
     if (!namedRoomLobby(app, cpu)) return false;

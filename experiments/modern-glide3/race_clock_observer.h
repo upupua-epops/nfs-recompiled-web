@@ -11,6 +11,9 @@
 #include <sstream>
 #include <iomanip>
 #include <string_view>
+#ifdef NFS_GLIDE3_TOUCH_PREVIEW
+#include "touch_preview_bridge.h"
+#endif
 namespace glide3_race {
 static driver_glide3::RaceClock clock,hudClock,configurationClock;
 static driver_glide3::RaceGraphicsConfig graphicsConfig;
@@ -24,6 +27,8 @@ static driver_glide3::NativeVisibilityAudit visibilityAudit;
 static unsigned depth=0;
 static uint64_t session=0,updates=0,presents=0;
 static uint32_t hudCar=0,hudDisplayed=0,hudLap=0,hudLapStart=0;
+static unsigned touchCarFlags=0;
+static bool touchRacePresented=false;
 static bool hudSample=false;
 static uint32_t nativeEntry=0;
 static uint32_t lastGameTicks=0;
@@ -31,6 +36,12 @@ static bool activeDrawing=false;
 static bool witnessComplete=false;
 static double lastPublish=0;
 static std::atomic<uint32_t> visibility{0},request{0},completed{0};
+static std::atomic<unsigned> touchState{0};
+#ifdef NFS_GLIDE3_TOUCH_PREVIEW
+static std::atomic<bool> touchPursuit{false};
+static std::atomic<bool> touchOnline{false};
+#endif
+static std::atomic<bool> touchAudit{false};
 static std::atomic<bool> visible{true};
 static driver_glide3::RaceSnapshot<16384> output;
 static driver_glide3::RaceSnapshot<32768> costOutput;
@@ -201,8 +212,8 @@ NativeBlockScope::~NativeBlockScope(){
     auto old=maximum[NativeBlockPipeline].load(std::memory_order_relaxed);
     while(old<us&&!maximum[NativeBlockPipeline].compare_exchange_weak(old,us,std::memory_order_relaxed)){}
 }
-void enter(){if(!depth++){++session;hudCar=0;haveConfig=false;}}
-void leave(){NFS2_ASSERT(depth);--depth;hudCar=0;activeDrawing=false;resetCadence();win32::pauseaudit::phase(1);driver_glide3::diagnostics::tagRace(1,configuration,session);}
+void enter(){if(!depth++){++session;hudCar=0;touchCarFlags=0;touchRacePresented=false;haveConfig=false;}}
+void leave(){NFS2_ASSERT(depth);--depth;hudCar=0;activeDrawing=false;touchState.store(0,std::memory_order_relaxed);resetCadence();win32::pauseaudit::phase(1);driver_glide3::diagnostics::tagRace(1,configuration,session);}
 void native(uint32_t entry){nativeEntry=entry;}
 void inputResync(win32::WinApplication* app){if(activeDrawing)schedulerAudit.resync(uint32_t(app->getMemory<uint32_t>(0x79c4ac))-uint32_t(app->getMemory<uint32_t>(0x7d3688)));}
 void observeVisibility(win32::WinApplication* app,const x86::CPU& cpu,unsigned pc){
@@ -262,9 +273,27 @@ void hud(win32::WinApplication* app,uint32_t car,uint32_t displayedTicks){
     // fields in the same VM invocation. Snapshot them here, not through a
     // locking MemMap::containsRange query on every observer update.
     if(car){hudLap=app->getMemory<uint32_t>(car+0x234);hudLapStart=app->getMemory<uint32_t>(car+0x238);}
+    touchCarFlags=0;
+    if(car){
+        // 4287c2/4287f4 set human/pursuit role bits. 43149a reads
+        // transmission from the live settings row, +0x1c from 6fd52c.
+        const auto flags=app->getMemory<uint8_t>(car+0x200);
+        const auto config=app->getMemory<uint32_t>(car+0x220);
+        if(config){
+            const bool pursuit=app->getMemory<uint32_t>(0x6fd3b8)==3;
+            const bool interceptor=pursuit && (flags&0x24)==0x24;
+#ifdef NFS_GLIDE3_TOUCH_PREVIEW
+            touchPursuit.store(pursuit,std::memory_order_relaxed);
+#endif
+            touchCarFlags=1u | (interceptor?2u:0u) | (app->getMemory<uint32_t>(config+0x1c)==0?4u:0u);
+        }
+    }
     hudCar=car;hudDisplayed=displayedTicks;hudSample=true;sample(app,false);hudSample=false;
 }
 void sample(win32::WinApplication* app,bool update,bool presentation) {
+#ifdef NFS_GLIDE3_TOUCH_PREVIEW
+    if(presentation)glide3_touch::presented(*app);
+#endif
     driver_glide3::graphics_audit::applyRequest();
     if(presentation)driver_glide3::cost::nextFrame();
     const auto ticket=request.load(std::memory_order_relaxed);
@@ -298,6 +327,63 @@ void sample(win32::WinApplication* app,bool update,bool presentation) {
         if(nextRead!=read || nextWrite!=write){read=nextRead;write=nextWrite;win32::pauseaudit::event(20,read,write,u(0x7f7480));}
     }
     activeDrawing=s.reason==0;
+    if(presentation && depth && car)touchRacePresented=true;
+    const bool countdown=touchRacePresented && s.reason==2 && !u(0x7d36a0) && !u(0x7d36a8) &&
+                         !u(0x7d369c) && u(0x6fd3a0)<=1;
+    const bool touchDriving=activeDrawing || countdown;
+#ifdef NFS_GLIDE3_TOUCH_PREVIEW
+    const auto topology=u(0x6fd3b0);
+    touchOnline.store(touchDriving && topology>=2 && topology<=4 &&
+                      u(0x55e71c)==1 && u(0x7a22e0)==3,std::memory_order_relaxed);
+#endif
+    unsigned touch=touchDriving?touchCarFlags:0;
+    if(touchDriving){
+        // 48f685 publishes the original input sample. Bit 1 is the Escape
+        // edge checked by 4c4e1b. A touch press can release once sampled.
+        const auto inputSequence=u(0x79c4ac);
+        const auto sampledInput=u(0x79c2b8+4*(inputSequence&31));
+        if(sampledInput&2)touch|=8;
+        // Native command flag 0x02 maps to Reset Car with the default R
+        // assignment. Keep the existing slot and mode checks in EA.
+        if(activeDrawing && u(0x6fd3b0)!=1 && u(0x79c354)==0x52001304)touch|=16;
+#ifdef NFS_GLIDE3_TOUCH_PREVIEW
+        // EA initializes 0x160 bytes of configurable bindings at 0x48f4fe.
+        // Keep browser shortcuts out of the way of both native players.
+        if (update) {
+            unsigned free = 0xe0;
+            for (unsigned offset = 0; offset < 0x160 && free; offset += 4) {
+                const auto binding = u(0x79c340 + offset);
+                if ((binding & 0xff) != 4) continue;
+                const auto scan = (binding >> 8) & 0xff, key = binding >> 24;
+                if (scan == 0x31 || key == 'N') free &= ~0x20u;
+                if (scan == 0x18 || key == 'O') free &= ~0x40u;
+                if (scan == 0x2f || key == 'V') free &= ~0x80u;
+            }
+            touch |= free;
+        } else {
+            touch |= touchState.load(std::memory_order_relaxed) & 0xe0;
+        }
+#endif
+        touch|=inputSequence<<8;
+    }
+    touchState.store(touch,std::memory_order_relaxed);
+    if(update && touchDriving && touchState.load(std::memory_order_relaxed) && touchAudit.load(std::memory_order_relaxed)){
+        // 431462..43151b copies EA's command into the car. Watch the
+        // values after the native update, including the release to zero.
+        const auto bytes=unsigned(app->getMemory<uint16_t>(hudCar+0x504));
+        const auto steering=static_cast<int32_t>(u(hudCar+0x518));
+        const auto flags=unsigned(app->getMemory<uint8_t>(hudCar+0x50d)) |
+                        unsigned(app->getMemory<uint8_t>(hudCar+0x50e))<<1 |
+                        unsigned(app->getMemory<uint8_t>(hudCar+0x512))<<2;
+        static uint64_t priorSession=0;
+        static unsigned lastBytes=0,lastFlags=0;
+        static int32_t lastSteering=0;
+        if(priorSession!=session || bytes!=lastBytes || steering!=lastSteering || flags!=lastFlags){
+            std::fprintf(stderr,"[touch-native] tick=%u steer=%d pedals=%u,%u flags=%u state=%u countdown=%u\n",
+                         s.ticks,steering,bytes&255,(bytes>>8)&255,flags,touchCarFlags,unsigned(countdown));
+            priorSession=session;lastBytes=bytes;lastSteering=steering;lastFlags=flags;
+        }
+    }
 #ifdef NFS_GLIDE3_HOST_RANGE_TIMING
     hostRangeTiming=sampleHostRangeTiming(*app);
 #endif
@@ -372,6 +458,12 @@ extern "C" EMSCRIPTEN_KEEPALIVE unsigned nfs_glide3_race_completed(){return glid
 extern "C" EMSCRIPTEN_KEEPALIVE void nfs_glide3_race_witness(int value){glide3_race::detailedWitness.store(value!=0,std::memory_order_relaxed);}
 extern "C" EMSCRIPTEN_KEEPALIVE void nfs_glide3_cadence_audit(int value){glide3_race::cadenceAudit.store(value!=0,std::memory_order_relaxed);}
 extern "C" EMSCRIPTEN_KEEPALIVE unsigned nfs_glide3_swap_serial(){return glide3_race::swapSerial.load(std::memory_order_relaxed);}
+extern "C" EMSCRIPTEN_KEEPALIVE unsigned nfs_touch_state(){return glide3_race::touchState.load(std::memory_order_relaxed);}
+#ifdef NFS_GLIDE3_TOUCH_PREVIEW
+extern "C" EMSCRIPTEN_KEEPALIVE bool nfs_touch_pursuit(){return glide3_race::touchPursuit.load(std::memory_order_relaxed);}
+extern "C" EMSCRIPTEN_KEEPALIVE bool nfs_touch_online(){return glide3_race::touchOnline.load(std::memory_order_relaxed);}
+#endif
+extern "C" EMSCRIPTEN_KEEPALIVE void nfs_touch_audit(int enabled){glide3_race::touchAudit.store(enabled!=0,std::memory_order_relaxed);}
 extern "C" EMSCRIPTEN_KEEPALIVE void nfs_glide3_graphics_audit(int value){driver_glide3::graphics_audit::requested.store(value!=0,std::memory_order_relaxed);}
 extern "C" EMSCRIPTEN_KEEPALIVE const char* nfs_glide3_graphics_snapshot(){return glide3_race::graphicsOutput.read();}
 extern "C" EMSCRIPTEN_KEEPALIVE unsigned nfs_glide3_graphics_status(){return glide3_race::graphicsOutput.readStatus();}

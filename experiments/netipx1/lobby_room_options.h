@@ -12,10 +12,13 @@ constexpr unsigned opponentOp = 33;
 constexpr unsigned firstAssistOp = 34;
 constexpr unsigned assistStateOp = 40;
 constexpr unsigned trafficOp = 41;
+constexpr unsigned opponentNumberOp = 43;
 constexpr std::array<unsigned, 5> trafficPools{0, 8, 16, 24, 40};
 constexpr uint32_t nativeTrafficOff = 0x6fd4e8;
 constexpr uint32_t classAddress = 0x6fd504;
 constexpr uint32_t opponentAddress = 0x6fd4d4;
+constexpr uint32_t opponentCountOption = 0x6fd4d0;
+constexpr unsigned aiTrafficIncompatible = 10;
 constexpr std::array<uint32_t, 6> assists{
     0x6fd474, 0x6fd478, 0x6fd47c, 0x6fd480, 0x6fd484, 0x6fd488
 };
@@ -37,6 +40,20 @@ constexpr bool permitted(unsigned operation, unsigned value, unsigned mode) {
         (value != 3 || (mode != 1 && mode != 2));
     if (operation == opponentOp) return (mode == 0 || mode == 3) && value < 53;
     return operation >= firstAssistOp && operation < assistStateOp && mode == 0 && value < 2;
+}
+
+struct NormalRacePlan {
+    unsigned rivals;
+    bool canStart;
+    bool trafficConflict;
+};
+
+constexpr NormalRacePlan normalRacePlan(unsigned humans, unsigned number, unsigned traffic) {
+    if (humans == 0 || humans > 16 || number > 2) return {};
+    const unsigned rivals = humans >= 8 || number == 0 ? 0 : number == 1 ? 1 : 8 - humans;
+    // The independent traffic constructor currently validates zero AI rivals.
+    const bool conflict = traffic && rivals;
+    return {rivals, !conflict && (humans >= 2 || rivals > 0), conflict};
 }
 
 }

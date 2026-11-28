@@ -75,6 +75,9 @@ def instrument(source, part, read_pe):
                  f'    if (netipx1::nativeRoomMayEdit(app, cpu)) goto L_0x{enabled:08x};\n')
         for pc, enabled in ((0x440265, 0x440285), (0x44029b, 0x4402bb)):
             edit(pc, '66833dda227a0000',
+                 ('#ifdef NFS_GLIDE3_TOUCH_PREVIEW\n'
+                  f'    if (netipx1::nativeRoomMayViewOpponent(app, cpu)) goto L_0x{enabled:08x};\n'
+                  '#endif\n' if pc == 0x440265 else '') +
                  '    if (netipx1::nativeRoomMayEdit(app, cpu) &&\n'
                  '        (app->getMemory<x86::reg32>(0x6fd3b8) == 0 ||\n'
                  '         app->getMemory<x86::reg32>(0x6fd3b8) == 3))\n'
@@ -90,6 +93,10 @@ def instrument(source, part, read_pe):
         return source  # The dedicated profile already includes guest.h.
 
     if part == 'nfs3hp.14.cpp':
+        edit(0x44bef0, '8b3d58925500',
+             '#ifdef NFS_GLIDE3_TOUCH_PREVIEW\n'
+             '    if (netipx1::keepNativeRoomOpponentModel(app, cpu)) goto L_0x0044bfde;\n'
+             '#endif\n')
         # EA's original pause button, including the native confirmation dialog.
         edit(0x44cf32, '668148040110',
              '    if (netipx1::showNativeRoomRestart(app, cpu, cpu.eax)) goto L_0x0044cf47;\n')

@@ -62,7 +62,8 @@ async function bothServices() {
   const runtimeFlags = {playerCreatesRoom: true, namedRooms: true, creatorControl: true};
   assert.deepEqual(info, {...manifest, netIpx1: {...manifest.netIpx1, ...runtimeFlags,
     url: `ws://127.0.0.1:${settings.roomsPort}/netipx1/ipx17b`}});
-  assert.equal(info.storage, 'temporary-MEMFS-only');
+  assert.equal(info.storage, manifest.storage);
+  assert.equal(info.storageRoot, manifest.storageRoot);
   assert(info.lobbyVoice.scope === 'lobby-and-race');
   return info.id;
 }

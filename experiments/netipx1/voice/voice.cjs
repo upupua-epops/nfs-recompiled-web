@@ -59,12 +59,13 @@ function createLobbyVoice(config, log, api = roomService(config)) {
 
   function changed({ client, output }, view) {
     send(output, client, view ? {
-      state: !ready ? 'unavailable' : view.inChannel ? 'available' : 'transition',
+      state: view.mode === 3 ? 'off' : !ready ? 'unavailable' : view.inChannel ? 'available' : 'transition',
       ...view,
     } : { state: 'outside' });
   }
 
-  const routing = createVoiceRouting({ changed, retire, log, proximity: config.proximity === true });
+  const routing = createVoiceRouting({ changed, retire, log, proximity: config.proximity === true,
+    off: config.off === true, solo: config.solo === true });
   const proximity = createVoiceProximity({ api, log, audit: config.audit, policy(player, peers) {
     send(player.output, player.client, { type: 'spatial-policy', revision: player.revision,
                                         peers, lifetimeMs: limits.lifetimeMs });
@@ -113,7 +114,8 @@ function createLobbyVoice(config, log, api = roomService(config)) {
       if (packet[2] !== 1 || packet.length !== 4) return true;
       const player = routing.player(client);
       if (!player || !ready || !player.channel) {
-        send(output, client, { id, state: !player ? 'outside' : !ready ? 'unavailable' : 'transition' });
+        send(output, client, { id, state: !player ? 'outside' : player.state.mode === 3 ? 'off'
+          : !ready ? 'unavailable' : 'transition' });
         return true;
       }
       const now = performance.now();
@@ -126,7 +128,7 @@ function createLobbyVoice(config, log, api = roomService(config)) {
       const token = sign(config, { roomJoin: true, room: player.channel, canSubscribe: true,
         canPublish: true, canPublishSources: ['microphone'], canPublishData: false }, player.identity);
       send(output, client, { id, state: 'token', revision: player.revision,
-        url: config.url.replace(/^http:/, 'ws:'), token });
+        url: config.clientUrl ?? config.url.replace(/^http:/, 'ws:'), token });
       log({ event: 'voice-grant', game: player.state.id, channel: player.channel, node: player.node });
       return true;
     },

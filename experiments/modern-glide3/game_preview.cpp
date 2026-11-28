@@ -11,6 +11,9 @@
 #include "game_image_sections.h"
 #include "startup_image_trace.h"
 #include "race_clock_observer.h"
+#ifdef NFS_GLIDE3_TOUCH_PREVIEW
+#include "touch_preview.h"
+#endif
 #include "frame_capture_impl.h"
 #include <lib/pauseaudit.h>
 #ifdef NFS_NET1

@@ -6,9 +6,24 @@
 #include <algorithm>
 #include <mutex>
 #include <cstring>
+#ifdef NFS_GLIDE3_TOUCH_PREVIEW
+#include <atomic>
+#include <emscripten/emscripten.h>
+#endif
 
 namespace win32
 {
+
+#ifdef NFS_GLIDE3_TOUCH_PREVIEW
+namespace {
+std::atomic<int> gameVolume{100};
+}
+extern "C" EMSCRIPTEN_KEEPALIVE bool nfs_touch_game_volume(int percent) {
+    if (percent < 0 || percent > 100 || percent % 20 != 0) return false;
+    gameVolume.store(percent, std::memory_order_relaxed);
+    return true;
+}
+#endif
 
 // Shared by device and buffers: app teardown may delete the device handle
 // first. The stream/callback storage must outlive every attached buffer.
@@ -97,6 +112,19 @@ void AudioDevice::audioCallback22050(void* userdata, SDL_AudioStream* stream, in
 #endif
         (*it)->audioCallback22050(buffer.data(), additional_amount);
     }
+#ifdef NFS_GLIDE3_TOUCH_PREVIEW
+    // Music and effects already share the DirectSound mix. Apply the gain
+    // once to its PCM; browser voice uses its own media elements.
+    const int percent = gameVolume.load(std::memory_order_relaxed);
+    if (percent != 100) {
+        for (size_t i = 0; i + sizeof(int16_t) <= buffer.size(); i += sizeof(int16_t)) {
+            int16_t sample;
+            std::memcpy(&sample, buffer.data() + i, sizeof(sample));
+            sample = int16_t(sample * percent / 100);
+            std::memcpy(buffer.data() + i, &sample, sizeof(sample));
+        }
+    }
+#endif
     if (!SDL_PutAudioStreamData(stream, buffer.data(), additional_amount))
         SDL_LogError(SDL_LOG_CATEGORY_AUDIO, "SDL_PutAudioStreamData: %s", SDL_GetError());
     else webperf::add(webperf::AudioFedBytes, additional_amount);

@@ -1,51 +1,123 @@
 'use strict';
 
-function installNativeVoiceRow(module) {
+function installNativeVoiceRow(module, lists = false) {
   const path = '/game/fedata/menus/mainmult.mnu';
   const source = module.FS.readFile(path, { encoding: 'utf8' });
   const newline = source.includes('\r\n') ? '\r\n' : '\n';
-  const insertion = ['[button]', 'x=4', 'y=278', 'priority=9', 'codelink=hostonly VOICE_CHAT_BUTTON',
+  const list = (name, x, y, row, title) => ['[cascade]', `x=${x}`, `y=${y}`, 'priority=5',
+    'codelink=hostonly', `text=${title}`, 'maxvisitem=9', `listname=${name}`, `ypos=${row}`, 'notitle=0', '', ''];
+  const insertion = (lists ? ['[button]', 'x=4', 'y=278', 'priority=9', 'codelink=hostonly VOICE_CHAT_BUTTON',
+    'text=kMenuMAINMULTDrivingA001', 'buttontype=arrowtab', 'listname=ipxvoice',
+    'listpos=0', 'listoff=0', 'ypos=7', 'align=0', '',
+    ...list('ipxvoice', 130, 279, 7, 'kMenuMAINMULTselectop001')] :
+    ['[button]', 'x=4', 'y=278', 'priority=9', 'codelink=hostonly VOICE_CHAT_BUTTON',
     'text=kMenuMAINMULTDrivingA001', 'nextmenu=level', 'buttontype=tab', 'listpos=0', 'listoff=0', 'ypos=7', 'align=0', '',
     '[text]', 'x=150', 'y=278', 'priority=6', 'codelink=VOICE_CHAT', 'text=kMenuMAINMULTPlayer001',
-    'texttype=0', 'color=0', 'italic=0', 'scale=0.000000', 'ypos=7', 'align=3', '', ''].join(newline);
+    'texttype=0', 'color=0', 'italic=0', 'scale=0.000000', 'ypos=7', 'align=3', '', '']).join(newline);
   const marker = ['[button]', 'x=0', 'y=0', 'priority=6', 'codelink=escape'].join(newline);
   if (source.split(marker).length !== 2) throw Error('Unexpected native dedicated lobby layout');
-  module.FS.writeFile(path, source.replace(marker, insertion + marker));
+  let menu = source.replace(marker, insertion + marker);
+  if (lists) {
+    const blocks = menu.split(newline + newline);
+    const button = blocks.findIndex(block => block.split(newline).includes('codelink=hostonly ASSISTS_BUTTON'));
+    const value = blocks.findIndex(block => block.split(newline).includes('codelink=ASSISTS'));
+    if (button < 0 || value < 0) throw Error('Unexpected Traffic row');
+    blocks[button] = blocks[button].replace('buttontype=tab', 'buttontype=arrowtab')
+      .replace('nextmenu=level', 'listname=ipxtraffic');
+    blocks[value] = list('ipxtraffic', 128, 209, 5, 'kMenuOPPONENTtraffici001').slice(0, -2).join(newline);
+    menu = blocks.join(newline + newline);
+  }
+  module.FS.writeFile(path, menu);
 }
 
-function createIpxLobbyVoice(module, toolbar, log) {
+function createIpxLobbyVoice(module, toolbar, log, english = false, lobby = null) {
+  const messages = {
+    'Voz multijugador': 'Multiplayer voice chat',
+    'Activar voz': 'Enable voice chat',
+    'Silenciar micrófono': 'Mute microphone',
+    'Activar micrófono': 'Unmute microphone',
+    'Activar sonido': 'Enable audio',
+    'Escuchando con el micrófono silenciado': 'Listening with microphone muted',
+    'Micrófono pausado por el navegador': 'Microphone suspended by browser',
+    'Voz conectada': 'Voice chat connected',
+    'Voz desconectada': 'Voice chat disconnected',
+    'Voz no disponible': 'Voice chat unavailable',
+    'Conectando voz': 'Connecting voice chat…',
+    'Permiso de micrófono denegado': 'Microphone permission denied',
+    'No se pudo conectar la voz': 'Could not connect voice chat',
+    'No se pudo cambiar el micrófono': 'Could not change microphone state',
+    'El navegador bloqueó la reproducción': 'Audio unavailable',
+    'Cambiando de canal': 'Switching voice channel…',
+    'Micrófono desactivado': 'Microphone off',
+    'Voz desactivada en esta sala': 'Voice chat is off in this room',
+  };
+  const text = message => english ? messages[message] ?? message : message;
   const panel = document.createElement('fieldset');
   panel.hidden = true;
   panel.id = 'lobby-voice';
-  panel.innerHTML = `<legend>Voz multijugador</legend>
-    <button type="button" id="voice-enable">Activar voz</button>
-    <button type="button" id="voice-mute" hidden>Silenciar micrófono</button>
-    <button type="button" id="voice-play" hidden>Activar sonido</button>
-    <span id="voice-status" role="status"></span>
+  panel.innerHTML = `<legend>${text('Voz multijugador')}</legend>${lobby ? '' : `
+    <button type="button" id="voice-enable">${text('Activar voz')}</button>
+    <button type="button" id="voice-mute" hidden>${text('Silenciar micrófono')}</button>
+    <button type="button" id="voice-play" hidden>${text('Activar sonido')}</button>
+    <span id="voice-status" role="status"></span>`}
     <div id="voice-media" hidden></div>`;
   toolbar.append(panel);
   const select = id => panel.querySelector('#' + id);
-  const enable = select('voice-enable'), mute = select('voice-mute');
-  const play = select('voice-play'), status = select('voice-status'), media = select('voice-media');
+  const enable = select('voice-enable');
+  const mute = lobby?.querySelector('[data-lobby-voice="mic"]') ?? select('voice-mute');
+  const speaker = lobby?.querySelector('[data-lobby-voice="speaker"]');
+  const play = lobby?.querySelector('[data-lobby-voice="play"]') ?? select('voice-play');
+  const status = lobby?.querySelector('[role="status"]') ?? select('voice-status');
+  const media = select('voice-media');
   const tracks = new Map();
   const trace = (event, ...values) => log('[multiplayer-voice]', event, ...values);
 
   let send, room, pending, watchMic;
   let view = { state: 'outside' };
-  let id = 0, settingId = 0;
-  let optedIn = false, muted = false;
+  let id = 0, settingId = 0, pendingSetting;
+  let optedIn = false, muted = Boolean(lobby), listenMuted = false;
   let cleanup = Promise.resolve();
   let spatialPeers = new Map(), spatialUntil = 0, spatialTimer, appliedPermissions;
 
+  function voiceState() {
+    const available = view.state === 'available' &&
+      Boolean(window.LivekitClient && (lobby || navigator.mediaDevices?.getUserMedia));
+    const connected = room?.state === 'connected';
+    const publication = connected && room.localParticipant
+      .getTrackPublication(window.LivekitClient.Track.Source.Microphone);
+    const track = publication?.track?.mediaStreamTrack;
+    return {
+      available, connected, transitioning: view.state === 'transition' || Boolean(room && !connected),
+      microphone: Boolean(track && !muted && !publication.isMuted && track.enabled &&
+        !track.muted && track.readyState === 'live'),
+      microphoneMuted: muted, microphoneBusy: mute.disabled,
+      listening: Boolean(connected && !listenMuted && room.canPlaybackAudio),
+      listeningMuted: listenMuted,
+      message: status.textContent
+    };
+  }
+
   function render(message) {
     const connected = room?.state === 'connected';
-    panel.hidden = view.state === 'outside';
-    enable.hidden = connected;
-    enable.disabled = view.state !== 'available' || Boolean(room);
-    mute.hidden = !connected;
-    mute.textContent = muted ? 'Activar micrófono' : 'Silenciar micrófono';
+    panel.hidden = Boolean(lobby) || view.state === 'outside';
+    if (lobby) {
+      const state = voiceState();
+      lobby.hidden = view.phase !== 'lobby' || view.state === 'outside';
+      mute.setAttribute('aria-label', muted ? 'Enable microphone' : 'Mute microphone');
+      mute.setAttribute('aria-pressed', String(state.microphone));
+      mute.setAttribute('aria-disabled', String(!state.available || state.transitioning || !navigator.mediaDevices?.getUserMedia));
+      speaker.setAttribute('aria-label', state.listening ? 'Mute voice playback' : 'Enable voice playback');
+      speaker.setAttribute('aria-pressed', String(state.listening));
+      speaker.setAttribute('aria-disabled', String(!state.available || state.transitioning));
+    } else {
+      enable.hidden = connected;
+      enable.disabled = view.state !== 'available' || Boolean(room);
+      mute.hidden = !connected;
+      mute.textContent = text(muted ? 'Activar micrófono' : 'Silenciar micrófono');
+    }
     if (!connected) play.hidden = true;
-    if (message !== undefined) status.textContent = message;
+    if (message !== undefined) status.textContent = text(message);
+    module.nfsTouchVoiceChanged?.(voiceState());
   }
 
   function disconnect() {
@@ -124,9 +196,11 @@ function createIpxLobbyVoice(module, toolbar, log) {
     };
     track?.addEventListener('mute', update);
     track?.addEventListener('unmute', update);
+    track?.addEventListener('ended', update);
     watchMic = () => {
       track?.removeEventListener('mute', update);
       track?.removeEventListener('unmute', update);
+      track?.removeEventListener('ended', update);
     };
     update();
   }
@@ -134,16 +208,18 @@ function createIpxLobbyVoice(module, toolbar, log) {
   async function connect(gesture = false) {
     if (view.state !== 'available' || room || !optedIn) return;
     const sdk = window.LivekitClient;
-    if (!sdk || !navigator.mediaDevices?.getUserMedia) return render('Voz no disponible');
+    if (!sdk || !lobby && !navigator.mediaDevices?.getUserMedia) return render('Voz no disponible');
     const revision = view.revision;
     const current = new sdk.Room({ disconnectOnPageLeave: true, publishDefaults: { stopMicTrackOnMute: true } });
     room = current;
     const active = () => room === current && view.state === 'available' && view.revision === revision;
+    let stage = 'ticket';
     render('Conectando voz');
     if (gesture) current.startAudio().catch(() => { if (active()) play.hidden = false; });
     current.on(sdk.RoomEvent.TrackSubscribed, (track, publication, participant) => {
       if (!active() || track.kind !== 'audio' || publication.source !== sdk.Track.Source.Microphone) return;
       const element = track.attach();
+      element.muted = listenMuted;
       if (view.spatial) element.volume = 0;
       tracks.set(track, { element, identity: participant.identity });
       media.append(element);
@@ -159,19 +235,30 @@ function createIpxLobbyVoice(module, toolbar, log) {
       tracks.delete(track);
     });
     current.on(sdk.RoomEvent.AudioPlaybackStatusChanged, () => {
-      if (active()) play.hidden = current.canPlaybackAudio;
+      if (active()) {
+        play.hidden = current.canPlaybackAudio;
+        render();
+      }
     });
     current.on(sdk.RoomEvent.Disconnected, () => {
       if (!active()) return;
+      trace('disconnect', stage);
+      if (stage !== 'connected') return; // The pending connect reports its own error.
       disconnect();
       render('Voz desconectada');
     });
     try {
       await cleanup;
       if (!active()) return;
+      trace('ticket-requested', view.phase, revision);
       const grant = await requestTicket(revision);
       if (!active()) return;
-      await current.connect(grant.url, grant.token, { autoSubscribe: !view.spatial });
+      const url = new URL(grant.url, location.href);
+      if (url.protocol === 'http:' || url.protocol === 'https:')
+        url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+      stage = 'rtc';
+      trace('rtc-connecting', view.phase, revision);
+      await current.connect(url.toString(), grant.token, { autoSubscribe: !view.spatial });
       if (!active()) { await current.disconnect(true); return; }
       if (view.spatial) {
         // Establish the empty ACL before publishing a microphone in this channel.
@@ -180,57 +267,106 @@ function createIpxLobbyVoice(module, toolbar, log) {
         updateSpatial();
         spatialTimer = setInterval(updateSpatial, 50);
       }
-      if (!muted) await current.localParticipant.setMicrophoneEnabled(true);
+      if (!muted) {
+        stage = 'microphone';
+        trace('microphone-requested');
+        await current.localParticipant.setMicrophoneEnabled(true);
+        trace('microphone-published');
+      }
       if (!active()) { await current.disconnect(true); return; }
+      stage = 'connected';
       watch(current, sdk);
       trace('canal-activo', view.phase, revision, 'muted=' + muted);
     } catch (error) {
       if (!active()) return;
       disconnect();
+      if (lobby) muted = true;
       render(error.name === 'NotAllowedError' ? 'Permiso de micrófono denegado' : 'No se pudo conectar la voz');
-      trace('fallo', error.name);
+      trace('fallo', stage, error.name);
     }
   }
 
-  enable.onclick = () => { optedIn = true; void connect(true); };
-  mute.onclick = async () => {
+  function enableVoice() { optedIn = true; void connect(true); }
+  async function toggleMicrophone() {
+    trace('gesture', 'microphone');
     const current = room;
-    if (!current || mute.disabled) return;
+    if (!navigator.mediaDevices?.getUserMedia) return render('Voz no disponible');
+    if (!current && voiceState().available) {
+      muted = false;
+      enableVoice();
+      return;
+    }
+    if (current?.state !== 'connected' || mute.disabled) return;
     mute.disabled = true;
     const previouslyMuted = muted;
     // Save the preference before the asynchronous call so a channel switch
     // during that call cannot activate a microphone the user just muted.
     muted = !muted;
+    render();
     try {
+      if (!muted) trace('microphone-requested');
       await current.localParticipant.setMicrophoneEnabled(!muted);
       if (room !== current) { await current.disconnect(true); return; }
       watch(current, window.LivekitClient);
       trace('microfono', 'muted=' + muted);
-    } catch {
+    } catch (error) {
       if (room === current) {
         muted = previouslyMuted;
-        render('No se pudo cambiar el micrófono');
+        render(error.name === 'NotAllowedError' ? 'Permiso de micrófono denegado' : 'No se pudo cambiar el micrófono');
       }
     } finally {
       mute.disabled = false;
+      render();
     }
-  };
+  }
+  if (enable) enable.onclick = enableVoice;
+  mute.onclick = toggleMicrophone;
+  function toggleListening() {
+    trace('gesture', 'speaker');
+    if (view.state === 'outside' || view.state === 'unavailable' || view.state === 'off') return;
+    if (lobby && !room && voiceState().available) {
+      muted = true;
+      listenMuted = false;
+      enableVoice();
+      return;
+    }
+    listenMuted = !listenMuted;
+    for (const { element } of tracks.values()) element.muted = listenMuted;
+    if (!listenMuted && room?.state === 'connected' && !room.canPlaybackAudio) void play.onclick();
+    trace('escucha-local', 'muted=' + listenMuted);
+    render();
+  }
+  if (speaker) speaker.onclick = toggleListening;
 
   play.onclick = async () => {
     const current = room;
     try {
       await current?.startAudio();
-      if (current && room === current) play.hidden = current.canPlaybackAudio;
+      if (current && room === current) {
+        play.hidden = current.canPlaybackAudio;
+        render();
+      }
     } catch {
       if (room === current) render('El navegador bloqueó la reproducción');
     }
   };
 
-  module.cycleNativeVoiceMode = () => {
-    if (!view.editable || view.phase !== 'lobby') return;
+  function modeChoices() {
+    if (view.editable && view.phase === 'lobby') {
+      const modes = [...(view.off ? [3] : []), 0, 1, ...(view.proximity ? [2] : [])];
+      return {mode: view.mode, modes, count: modes.length, revision: view.revision};
+    }
+  }
+  function setMode(mode, confirmed) {
+    const choices = modeChoices();
+    if (!choices?.modes.includes(mode) || pendingSetting) return;
     settingId = settingId % 255 + 1;
-    const count = view.proximity ? 3 : 2;
-    send?.(Uint8Array.of(0x17, 0x42, 2, settingId, (view.mode + 1) % count));
+    if (send?.(Uint8Array.of(0x17, 0x42, 2, settingId, mode)) && confirmed)
+      pendingSetting = { id: settingId, confirmed };
+  }
+  module.cycleNativeVoiceMode = () => {
+    const choices = modeChoices();
+    if (choices) setMode(choices.modes[(choices.modes.indexOf(choices.mode) + 1) % choices.modes.length]);
   };
 
   function receiveView(next) {
@@ -238,22 +374,30 @@ function createIpxLobbyVoice(module, toolbar, log) {
     view = next;
     if (next.state === 'outside') {
       module._nfs_ipx_lobby_voice(0, 0, 0);
-      optedIn = muted = false;
+      pendingSetting = undefined;
+      optedIn = listenMuted = false;
+      muted = Boolean(lobby);
       disconnect();
       render('');
       return;
     }
     module._nfs_ipx_lobby_voice(next.mode, 1, Number(next.editable));
     if (next.revision !== before.revision || next.state !== 'available') disconnect();
-    if (next.state === 'unavailable') render('Voz no disponible');
+    if (next.state === 'off') {
+      optedIn = false;
+      muted = true;
+      render('Voz desactivada en esta sala');
+    } else if (next.state === 'unavailable' || (next.state === 'available' && !voiceState().available)) render('Voz no disponible');
     else if (next.state === 'transition') render('Cambiando de canal');
     else if (!optedIn) render('Micrófono desactivado');
+    else render();
     if (optedIn && next.state === 'available' &&
         (next.revision !== before.revision || before.state !== 'available')) void connect();
     trace('estado', next.state, next.phase, next.mode, next.revision, 'editable=' + next.editable);
   }
 
   return {
+    voiceState, toggleMicrophone, toggleListening, modeChoices, setMode,
     open(output) { send = output; },
     close() { send = undefined; receiveView({ state: 'outside' }); },
     receive(bytes) {
@@ -263,11 +407,16 @@ function createIpxLobbyVoice(module, toolbar, log) {
         if (next.type === 'spatial-policy') {
           receiveSpatial(next);
         } else if (next.type === 'setting') {
+          if (pendingSetting?.id === next.id) {
+            const { confirmed } = pendingSetting;
+            pendingSetting = undefined;
+            if (next.result === 'confirmed') confirmed();
+          }
           if (next.result !== 'confirmed') trace('modo-rechazado', next.result);
         } else if (next.id) {
           if (pending?.id === next.id) pending.reply(next);
         } else if (next.state === 'outside' ||
-                   ['available', 'unavailable', 'transition'].includes(next.state)) {
+                   ['available', 'unavailable', 'transition', 'off'].includes(next.state)) {
           receiveView(next);
         }
       } catch {

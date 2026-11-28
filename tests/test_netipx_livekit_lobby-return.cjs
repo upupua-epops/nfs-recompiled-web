@@ -9,7 +9,8 @@ const { setImmediate: turn } = require('node:timers/promises');
 const { test } = require('node:test');
 const { runInNewContext } = require('node:vm');
 
-const clientFile = path.join(__dirname, '../experiments/netipx1/voice/voice.js');
+const clientFile = process.env.NFS_TEST_VOICE_CLIENT ||
+  path.join(__dirname, '../experiments/netipx1/voice/voice.js');
 const clientSource = readFileSync(clientFile, 'utf8');
 const { createLobbyVoice } = require('../experiments/netipx1/voice/voice.cjs');
 const { receiveNativeVoice } = require('../experiments/netipx1/voice/native-voice-bridge.cjs');
@@ -32,6 +33,7 @@ function browser(voice, client) {
     async startAudio() {}
     async disconnect() { this.state = 'disconnected'; calls.push({ disconnected: this.channel }); }
     async connect(url, token) {
+      assert.equal(url, 'ws://127.0.0.1:7890/');
       this.state = 'connected';
       const claims = JSON.parse(Buffer.from(token.split('.')[1], 'base64url'));
       this.channel = claims.video.room;
@@ -42,6 +44,7 @@ function browser(voice, client) {
   const makeVoice = runInNewContext(clientSource + '\ncreateIpxLobbyVoice', {
     document: { createElement: make }, window: { LivekitClient: sdk },
     navigator: { mediaDevices: { getUserMedia() {} } }, Uint8Array, TextDecoder, setTimeout, clearTimeout, clearInterval,
+    URL, location: { href: 'http://127.0.0.1:8100/nfs3hp.html' },
   });
   const native = [];
   const module = { _nfs_ipx_lobby_voice(...args) { native.push(args); } };

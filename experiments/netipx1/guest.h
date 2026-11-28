@@ -45,6 +45,15 @@ bool requestNativeRoomChoice(win32::WinApplication*, const x86::CPU&, unsigned d
 bool cycleNativeRoomChoice(win32::WinApplication*, const x86::CPU&, unsigned destination,
                            unsigned labels, unsigned enabled);
 bool nativeRoomMayEdit(win32::WinApplication*, const x86::CPU&);
+#ifdef NFS_GLIDE3_TOUCH_PREVIEW
+bool nativeRoomRosterActive(win32::WinApplication*, const x86::CPU&);
+bool nativeRoomMayViewOpponent(win32::WinApplication*, const x86::CPU&);
+bool resolveNativeRoomList(win32::WinApplication*, x86::CPU&, bool labels);
+bool resolveNativeRoomListText(win32::WinApplication*, x86::CPU&);
+bool useNativeRoomListSound(win32::WinApplication*, unsigned widget);
+unsigned nativeRoomListTitle(win32::WinApplication*, unsigned widget, unsigned original);
+#endif
+bool keepNativeRoomOpponentModel(win32::WinApplication*, const x86::CPU&);
 bool applyNativeRoomAssistState(win32::WinApplication*, const x86::CPU&);
 void drawNativeRoomVoice(win32::WinApplication*, const x86::CPU&, unsigned widget, unsigned text);
 bool handleNativeRoomVoice(win32::WinApplication*, const x86::CPU&, unsigned widget, unsigned key);

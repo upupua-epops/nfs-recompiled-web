@@ -1,0 +1,123 @@
+"""Overlay pinned input and frontend boundaries for the MEMFS touch preview."""
+import sys
+from pathlib import Path
+
+from modern_inputs import LAYOUT, fingerprint
+
+
+def main():
+    source, output, pe = map(Path, sys.argv[1:])
+    if fingerprint(pe) != LAYOUT['binaries']['nfs3.exe']:
+        raise ValueError('The touch preview requires the verified EA executable')
+    edits = {
+        'nfs3hp.12.cpp': ('    // 0044443a  e881460900',
+                         '    glide3_touch::nameField(*app, cpu.eax, cpu.edx, cpu.ebx, cpu.ecx);\n'),
+        'nfs3hp.15.cpp': ('    // 0045198c  85c0',
+                         '    if (!cpu.eax) cpu.eax = glide3_touch::frontendKey(*app);\n'),
+        'nfs3hp.22.cpp': ('void Application::sub_482b00(WinApplication* app, x86::CPU& cpu)\n{\n',
+                         '    glide3_touch::MinimapLayout minimap(*app);\n'),
+        'nfs3hp.23.cpp': ('    // 0048f68c  e87f030000',
+                         '    glide3_touch::sampleSteering(*app);\n'),
+        'nfs3hp.25.cpp': ('    // 0049c01b  e8e054fbff',
+                         '    glide3_touch::frontendPoll();\n'
+                         '    const uint32_t previousCue = app->getMemory<uint32_t>(0x664754);\n'
+                         '    // EA filters identical cues less than five frontend ticks apart.\n'
+                         '    if (uint32_t(app->getMemory<uint32_t>(0x79c1a4)) - previousCue >= 5 &&\n'
+                         '        glide3_touch::takeRoomChoiceSound()) {\n'
+                         '        const auto saved = cpu;\n'
+                         '        cpu.eax = 1; // Opponent Car selection at 0x4626aa.\n'
+                         '        cpu.esp -= 4;\n'
+                         '        sub_4181d0(app, cpu);\n'
+                         '        if (cpu.terminate) return;\n'
+                         '        cpu = saved;\n'
+                         '        std::printf("[touch-room-choice-sound] cue=1 nativePlayed=%u ready=%u disabled=%u age=%u\\n",\n'
+                         '            unsigned(app->getMemory<uint32_t>(0x664754) != previousCue),\n'
+                         '            unsigned(app->getMemory<uint32_t>(0x55290c)), unsigned(app->getMemory<uint32_t>(0x559234)),\n'
+                         '            unsigned(app->getMemory<uint32_t>(0x79c1a4) - previousCue));\n'
+                         '    }\n'),
+    }
+    text = source.read_text()
+    def insert(marker, code):
+        nonlocal text
+        anchor = f'    // {marker}'
+        if anchor not in text:
+            raise ValueError(f'Unexpected native list boundary {marker}')
+        text = text.replace(anchor, code + anchor)
+
+    if source.name == 'nfs3hp.12.cpp':
+        for pc, labels in [('00442b90', 'false'), ('00442bf0', 'false'), ('00442c80', 'true')]:
+            insert(f'{pc}  53', f'    if (netipx1::resolveNativeRoomList(app, cpu, {labels})) return;\n')
+    if source.name == 'nfs3hp.33.cpp':
+        insert('004d1850  3da2070000', '    if (netipx1::resolveNativeRoomListText(app, cpu)) return;\n')
+    if source.name == 'nfs3hp.25.cpp':
+        for marker, code in (
+            ('    // 0049af08  31f6', '    glide3_touch::LobbyRosterLayout roster(*app, cpu,\n'
+             '        app->getMemory<int32_t>(cpu.ebp - 0x1c), app->getMemory<int32_t>(cpu.ebp - 0x28));\n'),
+            ('    // 0049af30  668945ec', '    cpu.ax = roster.nativeRow(cpu.ax);\n'),
+            ('    // 0049b249  31f6', '    roster.preservePoliceCount(*app);\n'),
+        ):
+            if text.count(marker) != 1:
+                raise ValueError(f'Unexpected native roster boundary: {marker}')
+            text = text.replace(marker, code + marker)
+        lamp = ('    // 0049b211  66837df800',
+                'app->getMemory<x86::reg16>(cpu.ebp + x86::reg32(-8) /* -0x8 */)')
+        before, after = text.split(lamp[0])
+        if lamp[1] not in after[:400]:
+            raise ValueError('Unexpected native ready lamp row')
+        text = before + lamp[0] + after.replace(lamp[1], 'app->getMemory<x86::reg16>(cpu.ebp - 0x14)', 1)
+    if source.name == 'nfs3hp.18.cpp':
+        insert('0046218a  e80100ffff', '    cpu.eax = netipx1::nativeRoomListTitle(app, cpu.esi, cpu.eax);\n')
+        sound = ('    // 004626aa  e8215bfbff             -call 0x4181d0\n'
+                 '    cpu.esp -= 4;\n    sub_4181d0(app, cpu);\n    if (cpu.terminate) return;')
+        if not text.count(sound):
+            raise ValueError('Unexpected cascade sound boundary')
+        text = text.replace(sound, '    if (netipx1::useNativeRoomListSound(app, cpu.ebx)) {\n' + sound + '\n    }')
+        for kind, hover, rectangle, count_offset in (
+            ('Setup', '00461e01  89c2', '00461f50  e86b6b0700', '0x1c'),
+            ('Detail', '00463633  89c2', '00463786  e835530700', '0x30'),
+        ):
+            for address, code in (
+                (hover, f'    cpu.eax = glide3_touch::carListScrollRow(*app, glide3_touch::CarList::{kind},\n'
+                        f'        cpu.esi, cpu.eax, app->getMemory<int32_t>(cpu.ebp - {count_offset}));\n'),
+                (rectangle, f'    glide3_touch::carListDraw(*app, glide3_touch::CarList::{kind},\n'
+                            '        cpu.esi, cpu.eax, cpu.edx, cpu.ebx, cpu.ecx);\n'),
+            ):
+                marker = f'    // {address}'
+                if text.count(marker) != 1:
+                    raise ValueError(f'Unexpected native car list boundary: {address}')
+                text = text.replace(marker, code + marker)
+        for kind, marker, step in (
+            ('Setup', '004620f8  e893580700', -1), ('Setup', '0046213d  e84e580700', 1),
+            ('Detail', '0046393d  e84e400700', -1), ('Detail', '0046397f  e80c400700', 1),
+        ):
+            arrow_call = f'    // {marker}'
+            if text.count(arrow_call) != 1:
+                raise ValueError(f'Unexpected car list arrow draw: {marker}')
+            text = text.replace(arrow_call, f'    glide3_touch::carListArrow(glide3_touch::CarList::{kind},'
+                                f' cpu.esi, cpu.edx, cpu.ebx, {step});\n' + arrow_call)
+    if source.name == 'nfs3hp.22.cpp':
+        for call in ('00482e3b  e810eeffff', '0048368b  e8c0e5ffff'):
+            marker = f'    // {call}'
+            if text.count(marker) != 1:
+                raise ValueError(f'Unexpected timing panel call: {call}')
+            boundary = '    sub_481c50(app, cpu);'
+            start = text.index(marker)
+            end = text.index(boundary, start) + len(boundary)
+            text = text[:start] + '    {\n    glide3_touch::TimingLayout timing(*app);\n' + text[start:end] + '\n    }' + text[end:]
+        marker = '    // 00481e52  '
+        if text.count(marker) != 1:
+            raise ValueError('Unexpected timing panel placement')
+        text = text.replace(marker, '    glide3_touch::placeTiming(*app, cpu.esi);\n' + marker)
+
+    if source.name in edits:
+        anchor, hook = edits[source.name]
+        if text.count(anchor) != 1:
+            raise ValueError(f'Unexpected native boundary in {source.name}: {anchor}')
+        replacement = anchor + hook if source.name == 'nfs3hp.22.cpp' else hook + anchor
+        text = text.replace(anchor, replacement)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text('#include "touch_preview_bridge.h"\n#include "guest.h"\n' + text)
+
+
+if __name__ == '__main__':
+    main()

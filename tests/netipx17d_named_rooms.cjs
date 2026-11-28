@@ -164,7 +164,7 @@ function createNamedRooms(startHost, log, options = {}) {
           const node = packet.subarray(5).toString('hex');
           const target = [...room.members].find(socket => socket !== room.host && peers.get(socket)?.id === node);
           if (target && room.admitted && !pending.has(target) &&
-              [1, 2, 4, 7, 8, 9].includes(packet[4])) voice.member(target, room, node, output);
+              [1, 2, 4, 7, 8, 9, 10].includes(packet[4])) voice.member(target, room, node, output);
           else if (target) voice.leave(target);
         }
       }

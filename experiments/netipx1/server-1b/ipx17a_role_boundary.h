@@ -246,7 +246,11 @@ inline void separateLobbySlots(win32::WinApplication* app) {
 inline bool lobbyPeersReady(win32::WinApplication* app) {
     const unsigned count = app->getMemory<uint16_t>(machineCountAddress);
     const bool wide = ipx16b::dedicatedLobbyCapacity(app);
-    if (count < 3 || count > (wide ? ipx16b::dedicatedMachines : legacySlots))
+    unsigned minMachines = 3;
+#ifdef NFS_NETIPX_TOUCH_ROOM_AI
+    if (wide && app->getMemory<uint32_t>(0x6fd3b8) == 0) minMachines = 2;
+#endif
+    if (count < minMachines || count > (wide ? ipx16b::dedicatedMachines : legacySlots))
         return false;
     unsigned readyMachines = 0;
     for (unsigned slot = 0; slot < lobbyPlayerRows(app); ++slot) {
@@ -283,8 +287,7 @@ struct StartBoundaryScope {
     StartBoundaryScope& operator=(const StartBoundaryScope&) = delete;
 };
 
-// 49abd0 checks player readiness using machine indices. Multiple live
-// transports are still required. Only the dedicated local endpoint has no
+// 49abd0 checks player readiness using machine indices. Only the dedicated local endpoint has no
 // player row to check. Every remote follows the native loop.
 inline bool startAtFirstRemote(win32::WinApplication* app, const x86::CPU& cpu) {
     return testStartBoundary && startCpu == &cpu && !cpu.terminate &&

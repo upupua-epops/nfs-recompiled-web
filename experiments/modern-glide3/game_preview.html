@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>@NFS_GLIDE3_PAGE_TITLE@</title>
 <style>body{font:16px system-ui;background:#18202b;color:#eee;max-width:1100px;margin:20px auto;padding:12px}canvas{display:block;width:min(100%,960px);height:auto;background:black}canvas[hidden]{display:none}pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:25em;overflow:auto}button{padding:8px}
 #game-stage{display:flex;align-items:center;min-width:0;min-height:0}
@@ -7,22 +7,95 @@
 #game-shell:fullscreen #game-stage{flex:1 1 0;justify-content:center;overflow:hidden}
 #game-shell:fullscreen canvas{flex:none;max-width:none}
 #game-shell:fullscreen p{margin:4px 0}
+@NFS_WEB_TOUCH_CSS@
 </style>
+<body class="@NFS_GLIDE3_LAYOUT_CLASS@">
 <h1>@NFS_GLIDE3_PAGE_TITLE@</h1><p id="build">@NFS_WEB_BUILD_ID@</p>
 @NFS_NET1_NOTICE@
 <p id="storage-description">@NFS_GLIDE3_STORAGE_DESCRIPTION@</p>@NFS_GLIDE3_PAGE_NOTICE@
 <section id="game-shell" aria-label="Game and launcher controls"><div id="game-toolbar">
-<button id="start" disabled>Start game</button> <button id="download">Download log</button><span id="download-status" role="status"></span>
+<button id="download">Download log</button><span id="download-status" role="status"></span>
 <button id="fullscreen" disabled aria-pressed="false">Enter fullscreen</button><button id="focus-game">Focus game</button>
+<label class="touch-choice">Touch controls <select id="touch-mode"><option value="auto">Auto</option><option value="show">Show</option><option value="hide">Hide</option></select></label>
 <button id="capture" disabled>Capture mirror frame</button><span id="capture-status">Capture disabled until runtime is ready.</span>
 <p id="fullscreen-status" role="status">Checking standard fullscreen support…</p>
-<p id="storage-status" role="status"></p><div id="storage-controls" hidden><button id="storage-persist" disabled>Request durable local storage</button><button id="storage-retry" hidden>Retry saving</button><button id="storage-temporary" hidden>Continue without saving</button><p id="storage-fog-note" hidden></p></div><p id="status">Loading game…</p></div><div id="game-stage"><canvas id="canvas" width="640" height="480" tabindex="0"></canvas></div></section><canvas id="glide3-canvas" width="640" height="480" hidden></canvas><pre id="log"></pre>
+<p id="storage-status" role="status"></p><div id="storage-controls" hidden><button id="storage-persist" disabled>Request durable local storage</button><button id="storage-retry" hidden>Retry saving</button><button id="storage-temporary" hidden>Continue without saving</button><p id="storage-fog-note" hidden></p></div><p id="status" class="visually-hidden" role="status"></p></div>
+<div id="game-stage"><div id="game-surface"><div id="game-picture">
+<canvas id="canvas" width="640" height="480" tabindex="0"></canvas>
+<div id="game-loading"><h2>NFS III</h2><p role="status">Preparing download…</p>
+  <progress aria-label="Game loading progress"></progress><button id="start" disabled hidden>Start game</button>
+</div>
+<button id="expand-game" type="button" aria-label="Expand game to fullscreen" hidden disabled>
+  <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3H3v6m12-6h6v6M3 15v6h6m12-6v6h-6"/></svg>
+</button>
+<form id="native-name-form" autocomplete="off"><input id="native-name" type="text" aria-label="Name" enterkeyhint="done" autocapitalize="off" spellcheck="false" hidden></form>
+<div id="native-room-choices" hidden>
+  <div class="room-choice-panel">
+    <h2></h2><div role="menu"></div><p></p>
+  </div>
+</div>
+<div id="native-lobby-voice" hidden aria-label="Personal voice chat controls">
+  <button type="button" data-lobby-voice="mic" aria-label="Enable microphone"><svg aria-hidden="true"><use href="#icon-microphone"/></svg></button>
+  <button type="button" data-lobby-voice="speaker" aria-label="Enable voice playback"><svg aria-hidden="true"><use href="#icon-speaker"/></svg></button>
+  <button type="button" data-lobby-voice="play" hidden aria-label="Resume voice playback"><svg aria-hidden="true"><use href="#icon-speaker"/></svg></button>
+  <span role="status"></span>
+</div>
+<p id="native-room-start-note" role="status" hidden></p>
+<div id="native-room-roster" role="region" tabindex="0" aria-label="Players" hidden><span aria-hidden="true"></span></div>
+<svg width="0" height="0" aria-hidden="true" style="position:absolute" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <symbol id="icon-pause" viewBox="0 0 24 24"><path d="M9 5v14m6-14v14"/></symbol>
+  <symbol id="icon-camera" viewBox="0 0 24 24"><path d="M5 12s2.8-4 7-4 7 4 7 4-2.8 4-7 4-7-4-7-4Z"/><circle cx="12" cy="12" r="1.35"/><path d="M3 9a9.4 9.4 0 0 1 16-3.5L21 8m0-4v4h-4M21 15a9.4 9.4 0 0 1-16 3.5"/></symbol>
+  <symbol id="icon-handbrake" viewBox="0 0 24 24"><path d="M5 19h14v2H5zM8 19l3-9m3 1-2.7 8"/><rect x="10" y="3" width="5" height="8" rx="1.5" transform="rotate(20 12.5 7)"/></symbol>
+  <symbol id="icon-horn" viewBox="0 0 24 24"><path d="M3.5 10h5l6.5-4v12l-6.5-4h-5zM15 6h2v12h-2m-6-4 1.6 4.5H8L6.4 14m13-5h2m-2.1 6h2"/></symbol>
+  <symbol id="icon-siren" viewBox="0 0 24 24"><path d="M3 15h18v3H3zm2 0v-3a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v3m-7-5v5m0-9V3M6 7 4 5m14 2 2-2"/></symbol>
+  <symbol id="icon-microphone" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M6 11v1a6 6 0 1 0 12 0v-1m-6 7v3m-3 0h6"/></symbol>
+  <symbol id="icon-speaker" viewBox="0 0 24 24"><path d="M4 9h5l6-4v14l-6-4H4zm14-1a5 5 0 0 1 0 8m2-10a8 8 0 0 1 0 12"/></symbol>
+  <symbol id="icon-music" viewBox="0 0 24 24"><path d="M9 17V6l11-3v11M9 9l11-3"/><ellipse cx="6" cy="17.5" rx="3" ry="2.5"/><ellipse cx="17" cy="14.5" rx="3" ry="2.5"/></symbol>
+  <symbol id="icon-recover" viewBox="0 0 24 24"><path d="M20.5 10a8.7 8.7 0 0 0-15-4L3 9m0-5v5h5m-4.5 5a8.7 8.7 0 0 0 15 4l2.5-3m0 5v-5h-5"/></symbol>
+  <symbol id="icon-spikes" viewBox="0 0 24 24"><path d="M2 16h20v3H2zm1-1 2-6 2 6m2 0 2-6 2 6m2 0 2-6 2 6m1 0 1-4 1 4"/></symbol>
+  <symbol id="icon-accelerator" viewBox="0 0 32 60"><rect class="pedal-face" x="6" y="3" width="20" height="54" rx="7"/><path d="M12 13v34m8-34v34"/></symbol>
+  <symbol id="icon-brake" viewBox="0 0 50 38"><rect class="pedal-face" x="3" y="5" width="44" height="28" rx="8"/><path d="M12 14h26m-26 10h26"/></symbol>
+  <symbol id="icon-steer-end" viewBox="0 0 16 16"><path d="m10 3-5 5 5 5"/></symbol>
+  <symbol id="icon-plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
+  <symbol id="icon-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+</svg>
+<div class="touch-top" hidden>
+  <button type="button" data-touch="pause" aria-label="Pause"><svg aria-hidden="true"><use href="#icon-pause"/></svg></button>
+  <div class="touch-top-right">
+    <button type="button" data-touch="music" aria-label="Change game volume (V)"><svg aria-hidden="true"><use href="#icon-music"/></svg><span aria-hidden="true" hidden></span></button>
+    <button type="button" data-touch="recover" aria-label="Reset car" hidden><svg aria-hidden="true"><use href="#icon-recover"/></svg></button>
+    <button type="button" data-touch="camera" aria-label="Change view"><svg aria-hidden="true"><use href="#icon-camera"/></svg></button>
+  </div>
+</div>
+<div class="touch-voice" hidden>
+  <button type="button" data-touch="microphone" data-muted aria-label="Microphone unavailable" aria-disabled="true"><svg aria-hidden="true"><use href="#icon-microphone"/></svg></button>
+  <button type="button" data-touch="speaker" data-muted aria-label="Voice playback unavailable" aria-disabled="true"><svg aria-hidden="true"><use href="#icon-speaker"/></svg></button>
+  <span role="status">Voice chat unavailable</span>
+</div>
+<div class="touch-stick" role="img" aria-label="Steering joystick. Move left or right" hidden>
+  <svg aria-hidden="true"><use href="#icon-steer-end"/></svg>
+  <span class="touch-thumb" aria-hidden="true"></span>
+  <svg aria-hidden="true"><use href="#icon-steer-end"/></svg>
+</div>
+<div class="touch-right" hidden>
+  <button type="button" data-touch="horn" aria-label="Horn"><svg aria-hidden="true"><use href="#icon-horn"/></svg></button>
+  <button type="button" data-touch="pursuit" aria-label="Start pursuit" hidden><svg aria-hidden="true"><use href="#icon-siren"/></svg></button>
+  <button type="button" data-touch="spikes" aria-label="Spike strip" hidden><svg aria-hidden="true"><use href="#icon-spikes"/></svg></button>
+  <button type="button" data-touch="shiftUp" aria-label="Shift up" hidden><svg aria-hidden="true"><use href="#icon-plus"/></svg></button>
+  <button type="button" data-touch="shiftDown" aria-label="Shift down" hidden><svg aria-hidden="true"><use href="#icon-minus"/></svg></button>
+  <button type="button" data-touch="handbrake" aria-label="Handbrake"><svg aria-hidden="true"><use href="#icon-handbrake"/></svg></button>
+  <button type="button" data-touch="brake" aria-label="Brake or reverse"><svg aria-hidden="true"><use href="#icon-brake"/></svg></button>
+  <button type="button" data-touch="accelerator" aria-label="Accelerator"><svg aria-hidden="true"><use href="#icon-accelerator"/></svg></button>
+</div>
+</div></div></div></section><canvas id="glide3-canvas" width="640" height="480" hidden></canvas><pre id="log"></pre>
 @NFS_GLIDE3_VOICE_SCRIPTS@
 <script>
 @NFS_LOG_DOWNLOAD_JS@
 @NFS_FRAME_CAPTURE_JS@
 @NFS_WEB_FULLSCREEN_JS@
 @NFS_WEB_MENU_MOUSE_JS@
+@NFS_WEB_TOUCH_JS@
+@NFS_WEB_TOUCH_LAUNCHER_JS@
 @NFS_GLIDE3_STORAGE_SCRIPTS@
 @NFS_GLIDE3_STORAGE_PROFILE_JS@
  'use strict';const previewBuild='@NFS_WEB_BUILD_ID@',storageMode='@NFS_GLIDE3_STORAGE_MODE@';let storageProfile=null;
@@ -32,6 +105,7 @@ window.previewBootstrap=[];window.previewMilestones=[];
 const detail=new URLSearchParams(location.search).get('diagnostics')==='verbose';
 const graphicsAuditEnabled=new URLSearchParams(location.search).get('graphicsAudit')==='1';
 const cadenceAuditEnabled=new URLSearchParams(location.search).get('stutterAudit')==='1';
+const touchAuditEnabled=new URLSearchParams(location.search).get('touchAudit')==='1';
 const browserCadence={intervals:0,over33Ms:0,over66Ms:0,maxMs:0,maxEndMonotonicMs:0,
  hist:new Array(65).fill(0),swapsBetweenCallbacks:[0,0,0,0]};
 let previousAnimation=0;
@@ -196,8 +270,12 @@ document.addEventListener?.('resume',raceVisibility);
 record('[page-build]',previewBuild,storageMode,navigator.userAgent,'crossOriginIsolated='+crossOriginIsolated);
 window.addEventListener('error',e=>record('[browser-error]',e.message));window.addEventListener('unhandledrejection',e=>record('[unhandled-rejection]',String(e.reason)));
 @NFS_NETIPX1_SCRIPT@
+const loading=bindNfsLoading(document);
 var Module={canvas:document.querySelector('#canvas'),noInitialRun:true,print:record,printErr:record,
+ setStatus:status=>loading.packageStatus(status),
  onRuntimeInitialized:async()=>{try{
+  loading.stage('Starting the game engine…');
+  Module._nfs_touch_audit?.(touchAuditEnabled?1:0);
   Module._nfs_driving_input_audit?.(drivingInputAudit?1:0);
   Module._nfs_glide3_graphics_audit?.(graphicsAuditEnabled?1:0);
   Module._nfs_glide3_cadence_audit?.(cadenceAuditEnabled?1:0);
@@ -244,10 +322,16 @@ var Module={canvas:document.querySelector('#canvas'),noInitialRun:true,print:rec
    }
    const room=info.netIpx1.creatorControl ? createIpxRoomControls(Module,document.querySelector('#game-toolbar'),record,
     info.netIpx1.playerCreatesRoom===true,info.netIpx1.namedRooms===true,info.netIpx1.lobbyTraffic===true,
-    info.netIpx1.roomRestart===true,info.netIpx1.nativeRoomJoin===true) : null;
+    info.netIpx1.roomRestart===true,info.netIpx1.nativeRoomJoin===true,
+    touchPreview ? bindNfsRoomChoices(window,document,Module.canvas,info.touchLobbyR15===true) : null,
+    info.touchLobbyR16===true) : null;
+   if(touchPreview && info.touchLobbyR15===true) bindNfsLobbyRoster(window,document,Module,nativeInputReady);
    if(info.netIpx1.roomDirectory===true && info.netIpx1.nativeRoomJoin===true)
     installRoomDirectory(Module,document.querySelector('#game-toolbar'),record);
-   const connection=connectNetIpx(Module,info.netIpx1.url,record,room,info.netIpx1.legacyRoomRoster===true);
+   const relay=new URL(info.netIpx1.url,location.href);
+   if(info.netIpx1.sameOrigin)relay.protocol=location.protocol==='https:'?'wss:':'ws:';
+   const connection=connectNetIpx(Module,relay.href,record,room,info.netIpx1.legacyRoomRoster===true,
+    touchPreview&&info.netIpx1.sameOrigin===true);
    if(info.netIpx1.defaultProvider==='IPX'){
     connection.catch(error=>{
      const status=document.querySelector('#net-ipx-status');
@@ -258,15 +342,55 @@ var Module={canvas:document.querySelector('#canvas'),noInitialRun:true,print:rec
    }else await connection;
   }
   const restored=await storageProfile.initialize(info);
-  diagnosticsReady=true;raceVisibility();document.querySelector('#status').textContent=restored?'Ready — '+storageProfile.session():'Local saves blocked — retry by reload or explicitly continue without saving';document.querySelector('#start').disabled=!storageProfile.canStart();
- }catch(e){record('[coherence-error]',e.stack||e);document.querySelector('#status').textContent='Preview verification failed';}},
- onAbort:reason=>{if(!diagnosticsStopped&&trafficStorageProbe)record('[traffic-abort-stack]',new Error().stack);diagnosticsStopped=true;record('[preview-abort]',reason);document.querySelector('#status').textContent='Stopped at explicit failure — download log';},
+  diagnosticsReady=true;raceVisibility();document.querySelector('#status').textContent=restored?'Ready — '+storageProfile.session():'Local saves blocked — retry by reload or explicitly continue without saving';document.querySelector('#start').disabled=!storageProfile.canStart();loading.ready();
+ }catch(e){record('[coherence-error]',e.stack||e);document.querySelector('#status').textContent='Preview verification failed';loading.fail('No se pudo preparar el juego');}},
+ onAbort:reason=>{if(!diagnosticsStopped&&trafficStorageProbe)record('[traffic-abort-stack]',new Error().stack);diagnosticsStopped=true;record('[preview-abort]',reason);document.querySelector('#status').textContent='Stopped at explicit failure — download log';loading.fail('The game stopped. You can download the log.');},
  onExit:code=>{diagnosticsStopped=true;record('[preview-exit]',code);document.querySelector('#status').textContent='Exited '+code;}
 };
+const touchPreview=document.body.classList.contains('touch-preview');
+const gameSurface=document.getElementById('game-surface');
+const fullscreenButton=document.getElementById(touchPreview?'expand-game':'fullscreen');
+if(touchPreview)document.getElementById('fullscreen').remove();
 const fullscreen=createNfsFullscreen({window,document,canvas:Module.canvas,log:record,
- root:document.getElementById('game-shell'),stage:document.getElementById('game-stage'),
- button:document.getElementById('fullscreen'),message:document.getElementById('fullscreen-status')});
-bindNfsMenuMouse(document, Module.canvas, (x, y, click) => Module._nfs_menu_mouse?.(x, y, click));
+ root:touchPreview?gameSurface:document.getElementById('game-shell'),stage:gameSurface,
+ button:fullscreenButton,iconOnly:touchPreview,message:document.getElementById('fullscreen-status')});
+const nativeInputReady=()=>diagnosticsReady&&!diagnosticsStopped;
+const nameButton=bindNfsNativeName(window,document,Module.canvas,Module,nativeInputReady);
+const earlyMenuInput=new Set();
+bindNfsMenuMouse(document, Module.canvas, (x, y, click) => {
+ if(click!==1||!nameButton(x,y))Module._nfs_menu_mouse?.(x,y,click);
+},
+ nativeInputReady, drivingInputAudit ? type=>{
+  if(!earlyMenuInput.has(type)){earlyMenuInput.add(type);record('[menu-input-discarded]',type);}
+ } : null, touchPreview ? {
+   begin(x, y) {
+     const ptr=Module._nfs_touch_car_list();
+     const list=new DataView(Module.HEAPU8.buffer,ptr,64);
+     const token=list.getUint32(0,true);
+     const inside=i=>x>=list.getInt32(i,true)&&y>=list.getInt32(i+4,true)&&
+       x<list.getInt32(i+8,true)&&y<list.getInt32(i+12,true);
+     if (token && inside(32)) return {token,step:-1};
+     if (token && inside(48)) return {token,step:1};
+     return token && inside(4) ? {token,step:0,first:list.getInt32(28,true)} : null;
+   },
+   move:(token,steps)=>Module._nfs_touch_scroll_cars(token,steps),
+   cancel:token=>Module._nfs_touch_scroll_cars(token,0)
+ } : null);
+bindNfsTouch({window, document, canvas:Module.canvas, stage:document.getElementById('game-stage'),
+ mode:document.getElementById('touch-mode'), state:()=>nativeInputReady()?(Module._nfs_touch_state?.() ?? 0):0,
+ pursuit:()=>nativeInputReady()&&Module._nfs_touch_pursuit?.(),
+ steering:value=>{if(nativeInputReady())Module._nfs_touch_steering?.(value);},
+ audio:touchPreview ? {
+   online:()=>nativeInputReady()&&Module._nfs_touch_online?.(),
+   voice:()=>Module.nfsLobbyVoice,
+   watchVoice:callback=>{Module.nfsTouchVoiceChanged=callback;},
+   volume:percent=>nativeInputReady()&&Module._nfs_touch_game_volume(percent)
+ } : null,
+ hud:touchPreview?top=>{if(nativeInputReady())Module._nfs_touch_hud_top(top);}:null,
+ audit:touchAuditEnabled ? keys=>{
+  const value=keys.join(',');
+  if(value!==window.nfsTouchKeysHeld){window.nfsTouchKeysHeld=value;record('[touch-keys]',value||'neutral');}
+ } : null});
 document.getElementById('focus-game').addEventListener('click',()=>{Module.canvas.focus({preventScroll:true});fullscreen.report('focus-game');});
 if(previewBuild.includes('net2b-transition-preview')||previewBuild.includes('net2c-phase1-preview')||previewBuild.includes('net2e-host-ack15-preview')||previewBuild.includes('net2i-common-barrier-preview')||previewBuild.includes('net2k-runtime8-preview')){
  let activations=0,escapeEvents=0;
@@ -283,7 +407,16 @@ if(previewBuild.includes('net2b-transition-preview')||previewBuild.includes('net
  Module.canvas.addEventListener?.('keydown',activation,{passive:true});
  Module.canvas.addEventListener?.('pointerdown',activation,{passive:true});
 }
-document.querySelector('#start').onclick=()=>{if(!storageProfile?.canStart()){record('[storage] Start blocked until restoration or explicit temporary choice');return;}storageProfile.markStarted();document.querySelector('#start').disabled=true;document.querySelector('#canvas').focus();record('[preview-start] real NFS, '+storageProfile.session());document.querySelector('#status').textContent='Running — '+storageProfile.session();try{Module.callMain(['/game']);}catch(e){record('[preview-caught]',e.stack||e);}};
+document.querySelector('#start').onclick=()=>{
+ if(!storageProfile?.canStart()){record('[storage] Start blocked until restoration or explicit temporary choice');return;}
+ storageProfile.markStarted();document.querySelector('#start').disabled=true;
+ loading.start({window,canvas:Module.canvas,presented:()=>nativeInputReady()&&(Module._nfs_touch_menu_presented?.()??true),
+  intro:()=>nativeInputReady()&&Module._nfs_touch_intro_started?.(),
+  skipKey:type=>{Module.canvas.focus({preventScroll:true});nfsSendKey(window,Module.canvas,type,nfsTouchKeys.pause);}});
+ Module.canvas.focus();record('[preview-start] real NFS, '+storageProfile.session());
+ document.querySelector('#status').textContent='Running — '+storageProfile.session();
+ try{Module.callMain(['/game']);}catch(e){record('[preview-caught]',e.stack||e);loading.fail('Could not start the game');}
+};
 document.querySelector('#capture').onclick=()=>{if(Module.nfsPixelCapture){const pending=Module.nfsPixelCapture.toggle();document.querySelector('#capture').textContent=pending?'Cancel capture':'Capture mirror frame';document.querySelector('#canvas').focus();}};
 // The user's click never calls a guest export, waits or refreshes summaries.
 document.querySelector('#download').onclick=()=>{
@@ -293,4 +426,4 @@ document.querySelector('#download').onclick=()=>{
  if(barrierAuditCache)record('[net2i-barriers-final]',barrierAuditCache.text,'fresh=false cachedForMs='+Math.max(0,performance.now()-barrierAuditCache.at).toFixed(3));
  return logDownload.save();
 };
-</script>{{{ SCRIPT }}}</html>
+</script>{{{ SCRIPT }}}</body></html>

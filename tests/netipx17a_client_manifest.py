@@ -25,7 +25,9 @@ def main():
         reference = json.loads(Path(os.environ.get("NET_IPX_CLIENT_REFERENCE", reference_path)).read_text())
     build = checkout / 'build' / name
     cache = (build / 'CMakeCache.txt').read_text()
-    assert all(flag in cache for flag in ('NFS_GLIDE3_PERSISTENT_STORAGE:BOOL=OFF', 'NFS_NETIPX16B:BOOL=ON'))
+    persistent = 'NFS_GLIDE3_PERSISTENT_STORAGE:BOOL=ON' in cache
+    touch = 'NFS_GLIDE3_TOUCH_UI:BOOL=ON' in cache
+    assert 'NFS_NETIPX16B:BOOL=ON' in cache and (not persistent or touch and expanded)
     if name != 'ipx17a-client':
         assert 'NFS_NETIPX17A:BOOL=ON' in cache
     wide = 'NFS_NETIPX17A_WIDE_START:BOOL=ON' in cache
@@ -66,6 +68,10 @@ def main():
             net_ipx.update(roomDirectory=True, directCreate=True)
     manifest = {**reference, 'id': bid, 'scope': '17B loopback dedicated experiment' if expanded else '17A loopback CPU-host experiment, Safari client',
                 'netIpx1': net_ipx, 'artifacts': artifacts}
+    if persistent:
+        manifest.update(storage='isolated-IDBFS-glide3', storageRoot='/nfs3-glide3-user')
+    if touch:
+        manifest.update(touchLobbyR15=True, touchLobbyR16=True)
     if pursuit_capacity:
         manifest['pursuitPopulation'] = {'allInterceptorAiRunners': 8, 'compactFromRacers': 9,
                                          'rushHourTraffic': 40}

@@ -5,6 +5,7 @@ cd "$(dirname "$0")/.."
 root="$PWD"
 revision="$(git rev-parse HEAD)"
 sdk="$(cd "${NFS_EMSDK:?Set the pinned Emscripten SDK}" && pwd -P)"
+export NET_IPX_RELEASE_BUILD=1 NET_IPX_TOUCH_ROOM_AI=1
 export NET_IPX_PURSUIT_RUSH=1 NET_IPX_DEDICATED_PORT=8074 NET_IPX_BUILD_JOBS="${NFS_BUILD_JOBS:-4}"
 export NET_IPX_VOICE_SDK="${NET_IPX_VOICE_SDK:?Set the pinned LiveKit browser SDK path}"
 set +u
@@ -76,7 +77,7 @@ emcmake cmake -S . -B "$output" -G Ninja -DCMAKE_BUILD_TYPE=Release -DNFS3_VARIA
   -DNFS3_WEB_DATA_DIR="$NET_IPX_GAME_DATA" \
   -DNFS_GLIDE3_GENERATED_DIR="$NET_IPX_DRIVER_GENERATION" \
   -DNFS_GLIDE3_GAME_PREVIEW=ON -DNFS_GLIDE3_IPX=ON -DNFS_GLIDE3_PERSISTENT_STORAGE=ON \
-  -DNFS_GLIDE3_DEDICATED_ENTRY=ON -DNFS_WEB_FLAVOR=glide3-fullhd-ipx-main \
+  -DNFS_GLIDE3_TOUCH_UI=ON -DNFS_GLIDE3_DEDICATED_ENTRY=ON -DNFS_WEB_FLAVOR=glide3-fullhd-ipx-main \
   -DNFS_WEB_PERFORMANCE=ON -DNFS_WEB_API_TESTS=ON -DWITH_MMX=ON -DWITH_PEDANTIC_FPU=OFF
 cmake --build "$output" --target nfs3hp --parallel "$NET_IPX_BUILD_JOBS"
 "$python" -B scripts/stage-glide3-game-preview.py --main-manifest \

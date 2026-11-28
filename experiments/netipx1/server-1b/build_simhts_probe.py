@@ -624,6 +624,7 @@ def instrument_dedicated_command_clock(source, read_pe):
     edit(0x4c4c0c, "e80f0b0000", original=frame, replacement=(
         "    {\n        const bool restart = ::supplyCreatorRoomPause(app, cpu);\n"
         "        netipx1::DedicatedRestartScope scope(cpu, restart);\n"
+        "#ifdef NFS_NETIPX_TOUCH_ROOM_AI\n        ::continueAfterCreatorQuit(app, cpu);\n#endif\n"
         "        ipx17a::supplyVacantRoomAction(app, cpu);\n" + frame + "\n    }"))
     frame = "    cpu.esp -= 4;\n    sub_4ceae0(app, cpu);\n    if (cpu.terminate) return;"
     edit(0x4c4a8d, "e84ea00000", original=frame, replacement=(
@@ -757,6 +758,7 @@ def main():
     cli.add_argument("--ipx-traffic-storage", action="store_true")
     cli.add_argument("--ipx18a-grid", action="store_true")
     cli.add_argument("--ipx18b-room-options", action="store_true")
+    cli.add_argument("--touch-room-ai", action="store_true")
     cli.add_argument("--ipx17b-view-watch", action="store_true")
     cli.add_argument("--ipx17c-clock-trace", action="store_true")
     args = cli.parse_args()
@@ -1822,6 +1824,10 @@ def main():
             command.insert(1, "-DNFS_NETIPX18A_GRID=1")
         if args.ipx18b_room_options:
             command.insert(1, "-DNFS_NETIPX18B_ROOM_OPTIONS=1")
+        if args.touch_room_ai:
+            if not (args.ipx17b and args.ipx18b_room_options and args.ipx_traffic_storage):
+                cli.error('--touch-room-ai requires the dedicated lobby and traffic profile')
+            command.insert(1, "-DNFS_NETIPX_TOUCH_ROOM_AI=1")
         if args.ipx17b_view_watch:
             command.insert(1, "-DNFS_NETIPX17B_VIEW_WATCH=1")
         for part in sorted(PARTS | race_parts | {"nfs3hp.3.cpp", "nfs3hp.4.cpp", "nfs3hp.5.cpp", "nfs3hp.22.cpp"}):
@@ -1885,6 +1891,8 @@ def main():
                           'void stopDedicatedRacePrefix(win32::WinApplication*, x86::CPU&, uint32_t);\n'
                           'void observeDedicatedVoicePresence(win32::WinApplication*, const x86::CPU&);\n'
                           'bool supplyCreatorRoomPause(win32::WinApplication*, x86::CPU&);\n'
+                          '#ifdef NFS_NETIPX_TOUCH_ROOM_AI\n'
+                          'void continueAfterCreatorQuit(win32::WinApplication*, x86::CPU&);\n#endif\n'
                           + source.replace(speech, "    {\n        ipx17a::RaceSpeechScope scope(cpu);\n"
                                            + speech + "    }\n"))
                 for pc, raw in ((0x4c60f6, "a1f4d46f00"), (0x4c6253, "e8f803feff"),

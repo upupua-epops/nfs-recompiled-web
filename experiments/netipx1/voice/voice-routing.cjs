@@ -2,11 +2,12 @@
 
 const { randomUUID } = require('node:crypto');
 
-const modeLabels = Object.freeze(['Full', 'Team', 'Proximity']);
+const modeLabels = Object.freeze(['Full', 'Team', 'Proximity', 'Off']);
+const offMode = 3;
 const phases = Object.freeze({ lobby: 'lobby', starting: 'starting', race: 'race' });
 const nodePattern = /^[0-9a-f]{12}$/;
 
-function createVoiceRouting({ changed, retire, log, proximity = false }) {
+function createVoiceRouting({ changed, retire, log, proximity = false, off = false, solo = false }) {
   const states = new WeakMap();
   const players = new Map();
 
@@ -22,6 +23,7 @@ function createVoiceRouting({ changed, retire, log, proximity = false }) {
 
   function channelOf(player) {
     const state = player.state;
+    if (state.mode === offMode) return null;
     if (state.phase === phases.lobby) return state.common;
     if (state.mode === 0) return state.common;
     if (state.phase !== phases.race) return null;
@@ -41,6 +43,7 @@ function createVoiceRouting({ changed, retire, log, proximity = false }) {
       mode: state.mode,
       phase: state.phase,
       proximity,
+      off,
       spatial: state.phase === phases.race && state.mode === 2,
       inChannel: player.channel !== null,
     };
@@ -97,7 +100,10 @@ function createVoiceRouting({ changed, retire, log, proximity = false }) {
     if (room.creator !== client || state.phase !== phases.lobby) return 'locked';
     if (!Number.isInteger(value) || value < 0 || value >= modeLabels.length) return 'invalid';
     if (value === 2 && !proximity) return 'proximity-unavailable';
+    if (value === offMode && !off) return 'off-unavailable';
     if (state.mode !== value) {
+      // Old tickets belong to the previous room, even after voice is re-enabled.
+      if (value === offMode) state.common = state.id + '-lobby-' + randomUUID();
       state.mode = value;
       for (const member of state.members) notify(member);
       log({ event: 'voice-mode', game: state.id, mode: modeLabels[value] });
@@ -120,7 +126,7 @@ function createVoiceRouting({ changed, retire, log, proximity = false }) {
     const state = stateFor(room);
     if (state.phase !== phases.starting ||
         !['normal', 'pursuit'].includes(kind) ||
-        !Array.isArray(list) || list.length < 2 || list.length > 16)
+        !Array.isArray(list) || list.length < (solo && kind === 'normal' ? 1 : 2) || list.length > 16)
       return false;
     const roster = new Map();
     for (const row of list) {

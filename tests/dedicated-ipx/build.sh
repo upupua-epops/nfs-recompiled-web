@@ -33,6 +33,8 @@ case "$target" in
     fragments="$cache/driver-$version.cpp"
     (set -C; cat "$driver"/src/modern_glide3_probe/disassembly/modern_glide3_thrash.[0-9].cpp > "$fragments")
     object_args=()
+    touch_args=()
+    if [[ "${NET_IPX_TOUCH_ROOM_AI:-0}" = 1 ]]; then touch_args=(--touch-room-ai); fi
     if [[ -n "${NET_IPX_HEADLESS_GENERATION:-}" ]]; then
         object_args=(--headless-generation "$NET_IPX_HEADLESS_GENERATION"
                      --headless-objects "${NET_IPX_HOST_OBJECTS:?Missing freshly compiled HOST objects}")
@@ -43,6 +45,7 @@ case "$target" in
       --separate-scene-emission "$fragments" --separate-hud-emission --separate-overlay-emission \
       --native-race-input --native-pause-input --separate-pause-emission --separate-frontend-emission \
       --ipx18a-grid --ipx18b-room-options ${host_traffic_args[@]+"${host_traffic_args[@]}"} \
+      ${touch_args[@]+"${touch_args[@]}"} \
       ${object_args[@]+"${object_args[@]}"}
     ;;
   client)
@@ -52,12 +55,18 @@ case "$target" in
       sdk_digest="$("$python" -c 'import hashlib, sys; print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest())' < "$NET_IPX_VOICE_SDK")"
       test "$sdk_digest" = "$(cat experiments/netipx1/voice/browser-sdk.sha256)"
     fi
+    storage=OFF
+    touch=OFF
+    if [[ "${NET_IPX_RELEASE_BUILD:-0}" = 1 ]]; then
+        touch=ON
+        storage="${NET_IPX_RELEASE_PERSISTENT:-ON}"
+    fi
     emcmake cmake -S . -B "$output" -G Ninja -DCMAKE_BUILD_TYPE=Release \
       -DNFS3_VARIANT=modern -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
       -DNFS3_MODERN_DISASSEMBLY_DIR="$generation" \
       -DNFS3_WEB_DATA_DIR="$game" -DNFS_GLIDE3_GENERATED_DIR="$driver" \
       -DNFS_GLIDE3_GAME_PREVIEW=ON -DNFS_GLIDE3_IPX=ON -DNFS_GLIDE3_HOST_RANGE_TIMING=ON \
-      -DNFS_GLIDE3_PERSISTENT_STORAGE=OFF -DNFS_NETIPX16B=ON -DNFS_NETIPX17A=ON \
+      -DNFS_GLIDE3_PERSISTENT_STORAGE="$storage" -DNFS_GLIDE3_TOUCH_UI="$touch" -DNFS_NETIPX16B=ON -DNFS_NETIPX17A=ON \
       -DNFS_NETIPX17A_WIDE_START=ON -DNFS_NETIPX17B=ON -DNFS_NETIPX_MC1_WIRE=ON \
       -DNFS_NETIPX18A_GRID=ON -DNFS_NETIPX18B_NATIVE_LOBBY=ON -DNFS_NETIPX17D_TRAFFIC_STORAGE="$traffic_storage" \
       -DNFS_GLIDE3_DEDICATED_VOICE="$voice" \

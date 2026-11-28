@@ -80,3 +80,55 @@ c++ -std=c++17 tests/test_ipx_created_room_refresh.cpp -o /tmp/test_ipx_created_
 python3 -B tests/test_lobby_release_generation.py
 python3 -B tests/test_retired_glyph_batches.py
 ```
+
+### Cliente táctil y prueba de voz en la red local
+
+La compilación normal usa el perfil persistente de Glide3 para el juego y
+las salas. La build de las salas de `./build.sh --preview` usa MEMFS. Para
+probar IDBFS en un origen aislado, añade
+`?storageTestRoot=/nfs3-storage-test-r16-integration` y espera a **Saved locally**
+antes de cerrar. Abre la misma URL y el mismo perfil del navegador para
+comprobar la restauración del nombre.
+
+El servicio de salas sigue escuchando por loopback de forma predeterminada.
+Para una prueba en una LAN privada, proporciona la configuración TLS y TURN
+en un JSON externo al paquete. Los dispositivos deben confiar en el
+certificado de esa dirección. Ejemplo de configuración, con rutas de
+ejemplo para los archivos proporcionados por el operador
+
+```json
+{
+  "address": "192.168.1.10",
+  "httpsPort": 8083,
+  "turnPort": 7948,
+  "relayStart": 7952,
+  "relayEnd": 7967,
+  "certificate": "/path/to/certificate.pem",
+  "key": "/path/to/private-key.pem"
+}
+```
+
+```sh
+NFS_VOICE_LAN_CONFIG=/path/to/lan.json ./service start
+./service status
+./service stop
+```
+
+Abre la URL `lanRooms` impresa por el servicio. La señalización WebRTC se
+publica por el mismo HTTPS de las salas. LiveKit conserva su API de gestión
+en loopback. El TURN usa credenciales temporales y autoriza como destino
+la dirección del servidor. Reserva los puertos UDP de medios indicados en
+`settings.json`, el puerto TURN y su intervalo de reservas para el paquete.
+
+La validación de R16b en la preview de desarrollo registró voz en ambas
+direcciones con dos Safari en un Mac. Con TURN local, Safari seleccionó
+candidatos UDP reflejados de la LAN. La prueba de conversación con el paquete
+en un iPad requiere una comprobación en el dispositivo. Cerrar las dos pestañas
+durante una carrera es una prueba separada del Quit nativo.
+
+### Reversión de una prueba local
+
+Detén el paquete candidato con `./service stop` desde su propio directorio.
+El paquete anterior se vuelve a iniciar con `./service start` desde su
+directorio, si estaba detenido. Mantén el mismo origen del navegador para
+volver a usar su perfil persistente.

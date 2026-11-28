@@ -3,6 +3,9 @@
 #include <emscripten.h>
 #include <cstdio>
 #include "diagnostics.h"
+#ifdef NFS_GLIDE3_TOUCH_PREVIEW
+#include "touch_preview_bridge.h"
+#endif
 // Read-only scoped observer inserted reproducibly in this preview's native
 // movie blit. Does not replace its code, alter CPU state or publish pixels.
 struct Glide3MovieBlitTrace {
@@ -18,6 +21,9 @@ struct Glide3MovieBlitTrace {
     }
     uint32_t u(uint32_t p)const{return app->getMemory<uint32_t>(p);}
     ~Glide3MovieBlitTrace() {
+#ifdef NFS_GLIDE3_TOUCH_PREVIEW
+        glide3_touch::introFrame();
+#endif
         if(!report)return;uint32_t hash=2166136261u,nonblack=0;const uint32_t bytes=pitch*480;
         if(destination && bytes<=1280*720*2 && win32::MemMap::containsRange(destination,bytes))
             for(unsigned i=0;i<bytes;++i){const uint8_t b=app->getMemory<uint8_t>(destination+i);hash=(hash^b)*16777619u;nonblack+=b!=0;}

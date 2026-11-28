@@ -5,8 +5,8 @@ const { createHmac } = require('node:crypto');
 const { test } = require('node:test');
 const { createLobbyVoice } = require('../experiments/netipx1/voice/voice.cjs');
 
-async function setup() {
-  const config = { key: 'test-key', secret: 'test-secret', url: 'http://127.0.0.1:7880' };
+async function setup(options = {}) {
+  const config = { key: 'test-key', secret: 'test-secret', url: 'http://127.0.0.1:7880', ...options };
   const trace = [], removed = [];
   let up = true;
   const output = (client, packet) => trace.push({ client, ...JSON.parse(packet.subarray(2)) });
@@ -45,8 +45,33 @@ async function setup() {
     });
     return { room, a, b, c, d, roster, players };
   }
-  return { voice, trace, removed, send, claim, game, outage: async () => { up = false; await voice.refresh(); } };
+  return { voice, trace, removed, send, claim, game, output,
+    outage: async () => { up = false; await voice.refresh(); } };
 }
+
+test('room-wide Off revokes voice, declines late tickets, and rotates the lobby channel', async () => {
+  const { voice, trace, removed, send, claim, game, output } = await setup({ off: true });
+  const { room, a, b, roster } = game();
+  const oldGrants = [claim(a), claim(b)];
+  assert.equal(send(b, 2, 3).result, 'locked');
+  assert.equal(send(a, 2, 3).result, 'confirmed');
+  assert.deepEqual(removed, oldGrants.map(grant => ({channel: grant.video.room, identity: grant.sub})));
+  assert.equal(send(a, 1).state, 'off');
+  assert.equal(send(b, 1).state, 'off');
+  const late = {};
+  assert(voice.member(late, room, '020000000005', output));
+  assert.equal(trace.at(-1).state, 'off');
+  assert.equal(send(late, 1).state, 'off');
+  voice.leave(late);
+  assert.equal(send(a, 2, 0).result, 'confirmed');
+  const common = claim(a).video.room;
+  assert.notEqual(common, oldGrants[0].video.room);
+  assert.equal(claim(b).video.room, common);
+  assert.equal(send(a, 2, 3).result, 'confirmed');
+  assert(voice.startAccepted(room));
+  assert(voice.raceConfirmed(room, 'pursuit', roster));
+  assert.equal(send(a, 1).state, 'off');
+});
 
 test('Full is default and four roles share one channel in lobby and race', async () => {
   const { voice, trace, claim, game, send, removed } = await setup();

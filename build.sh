@@ -41,6 +41,8 @@ if ! (set +u; . "$NFS_EMSDK/emsdk_env.sh" >/dev/null && emcc --version | head -n
 fi
 [[ "${NFS_BUILD_JOBS:-4}" =~ ^[1-9][0-9]*$ ]] || die 'NFS_BUILD_JOBS must be a positive integer.'
 
+export NET_IPX_RELEASE_PERSISTENT=ON
+if [[ ${#preview[@]} -gt 0 ]]; then export NET_IPX_RELEASE_PERSISTENT=OFF; fi
 export NFS_VOICE_BUILD_TAG="disc-$(date -u +%Y%m%d%H%M%S)-$$"
 export NFS_VOICE_PREPARED="$root/local/$NFS_VOICE_BUILD_TAG"
 work="$NFS_VOICE_PREPARED"

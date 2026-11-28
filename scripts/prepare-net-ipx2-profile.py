@@ -246,6 +246,27 @@ def observe_receiver(source):
                                                      'netipx1::dispatchReceivedPacket(app, cpu);'))
 
 
+def bind_car_catalogue(source, pe):
+    if fingerprint(pe) != LAYOUT['binaries']['nfs3.exe']:
+        raise ValueError('IPX car catalogue requires the verified Modern executable')
+    script = PROJECT / 'experiments/netipx1/server-1b/build_simhts_probe.py'
+    read_pe = runpy.run_path(str(script))['pe_reader'](pe)
+    # The native descriptor and ID checks precede this progress-only test.
+    # Reuse the native "not locked" epilogue. The list builder subsequently
+    # applies class, mode and interceptor restrictions as usual.
+    for pc, encoding, prefix in (
+            (0x439c1d, '31c0', 'L_ipx_car_unlocked:\n'),
+            (0x439c3d, '833da8d26f0000',
+             '    if (netipx1::lobbyIgnoresCarProgress(app, cpu)) goto L_ipx_car_unlocked;\n'),
+            (0x43a789, '7425',
+             '    if (cpu.flags.zf) netipx1::refreshLobbyCarAppearance(app, cpu, cpu.edx);\n')):
+        marker = f'    // {pc:08x}  {encoding} '
+        if source.count(marker) != 1 or read_pe(pc, len(encoding) // 2).hex() != encoding:
+            raise ValueError(f'Unexpected native car availability boundary {pc:#x}')
+        source = source.replace(marker, prefix + marker)
+    return '#include "guest.h"\n' + source
+
+
 def bind_menu_mouse(source, pe):
     if fingerprint(pe) != LAYOUT['binaries']['nfs3.exe']:
         raise ValueError('Menu mouse requires the verified Modern executable')
@@ -279,6 +300,7 @@ def main():
     parser.add_argument('--ipx18a-grid-pe', type=Path)
     parser.add_argument('--ipx18b-native-lobby-pe', type=Path)
     parser.add_argument('--web-menu-mouse-pe', type=Path)
+    parser.add_argument('--ipx-car-catalogue-pe', type=Path)
     args = parser.parse_args()
     if args.ipx17d_traffic_pe and not args.ipx17b:
         parser.error('traffic storage requires the dedicated 17B profile')
@@ -295,6 +317,8 @@ def main():
     output = args.output.resolve()
     source = args.generation.resolve() / output.name
     profile_parts = ('nfs3hp.0.cpp', 'nfs3hp.29.cpp') if args.mc1_hp else ()
+    if args.ipx_car_catalogue_pe:
+        profile_parts += ('nfs3hp.10.cpp',)
     if args.mc1_wire:
         profile_parts += ('nfs3hp.7.cpp', 'nfs3hp.35.cpp', 'nfs3hp.36.cpp', 'nfs3hp.38.cpp', 'nfs3hp.48.cpp')
     if args.ipx16b:
@@ -393,6 +417,8 @@ def main():
         translation = patch_client(translation, unit, original)
     if args.web_menu_mouse_pe and output.name == 'nfs3hp.25.cpp':
         translation = bind_menu_mouse(translation, args.web_menu_mouse_pe)
+    if args.ipx_car_catalogue_pe and output.name == 'nfs3hp.10.cpp':
+        translation = bind_car_catalogue(translation, args.ipx_car_catalogue_pe)
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(translation)
 

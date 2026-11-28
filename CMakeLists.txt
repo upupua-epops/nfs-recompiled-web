@@ -485,9 +485,9 @@ function(add_game_exe name)
     if(NFS_NETIPX2 AND name STREQUAL "nfs3hp")
         find_package(Python3 COMPONENTS Interpreter REQUIRED)
         set(ipx_profile_script "${CMAKE_SOURCE_DIR}/scripts/prepare-net-ipx2-profile.py")
-        set(ipx_parts nfs3hp.11.cpp nfs3hp.15.cpp nfs3hp.21.cpp nfs3hp.25.cpp nfs3hp.27.cpp nfs3hp.30.cpp
+        set(ipx_parts nfs3hp.10.cpp nfs3hp.11.cpp nfs3hp.15.cpp nfs3hp.21.cpp nfs3hp.25.cpp nfs3hp.27.cpp nfs3hp.30.cpp
                                   nfs3hp.37.cpp nfs3hp.41.cpp nfs3hp.42.cpp nfs3hp.49.cpp nfs3hp.51.cpp)
-        set(menu_mouse_pe "${NFS3_WEB_DATA_DIR}/nfs3.exe")
+        set(ipx_frontend_pe "${NFS3_WEB_DATA_DIR}/nfs3.exe")
         set(menu_mouse_reader "${CMAKE_SOURCE_DIR}/experiments/netipx1/server-1b/build_simhts_probe.py")
         if(NFS_NETIPX_MC1_HP)
             list(APPEND ipx_parts nfs3hp.0.cpp nfs3hp.29.cpp)
@@ -563,9 +563,9 @@ function(add_game_exe name)
             add_custom_command(OUTPUT "${ipx_translation}"
                 COMMAND "${Python3_EXECUTABLE}" -B "${ipx_profile_script}"
                     "${game_disasm_dir}" "${ipx_translation}" ${mc1_arg}
-                    --web-menu-mouse-pe "${menu_mouse_pe}"
+                    --web-menu-mouse-pe "${ipx_frontend_pe}" --ipx-car-catalogue-pe "${ipx_frontend_pe}"
                 DEPENDS "${ipx_profile_script}" ${mc1_profile} "${CMAKE_SOURCE_DIR}/scripts/modern_inputs.py"
-                    "${menu_mouse_pe}" "${menu_mouse_reader}"
+                    "${ipx_frontend_pe}" "${menu_mouse_reader}"
                     "${game_disasm_dir}/${ipx_part}" "${game_disasm_dir}/generation-info.json"
                 VERBATIM)
             list(REMOVE_ITEM DISASM_SOURCES "${game_disasm_dir}/${ipx_part}")

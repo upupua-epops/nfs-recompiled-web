@@ -13,6 +13,8 @@ void dispatchReceivedPacket(win32::WinApplication*, x86::CPU&);
 bool requestRoomName(win32::WinApplication*, const x86::CPU&);
 bool requestRoomChoice(win32::WinApplication*, const x86::CPU&);
 bool selectNamedRoom(win32::WinApplication*, const x86::CPU&);
+bool lobbyIgnoresCarProgress(win32::WinApplication*, const x86::CPU&);
+void refreshLobbyCarAppearance(win32::WinApplication*, const x86::CPU&, unsigned car);
 #ifdef NFS_NETIPX18B_NATIVE_LOBBY
 bool confirmNativeRoomName(win32::WinApplication*, const x86::CPU&);
 class RoomDirectoryScope {

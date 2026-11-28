@@ -929,6 +929,28 @@ extern "C" EMSCRIPTEN_KEEPALIVE unsigned nfs_ipx_pop() {
     outgoing.pop_front();
     return browserBuffer.size;
 }
+
+bool lobbyIgnoresCarProgress(WinApplication* app, const x86::CPU& cpu) {
+    // EA's connected IPX frontend. The session or provider can remain set
+    // briefly on exit, so also require the current network menu topology.
+    if (cpu.terminate || !app->executionContextHeld(cpu) ||
+        app->getMemory<U>(0x55e71c) != 1 || app->getMemory<U>(0x7a22e0) != 3 ||
+        app->getMemory<U>(0x7a22e4) != 1)
+        return false;
+    const U topology = app->getMemory<U>(0x6fd3b0);
+    return topology >= 2 && topology <= 4;
+}
+
+void refreshLobbyCarAppearance(WinApplication* app, const x86::CPU& cpu, unsigned car) {
+    if (car >= 49 || !lobbyIgnoresCarProgress(app, cpu)) return;
+    // The catalogue caches both native menu colours before the lobby opens.
+    // Remove the reward-only grey when its availability query accepted the car.
+    for (const U table : {0x55506cu, 0x555214u}) {
+        auto colour = app->getMemory<U>(table + car * sizeof(U));
+        if (U(colour) == 0x908080) colour = 0xff649dfd;
+    }
+}
+
 extern "C" EMSCRIPTEN_KEEPALIVE void nfs_ipx_offline() {
     std::lock_guard<std::mutex> lock(mutex);
     online = false;

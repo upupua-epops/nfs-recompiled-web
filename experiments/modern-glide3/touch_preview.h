@@ -115,7 +115,9 @@ bool takeRoomChoiceSound() {
     return true;
 }
 
-LobbyRosterLayout::LobbyRosterLayout(win32::WinApplication& app, const x86::CPU& cpu, int x, int y) {
+LobbyRosterLayout::LobbyRosterLayout([[maybe_unused]] win32::WinApplication& app,
+                                     [[maybe_unused]] const x86::CPU& cpu,
+                                     [[maybe_unused]] int x, [[maybe_unused]] int y) {
     for (unsigned row = 0; row < rows.size(); ++row) rows[row] = row;
 #if defined(NFS_NETIPX18B_NATIVE_LOBBY) && defined(NFS_NETIPX16B)
     if (!netipx1::nativeRoomRosterActive(&app, cpu)) return;

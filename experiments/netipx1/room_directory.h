@@ -12,8 +12,9 @@ struct DirectoryRoom {
     std::array<uint8_t, 6> node;
     std::array<char, 12> name;
     std::array<uint8_t, 4> attributes;
+    uint8_t humans = 0, capacity = 0;
 };
-static_assert(sizeof(DirectoryRoom) == 38);
+static_assert(sizeof(DirectoryRoom) == 40);
 
 struct DirectorySnapshot {
     unsigned count = 0;

@@ -2,6 +2,7 @@
 
 #include "ipx17a_race_roster.h"
 #include "ipx17b_wire.h"
+#include "lobby_room_options.h"
 #include <algorithm>
 #include <array>
 #include <random>
@@ -23,12 +24,14 @@ inline unsigned gridPlayers(win32::WinApplication* app, const x86::CPU& cpu) {
     const unsigned traffic = word(app, 0x6fd528);
 #ifdef NFS_NETIPX17D_TRAFFIC_STORAGE
     if (traffic) {
-        // The dedicated Hometown constructor reserves separate
-        // traffic rows. Only the human rows occur in the native grid order.
-        return ipx17d::supportedTrafficPool(traffic) && !word(app, 0x6fd4e8) && !word(app, 0x6fd4ac) &&
-               !word(app, 0x6fd520) && !word(app, 0x6fd524) &&
-               players >= 2 && players == word(app, 0x6fd514) &&
-               cars <= ipx17d::capacity && cars == players + traffic ? players : 0;
+        // EA builds the grid for humans and rivals. The dedicated draw
+        // permutes only the human slots and leaves the AI slots intact.
+        const auto plan = netipx1::lobby_options::normalRacePlan(players,
+            word(app, netipx1::lobby_options::opponentCountOption), traffic);
+        return plan.canStart && plan.rivals == word(app, 0x6fd520) &&
+               !word(app, 0x6fd4e8) && !word(app, 0x6fd4ac) && !word(app, 0x6fd524) &&
+               players == word(app, 0x6fd514) &&
+               cars == players + plan.rivals + traffic ? players : 0;
     }
 #else
     if (traffic)

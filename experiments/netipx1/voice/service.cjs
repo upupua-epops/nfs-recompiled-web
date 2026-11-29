@@ -180,6 +180,10 @@ async function supervise(temporary, logs) {
       'port: ' + configuration.livekitHttpPort,
       'bind_addresses: [127.0.0.1]',
       ...livekitRtc(configuration.livekitUdpPort, lan),
+      ...(lan && process.env.NFS_VOICE_TRACE_ICE === '1' ? [
+        'logging:', '  component_levels:', '    pion.turn: debug',
+        '    transport.pion.tcp_mux: debug',
+      ] : []),
       'keys:',
       '  "' + key + '": "' + secret + '"',
       '',

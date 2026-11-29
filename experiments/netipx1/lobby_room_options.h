@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstdint>
+#include "ipx17d_traffic_layout.h"
 
 namespace netipx1::lobby_options {
 
@@ -18,7 +19,7 @@ constexpr uint32_t nativeTrafficOff = 0x6fd4e8;
 constexpr uint32_t classAddress = 0x6fd504;
 constexpr uint32_t opponentAddress = 0x6fd4d4;
 constexpr uint32_t opponentCountOption = 0x6fd4d0;
-constexpr unsigned aiTrafficIncompatible = 10;
+constexpr unsigned invalidRacePopulation = 10;
 constexpr std::array<uint32_t, 6> assists{
     0x6fd474, 0x6fd478, 0x6fd47c, 0x6fd480, 0x6fd484, 0x6fd488
 };
@@ -44,16 +45,16 @@ constexpr bool permitted(unsigned operation, unsigned value, unsigned mode) {
 
 struct NormalRacePlan {
     unsigned rivals;
+    bool valid;
     bool canStart;
-    bool trafficConflict;
 };
 
 constexpr NormalRacePlan normalRacePlan(unsigned humans, unsigned number, unsigned traffic) {
     if (humans == 0 || humans > 16 || number > 2) return {};
     const unsigned rivals = humans >= 8 || number == 0 ? 0 : number == 1 ? 1 : 8 - humans;
-    // The independent traffic constructor currently validates zero AI rivals.
-    const bool conflict = traffic && rivals;
-    return {rivals, !conflict && (humans >= 2 || rivals > 0), conflict};
+    const bool valid = ipx17d::supportedTrafficPool(traffic) &&
+        ipx17d::fitsVehiclePool(humans + rivals, traffic);
+    return {rivals, valid, valid && (humans >= 2 || rivals > 0)};
 }
 
 }

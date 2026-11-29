@@ -127,6 +127,7 @@ async function main() {
   const roomFrames = namedRooms ? createNamedRooms(service.start, log, {
     nativeOptions: process.env.NET_IPX_18B_ROOM_OPTIONS === '1', lobbyTraffic, roomRestart, voice,
     opponentNumber: manifest.touchLobbyR16 === true, directory: roomDirectory, directCreate: roomDirectory && manifest.netIpx1.directCreate === true,
+    playerCapacity: maxEndpoints - 1,
   })
     : hostKey ? createRoomFrames(hostKey, log, service?.start) : null;
   if (service) manifest.netIpx1.playerCreatesRoom = true;

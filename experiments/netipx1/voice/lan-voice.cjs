@@ -25,8 +25,11 @@ function livekitRtc(udp, lan) {
   const address = lan?.address ?? '127.0.0.1';
   return [
     'rtc:', '  use_external_ip: false', '  node_ip: ' + address, '  udp_port: ' + udp,
-    '  tcp_port: 0', '  enable_loopback_candidate: true', '  ips:',
-    '    includes: [127.0.0.0/8' + (lan ? ', ' + address + '/32' : '') + ']',
+    '  tcp_port: ' + (lan ? udp : 0), ...(lan ? ['  use_ice_lite: false'] : []),
+    // TURN permissions use the announced peer address. In LAN mode a
+    // second media socket on loopback can send from a different address.
+    '  enable_loopback_candidate: ' + !lan, '  ips:',
+    '    includes: [' + (lan ? address + '/32' : '127.0.0.0/8') + ']',
     ...(lan ? ['turn:', '  enabled: true', '  bind_addresses: [' + address + ']',
       '  udp_port: ' + lan.turnPort, '  relay_range_start: ' + lan.relayStart,
       '  relay_range_end: ' + lan.relayEnd, '  per_user_relay_allocation_limit: 4',

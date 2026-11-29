@@ -228,12 +228,23 @@ function bindNfsLoading(document) {
   };
 }
 
-function bindNfsNativeName(window, document, canvas, module, ready) {
+function bindNfsNativeName(window, document, canvas, module, ready, log = () => {}) {
+  const form = document.querySelector('#native-name-form');
   const input = document.querySelector('#native-name');
+  const buttons = Array.from(form.querySelectorAll('[data-name-action]'));
   let view = null;
   let editing = false;
   let composing = false;
   let pending = false;
+  let deferred;
+  let press;
+
+  function bounds(element, [x, y, right, bottom]) {
+    element.style.left = `${100 * x / 640}%`;
+    element.style.top = `${100 * y / 480}%`;
+    element.style.width = `${100 * (right - x) / 640}%`;
+    element.style.height = `${100 * (bottom - y) / 480}%`;
+  }
 
   function read() {
     if (!ready() || !module._nfs_touch_name_view) return null;
@@ -252,29 +263,43 @@ function bindNfsNativeName(window, document, canvas, module, ready) {
     if (document.activeElement === input) canvas.focus({preventScroll: true});
     input.removeAttribute('data-editing');
     editing = composing = pending = false;
+    deferred = press = undefined;
   }
   function render() {
     const next = read();
     if (next?.token !== view?.token || pending && !next?.busy) reset();
     view = next;
     input.hidden = !view || pending;
+    for (const [i, button] of buttons.entries()) {
+      const rect = view?.buttons.slice(i * 4, i * 4 + 4);
+      button.hidden = !rect || (!editing && !pending) || rect[2] <= rect[0] || rect[3] <= rect[1];
+      if (!button.hidden) bounds(button, rect);
+    }
     if (view) {
-      const [x, y, right, bottom] = view.field;
-      input.style.left = `${100 * x / 640}%`;
-      input.style.top = `${100 * y / 480}%`;
-      input.style.width = `${100 * (right - x) / 640}%`;
-      input.style.height = `${100 * (bottom - y) / 480}%`;
+      bounds(input, view.field);
       input.maxLength = view.limit;
       input.setAttribute('aria-label', view.kind === 2 ? 'Room name' : 'Player name');
       if (!editing && input.value !== view.text) input.value = view.text;
     }
     window.requestAnimationFrame(render);
   }
-  function action(cancel) {
-    if (!view || pending || (!cancel && composing)) return;
+  function action(cancel, origin) {
+    if (!view || pending) return;
+    const current = read();
+    if (current?.token !== view.token || current.busy) return;
+    if (!cancel && composing) {
+      if (origin === 'dialog-button' || origin === 'canvas-button') {
+        deferred = {token: current.token, origin};
+        input.blur();
+      }
+      return;
+    }
+    deferred = undefined;
     const value = cancel ? [] : Array.from(input.value, c => c.charCodeAt(0)).filter(c => c >= 32 && c <= 255).slice(0, view.limit);
     module.HEAPU8.set(value, module._nfs_touch_name_buffer());
     if (!module._nfs_touch_name_action(view.token, cancel ? 2 : 1, value.length)) return;
+    if (view.kind === 2) log('[touch-room-name]', view.token, origin,
+      cancel ? 'cancel' : 'confirm', cancel ? '' : JSON.stringify(String.fromCharCode(...value)));
     pending = true;
     canvas.focus({preventScroll: true});
     input.hidden = true;
@@ -285,20 +310,62 @@ function bindNfsNativeName(window, document, canvas, module, ready) {
     input.setAttribute('data-editing', '');
     editing = true;
   });
+  input.addEventListener('input', () => {
+    if (view && !pending) editing = true;
+  });
   input.addEventListener('compositionstart', () => { composing = true; });
-  input.addEventListener('compositionend', () => { composing = false; });
+  input.addEventListener('compositionend', () => {
+    composing = false;
+    const confirmation = deferred;
+    if (confirmation) window.setTimeout(() => {
+      if (deferred === confirmation && read()?.token === confirmation.token)
+        action(false, confirmation.origin);
+    }, 0);
+  });
+  input.addEventListener('beforeinput', event => {
+    if (event.inputType !== 'insertLineBreak' && event.inputType !== 'insertParagraph') return;
+    event.preventDefault();
+    action(false, 'input-done');
+  });
   for (const type of ['keydown', 'keypress', 'keyup']) window.addEventListener(type, event => {
     if (event.target !== input) return;
     event.stopImmediatePropagation();
     if (type !== 'keydown' || event.isComposing || composing) return;
     if (event.key === 'Enter' || event.key === 'Escape') {
       event.preventDefault();
-      action(event.key === 'Escape');
+      action(event.key === 'Escape', 'key');
     }
   }, true);
-  document.querySelector('#native-name-form').addEventListener('submit', event => {
+  for (const button of buttons) {
+    button.addEventListener('pointerdown', event => {
+      if (event.isPrimary === false || event.button !== 0 || !view) return;
+      event.preventDefault();
+      press = {button, pointer: event.pointerId, token: view.token};
+      button.setPointerCapture?.(event.pointerId);
+    });
+    button.addEventListener('pointercancel', event => {
+      if (press?.pointer === event.pointerId) press = undefined;
+    });
+    button.addEventListener('pointerup', event => {
+      if (press?.button !== button || press.pointer !== event.pointerId) return;
+      const {token} = press;
+      press = undefined;
+      const rect = button.getBoundingClientRect();
+      if (view?.token === token && event.clientX >= rect.left && event.clientX < rect.right &&
+          event.clientY >= rect.top && event.clientY < rect.bottom) {
+        event.preventDefault();
+        action(button.dataset.nameAction === 'cancel', 'dialog-button');
+      }
+    });
+    button.addEventListener('click', event => {
+      if (event.detail === 0 && button.type === 'submit') return; // Implicit form submission.
+      event.preventDefault();
+      action(button.dataset.nameAction === 'cancel', 'dialog-button');
+    });
+  }
+  form.addEventListener('submit', event => {
     event.preventDefault();
-    action(false);
+    action(false, 'form-done');
   });
   window.requestAnimationFrame(render);
   return (x, y) => {
@@ -307,7 +374,7 @@ function bindNfsNativeName(window, document, canvas, module, ready) {
     for (let i = 0; i < 2; ++i) {
       const [left, top, right, bottom] = view.buttons.slice(i * 4, i * 4 + 4);
       if (x >= left && x < right && y >= top && y < bottom) {
-        action(i === 1);
+        action(i === 1, 'canvas-button');
         return true;
       }
     }

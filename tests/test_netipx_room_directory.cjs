@@ -16,7 +16,7 @@ test('directory requires an admitted live HOST and preserves identity across nam
   const router = createNamedRooms((owner, settings) => new Promise(resolve => {
     launch.push({owner, settings, resolve});
   }), () => {}, {directory: true});
-  const peers = new Map(['ownerA','ownerB','hostA','hostB','hostC'].map((name,index) =>
+  const peers = new Map(['ownerA','ownerB','hostA','hostB','hostC','guest','observer'].map((name,index) =>
     [name,{id:'02000000000'+(index+1)}]));
   const id = socket => peers.get(socket).id;
   const send = (socket, packet) => router.receive(socket, packet, peers, () => {});
@@ -51,6 +51,32 @@ test('directory requires an admitted live HOST and preserves identity across nam
   const a = await create('ownerA','hostA','Alpha',[1,2,3,4]);
   const b = await create('ownerB','hostB','Bravo',[5,6,7,8]);
   assert.deepEqual(router.listRooms(),[a,b]);
+  assert.deepEqual([a.humans,a.capacity],[1,16]);
+  const join = Buffer.alloc(151);
+  node(id('hostA')).copy(join,0);
+  join.writeUInt16BE(0x4000,6);
+  join.writeUInt16BE(0x4000,8);
+  join.writeUInt32BE(0xea616464,11);
+  join.writeUInt32BE(3,15);
+  node(id('hostA')).copy(join,23);
+  node(id('guest')).copy(join,59);
+  router.beforeNative('guest',join,peers,()=>{});
+  assert.deepEqual(router.listRooms(a.id),[a], 'a pending Join holds a slot without raising the count');
+  const accepted = Buffer.alloc(47);
+  accepted.writeUInt16BE(0x4000,6);
+  accepted.writeUInt16BE(0x4000,8);
+  accepted.writeUInt32BE(0xea727370,11);
+  accepted.writeUInt32BE(3,15);
+  accepted.writeUInt32BE(1,39);
+  assert(router.allowNative('hostA','guest',accepted));
+  assert.deepEqual(router.listRooms(a.id),[{...a,humans:2}]);
+  const leave = Buffer.alloc(15);
+  leave.writeUInt16BE(0x4000,6);
+  leave.writeUInt16BE(0x4000,8);
+  leave.writeUInt32BE(0xea6f7574,11);
+  assert(router.allowNative('hostA','guest',leave));
+  await flush();
+  assert.deepEqual(router.listRooms(a.id),[a]);
   send('hostA',control(20,8,5,node(id('ownerA'))));
   assert.deepEqual(router.listRooms(),[b]);
   assert.deepEqual(router.listRooms(a.id),[]);

@@ -244,6 +244,7 @@ function createIpxRoomControls(module, toolbar, log, playerCreatesRoom = false, 
       }
       const id = request(5, 0, Array.from(name, c => c.charCodeAt(0)));
       if (id) {
+        log('[room-create-name]', attempt, id, JSON.stringify(name));
         create.disabled = true;
         if (attempt) pendingCreate = {attempt, id, name};
       } else if (attempt) module._nfs_ipx17d_cancel_created_room(attempt);
@@ -381,7 +382,7 @@ function createIpxRoomControls(module, toolbar, log, playerCreatesRoom = false, 
         if (!assigned || bytes[3] !== assigned.id || bytes[4] ||
             formatNode(bytes.subarray(5, 11)) !== assigned.node ||
             formatNode(bytes.subarray(11)) !== assigned.roomId) return;
-        const room = new Uint8Array(38);
+        const room = new Uint8Array(40);
         room.set(bytes.subarray(11), 0);
         room.set(bytes.subarray(5, 11), 16);
         room.set(new TextEncoder().encode(assigned.name), 22);
@@ -460,11 +461,11 @@ function createIpxRoomControls(module, toolbar, log, playerCreatesRoom = false, 
       const interceptorRequired = result === 7 || result === 9
         ? 'Open Player Car in the game, choose an interceptor, then select Ready to Race.'
         : result === 8 ? 'Each player must choose an interceptor in Player Car before you can start.' : '';
-      const trafficConflict = 'Set Traffic to Off or Opponent Car to None to start this race.';
+      const invalidRacePopulation = 'The selected race configuration exceeds the supported vehicle limits.';
       if (bytes[2] === 17) {
         if (!creatorStatus(result)) choices?.close();
         if (choices?.startNote) {
-          choices.startNote.textContent = result === 10 ? trafficConflict : '';
+          choices.startNote.textContent = result === 10 ? invalidRacePopulation : '';
           choices.startNote.hidden = result !== 10;
         }
         panel.hidden = !playerCreatesRoom && (result === 0 || result === 3);
@@ -472,7 +473,7 @@ function createIpxRoomControls(module, toolbar, log, playerCreatesRoom = false, 
         setSettingsAvailability(creatorStatus(result), result === 4);
         if (nativeSettings && !racing) module._nfs_ipx18b_lobby_status(result);
         if (result !== lastStatus) {
-          status.textContent = interceptorRequired || (result === 10 ? trafficConflict : result === 0 ? 'Join the race room through Games Available.' : result === 1 ? 'Only the room creator can change settings.'
+          status.textContent = interceptorRequired || (result === 10 ? invalidRacePopulation : result === 0 ? 'Join the race room through Games Available.' : result === 1 ? 'Only the room creator can change settings.'
             : result === 4 ? 'Ready to start.' : 'Waiting for players to be ready.');
           lastStatus = result;
         }

@@ -75,6 +75,8 @@ arranque y apagado de una prueba de juego entre equipos.
 node --test tests/test_netipx_livekit_*.cjs tests/test_netipx17a_room_frames.cjs tests/test_netipx17d_named_rooms.cjs
 node --test tests/test_netipx_voice_package.cjs
 node --test tests/test_netipx_room_directory.cjs tests/test_netipx18a_room_controls.cjs
+node --test tests/test_web_native_room_name.cjs tests/test_web_touch_controls.cjs
+c++ -std=c++17 -fsyntax-only tests/dedicated-ipx/test-normal-race-plan.cpp
 c++ -std=c++17 tests/test_ipx_created_room_refresh.cpp -o /tmp/test_ipx_created_room_refresh
 /tmp/test_ipx_created_room_refresh
 python3 -B tests/test_lobby_release_generation.py
@@ -117,14 +119,28 @@ NFS_VOICE_LAN_CONFIG=/path/to/lan.json ./service start
 Abre la URL `lanRooms` impresa por el servicio. La señalización WebRTC se
 publica por el mismo HTTPS de las salas. LiveKit conserva su API de gestión
 en loopback. El TURN usa credenciales temporales y autoriza como destino
-la dirección del servidor. Reserva los puertos UDP de medios indicados en
-`settings.json`, el puerto TURN y su intervalo de reservas para el paquete.
+la dirección del servidor. En modo LAN, LiveKit limita candidatos y sockets
+de medios a la dirección anunciada. Reserva el puerto de medios de
+`settings.json` para UDP y TCP, el puerto UDP de TURN y su intervalo de reservas.
+El volumen de escucha va de 0 a 100 %. El deslizador queda debajo del juego y
+conserva su nivel al silenciar la escucha o al cambiar de canal.
 
 La validación de R16b en la preview de desarrollo registró voz en ambas
 direcciones con dos Safari en un Mac. Con TURN local, Safari seleccionó
 candidatos UDP reflejados de la LAN. La prueba de conversación con el paquete
 en un iPad requiere una comprobación en el dispositivo. Cerrar las dos pestañas
 durante una carrera es una prueba separada del Quit nativo.
+
+Para probar el teclado del iPad, edita el nombre en **Create Game** y confirma
+con **OK** mientras el campo sigue enfocado. Desde otro navegador, comprueba
+el nombre exacto en **Games Available**. Repite con **Done** tras cerrar la
+primera sala. Comprueba que el nombre del piloto se conserva.
+
+En **Single Race** dedicado, **Full Grid** completa hasta ocho pilotos con
+rivales IA y deja disponibles las 16 plazas humanas. Con **None**, el mínimo
+sigue siendo de dos humanos. El cupo de tráfico de Hometown es independiente.
+En **Rush Hour**, dos humanos con **Full Grid** cargan seis rivales y 40
+coches de tráfico. El HOST dedicado y la IA quedan fuera del recuento de vacancia.
 
 ### Reversión de una prueba local
 

@@ -15,7 +15,7 @@ function isNative(packet, size, kind, source = gamePort, destination = gamePort)
 }
 
 function createNamedRooms(startHost, log, options = {}) {
-  const { voice, directory = false, directCreate = false } = options;
+  const { voice, directory = false, directCreate = false, playerCapacity = 16 } = options;
   const rooms = new Map();
   const bySocket = new Map();
   const byNode = new Map();
@@ -102,14 +102,16 @@ function createNamedRooms(startHost, log, options = {}) {
 
   function joinable(room) {
     return Boolean(room?.host && room.admitted && (room.description || room.creatorReady) &&
-      room.frames.joinable() && room.members.size < 17);
+      room.frames.joinable() && room.members.size - 1 < playerCapacity);
   }
 
   return {
     listRooms(id) {
       return [...rooms.values()].filter(room => (!id || id === room.id) && joinable(room))
         .map(room => ({id: room.id, name: room.name, host: room.hostNode,
-          attributes: room.description ?? [0, 0, 0, 0]}));
+          attributes: room.description ?? [0, 0, 0, 0],
+          humans: [...room.members].filter(socket => socket !== room.host && !pending.has(socket)).length,
+          capacity: playerCapacity}));
     },
     receive(client, packet, peers, output) {
       if (voice && peers.has(client) && packet[0] === 0x17 && packet[1] === 0x42) {
@@ -230,6 +232,16 @@ function createNamedRooms(startHost, log, options = {}) {
             if (status === 1) pending.delete(destination);
             else detach(destination);
           }
+        }
+        if (allowed && directory && source === from.host && destination !== from.host && !lease &&
+            from.frames.joinable() && isNative(packet, 4, 0xea6f7574)) {
+          // EA's HOST sends OUT to the retiring lobby peer. Forward it through
+          // the existing route before releasing the associated reservation.
+          queueMicrotask(() => {
+            if (bySocket.get(destination) !== from || pending.has(destination)) return;
+            detach(destination);
+            log({event: 'room-lobby-member-retired', host: from.hostNode});
+          });
         }
         return allowed;
       }

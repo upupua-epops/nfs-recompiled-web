@@ -29,6 +29,8 @@ private:
 bool useRoomDirectory(win32::WinApplication*, const x86::CPU&);
 bool roomDirectoryReady(win32::WinApplication*, const x86::CPU&);
 unsigned roomDirectoryEmptyText(win32::WinApplication*, unsigned original);
+unsigned roomDirectoryRowLabel(win32::WinApplication*, unsigned widget, unsigned index, unsigned original);
+void restoreRoomDirectorySelection(win32::WinApplication*, unsigned widget);
 void leaveRoomDirectory();
 bool createdRoomRefreshDue(win32::WinApplication*, const x86::CPU&);
 void createdRoomSearchEntered(win32::WinApplication*, const x86::CPU&);

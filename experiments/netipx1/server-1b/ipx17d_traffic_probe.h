@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include "../ipx17a_race_roster.h"
 #include "../ipx_hot_pursuit_policy.h"
+#include "../lobby_room_options.h"
 
 namespace ipx17d {
 inline std::atomic<unsigned> configuredTrafficPool{0};
@@ -91,23 +92,29 @@ inline void applyTrafficConstructorLimit(win32::WinApplication* app, x86::CPU& c
 
     // EA clears the count before branching around traffic construction for Off.
     const auto next = get(uint32_t(cpu.ebp) - 4);
+    const auto rivals = get(0x6fd520);
+    const auto number = get(netipx1::lobby_options::opponentCountOption);
+    const auto trafficPool = configuredTrafficPool.load(std::memory_order_relaxed);
+    const auto plan = netipx1::lobby_options::normalRacePlan(humans, number, trafficPool);
     const bool stage = component ? humans == 2 :
         humans != 0 && ipx17a::raceRoster(app, cpu).players == humans;
-    if (!stage || next != humans || cpu.ebx || cpu.edi || get(0x6fd520) ||
+    const bool rivalCountMatches = component || lobbyCapacity != ipx16b::dedicatedMachines
+        ? rivals == 0 : plan.canStart && rivals == plan.rivals;
+    if (!stage || !rivalCountMatches || next != humans + rivals || uint32_t(cpu.ebx) != rivals || cpu.edi ||
         get(0x6fd524) || get(0x6fd4ac) || get(0x6fd3b8) || get(0x6fd4e8)) {
-        std::fputs("[traffic-layout-overflow] Hometown Single Race constructor mismatch\n", stderr);
+        std::fprintf(stderr, "[traffic-layout-overflow] pc=473e2e humans=%u rivals=%u number=%u next=%u traffic=%u\n",
+                     humans, rivals, number, next, trafficPool);
         std::abort();
     }
 
-    const auto trafficPool = configuredTrafficPool.load(std::memory_order_relaxed);
     if (!supportedTrafficPool(trafficPool) || !trafficPool || humans > ipx16b::playerCapacity ||
         !fitsVehiclePool(next, trafficPool) || !win32::MemMap::containsRange(arenaBase, arenaSize)) {
         std::fprintf(stderr, "[traffic-layout-overflow] pc=473e2e humans=%u traffic=%u capacity=%u\n",
                      humans, trafficPool, capacity);
         std::abort();
     }
-    std::printf("[traffic-constructor] stock=%d independent=%u humans=%u machine=%u\n",
-                int32_t(cpu.edx), trafficPool, humans,
+    std::printf("[traffic-constructor] stock=%d independent=%u humans=%u rivals=%u total=%u machine=%u\n",
+                int32_t(cpu.edx), trafficPool, humans, rivals, next + trafficPool,
                 unsigned(app->getMemory<uint16_t>(0x7a2278)));
     cpu.edx = trafficPool;
 }

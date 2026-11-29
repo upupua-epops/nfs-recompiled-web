@@ -31,6 +31,11 @@ def instrument(source, part, read_pe):
             '        cpu.esp -= 4;\n        sub_49e3d0(app, cpu);\n'
             '        if (cpu.terminate) return;\n    }\n'))
         edit(0x43f2fc, '8b5670', '    cpu.eax = netipx1::roomDirectoryEmptyText(app, cpu.eax);\n')
+        edit(0x43f2c3, '891cc1', original=(
+            '    app->getMemory<x86::reg32>(cpu.ecx + cpu.eax * 8) = cpu.ebx;\n',
+            '    app->getMemory<x86::reg32>(cpu.ecx + cpu.eax * 8) =\n'
+            '        netipx1::roomDirectoryRowLabel(app, cpu.esi, cpu.eax, cpu.ebx);\n'))
+        edit(0x43f308, '89f0', '    netipx1::restoreRoomDirectorySelection(app, cpu.esi);\n')
         edit(0x43f220, '53', '    netipx1::createdRoomSearchEntered(app, cpu);\n')
         edit(0x440960, '55', '    netipx1::leaveCreatedRoomMenu();\n' '    netipx1::leaveRoomDirectory();\n')
         edit(0x440829, '7e26', original=(

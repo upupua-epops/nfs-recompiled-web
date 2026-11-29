@@ -764,8 +764,8 @@ bool pollCreatorControl(win32::WinApplication* app, x86::CPU& cpu,
 #endif
         if (isCreator && !start) {
 #ifdef NFS_NETIPX_TOUCH_ROOM_AI
-            if (normalRoom && normalPlan.trafficConflict && (request.op == 1 || request.op == 4)) {
-                replyRoomRequest(request, netipx1::lobby_options::aiTrafficIncompatible);
+            if (normalRoom && !normalPlan.valid && (request.op == 1 || request.op == 4)) {
+                replyRoomRequest(request, netipx1::lobby_options::invalidRacePopulation);
                 continue;
             }
 #endif

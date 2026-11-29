@@ -36,16 +36,19 @@ function installRoomDirectory(module, toolbar, log) {
     try {
       const {rooms} = await get(directory);
       if (!Array.isArray(rooms) || rooms.length > 2 || !rooms.every(valid) ||
+          !rooms.every(room => Number.isInteger(room.humans) && Number.isInteger(room.capacity) &&
+            room.humans >= 0 && room.humans <= room.capacity && room.capacity <= 16 && room.capacity > 0) ||
           new Set(rooms.map(room => room.id)).size !== rooms.length ||
           new Set(rooms.map(room => room.host)).size !== rooms.length)
         throw Error('Invalid room directory');
       const buffer = module._nfs_ipx_directory_buffer();
       rooms.forEach((room, index) => {
-        const slot = new Uint8Array(38);
+        const slot = new Uint8Array(40);
         slot.set(bytes(room.id), 0);
         slot.set(bytes(room.host), 16);
         slot.set(new TextEncoder().encode(room.name), 22);
         slot.set(room.attributes, 34);
+        slot.set([room.humans, room.capacity], 38);
         module.HEAPU8.set(slot, buffer + index * slot.length);
       });
       if (module._nfs_ipx_directory_result(generation, rooms.length)) {

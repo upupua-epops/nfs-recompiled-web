@@ -184,6 +184,7 @@ std::mutex directoryMutex;
 DirectorySnapshot directoryInbox{}, directoryView{};
 std::array<DirectoryRoom, 2> directoryInput{};
 uint32_t directoryGeneration = 0, directoryTicket = 0, outstandingDirectoryJoin = 0;
+int directorySelectedRow = -1;
 uint64_t requestedDirectoryNode = 0, verifiedDirectoryNode = 0;
 bool directoryMenu = false, directoryCreating = false;
 bool directoryWaiting = false, directoryReady = false;
@@ -1112,6 +1113,8 @@ extern "C" EMSCRIPTEN_KEEPALIVE unsigned nfs_ipx_directory_result(unsigned gener
 static void invalidateRoomDirectory(bool creating) {
     std::lock_guard<std::mutex> lock(directoryMutex);
     directoryMenu = directoryWaiting = directoryReady = false;
+    directorySelectedRow = -1;
+    directoryView = {};
     outstandingDirectoryJoin = 0;
     verifiedDirectoryNode = 0;
     directoryCreating = creating;
@@ -1168,13 +1171,26 @@ bool useRoomDirectory(WinApplication* app, const x86::CPU& cpu) {
 
     DirectorySnapshot snapshot;
     bool published = false;
+    const auto list = namedRoomList(app);
+    const auto selected = list.count ? app->getMemory<U>(list.widget + 0x4c) : list.count;
     {
         std::lock_guard<std::mutex> lock(directoryMutex);
         directoryMenu = true;
+        directorySelectedRow = -1;
+        const auto previous = selected < list.count && selected < directoryView.count &&
+            namedRoomNode(app, list.rows + selected * NamedRoomList::stride) == directoryNode(directoryView.rooms[selected])
+            ? directoryView.rooms[selected].id : std::array<uint8_t, 16>{};
         if (directoryReady) {
-            directoryView = directoryInbox;
+            if (!directoryInbox.failed || !directoryView.count) directoryView = directoryInbox;
             published = true;
-            directoryPresentation = directoryView.failed ? DirectoryPresentation::Error : DirectoryPresentation::Listed;
+            directoryPresentation = directoryInbox.failed ? DirectoryPresentation::Error : DirectoryPresentation::Listed;
+            const auto end = directoryView.rooms.begin() + directoryView.count;
+            auto stillListed = [&](uint64_t node) {
+                return std::any_of(directoryView.rooms.begin(), end,
+                    [&](const DirectoryRoom& room) { return directoryNode(room) == node; });
+            };
+            if (outstandingDirectoryJoin && !stillListed(requestedDirectoryNode)) outstandingDirectoryJoin = 0;
+            if (verifiedDirectoryNode && !stillListed(verifiedDirectoryNode)) verifiedDirectoryNode = 0;
             directoryReady = false;
         } else {
             if (!directoryWaiting) {
@@ -1182,12 +1198,12 @@ bool useRoomDirectory(WinApplication* app, const x86::CPU& cpu) {
                 request = directoryGeneration;
                 directoryWaiting = true;
             }
-            directoryView = {};
-            directoryPresentation = DirectoryPresentation::Waiting;
-            outstandingDirectoryJoin = 0;
-            verifiedDirectoryNode = 0;
+            if (directoryPresentation == DirectoryPresentation::Native)
+                directoryPresentation = DirectoryPresentation::Waiting;
         }
         snapshot = directoryView;
+        for (unsigned i = 0; i < snapshot.count; ++i)
+            if (previous == snapshot.rooms[i].id) directorySelectedRow = int(i);
     }
     app->getMemory<uint16_t>(countAddress) = uint16_t(snapshot.count);
     for (unsigned i = 0; i < snapshot.count; ++i) {
@@ -1201,6 +1217,29 @@ bool useRoomDirectory(WinApplication* app, const x86::CPU& cpu) {
                     snapshot.count, snapshot.failed, emscripten_get_now());
     }
     return true;
+}
+
+unsigned roomDirectoryRowLabel(WinApplication* app, U widget, U index, U original) {
+    constexpr U labels = 0x79fce0 + 3*NamedRoomList::stride;
+    constexpr unsigned labelSize = 24;
+    if (!directoryEnabled.load() || widget != app->getMemory<U>(0x5556c8)) return original;
+    std::lock_guard<std::mutex> lock(directoryMutex);
+    if (!directoryMenu || directoryCreating || index >= directoryView.count ||
+        original != 0x79fce0 + index * NamedRoomList::stride ||
+        !range(labels, labelSize * directoryView.rooms.size())) return original;
+    const auto& room = directoryView.rooms[index];
+    const U label = labels + index * labelSize;
+    std::snprintf(reinterpret_cast<char*>(memory(app, label)), labelSize, "%.11s    %u/%u",
+                  room.name.data(), unsigned(room.humans), unsigned(room.capacity));
+    return label;
+}
+
+void restoreRoomDirectorySelection(WinApplication* app, U widget) {
+    if (!directoryEnabled.load() || widget != app->getMemory<U>(0x5556c8) || !range(widget, 0x50)) return;
+    std::lock_guard<std::mutex> lock(directoryMutex);
+    if (directorySelectedRow < 0 || directoryCreating) return;
+    app->getMemory<U>(widget + 0x44) = unsigned(directorySelectedRow);
+    app->getMemory<U>(widget + 0x4c) = unsigned(directorySelectedRow);
 }
 
 unsigned roomDirectoryEmptyText(WinApplication* app, U original) {
@@ -1468,7 +1507,7 @@ static bool namedRoomLobby(WinApplication* app, const x86::CPU& cpu) {
 static bool nativeRoomOwner() {
     const unsigned status = nativeRoomStatus.load(std::memory_order_relaxed);
 #ifdef NFS_GLIDE3_TOUCH_PREVIEW
-    if (status == lobby_options::aiTrafficIncompatible) return true;
+    if (status == lobby_options::invalidRacePopulation) return true;
 #endif
     return status == 2 || status == 4 || status == 7 || status == 8;
 }

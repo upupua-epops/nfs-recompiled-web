@@ -220,7 +220,9 @@ los dos clientes; `release.json` fija commit, recursos y runtime. FullHD es el
 perfil por defecto. Con las colecciones completas, `assets/game/vehicle-addons.json`
 debe contener 49 entradas `newCars` y 38 `vehicles`; el catálogo EA enumera 65
 registros, incluido `knoc`, que sigue siendo interno. Los cinco pools son
-0/8/16/24/40, con las modalidades originales de EA.
+0/8/16/24/40, con las modalidades originales de EA. En MAIN elige «One Player
+traffic» antes de pulsar Start; después de iniciar queda fijado para esa sesión.
+En una sala IPX, el creador edita Traffic antes de marcar Ready.
 
 El SDK, la venv y las descargas de runtime viven en `.build-tools/`; los puertos
 SDL y bibliotecas generadas, en `local/dedicated-ipx/`. No se requiere un SDK

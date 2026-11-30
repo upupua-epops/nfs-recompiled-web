@@ -2,6 +2,7 @@
 
 #include "../ipx17d_traffic_layout.h"
 #include "ipx17a_role_boundary.h"
+#include "ipx17a_observation_policy.h"
 #include <emscripten/emscripten.h>
 #ifdef NFS_NETIPX17C_TRACE
 #include "ipx17c_clock_trace.h"
@@ -381,7 +382,7 @@ inline bool observeActiveWorld(win32::WinApplication* app, const x86::CPU& cpu) 
                     mirror.passes, (unsigned long long)mirror.micros, (unsigned long long)mirror.maxMicros,
                     other.passes, (unsigned long long)other.micros, (unsigned long long)other.maxMicros);
     }
-    return now - hostClock.goAt >= (wide || observeLastRaceQuit ? 85000 : 22000);
+    return activeWorldObservationExpired(now - hostClock.goAt, wide || observeLastRaceQuit, expireRaceVacancy);
 }
 
 #ifdef NFS_NETIPX17C_TRACE

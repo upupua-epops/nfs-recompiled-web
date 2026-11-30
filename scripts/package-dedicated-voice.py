@@ -102,6 +102,14 @@ def main():
     copy_artifacts(build / f'main-{version}', destination / 'main', revision)
     copy_artifacts(build / f'ipx17b-client-{version}', destination / 'build/ipx17b-client-release',
                    revision, destination / 'main/nfs3hp.data')
+    addon_file = args.resources / 'game/vehicle-addons.json'
+    if addon_file.is_file():
+        addon = read(addon_file)
+        for folder in ('main', 'build/ipx17b-client-release'):
+            file = destination / folder / 'build-info.json'
+            manifest = read(file)
+            manifest['vehicleDataSha256'] = addon['sha256']
+            write(file, manifest)
     host = destination / 'build/ipx17b-host-release'
     host.mkdir()
     for name in ('simhts_probe.js', 'simhts_probe.wasm'):
@@ -121,6 +129,8 @@ def main():
         shutil.copy2(args.runtime / 'licenses' / name, destination / 'licenses' / name)
     for name in ('game', 'hometown'):
         shutil.copytree(args.resources / name, destination / 'assets' / name)
+    if (args.resources / 'track-stock').is_dir():
+        shutil.copytree(args.resources / 'track-stock', destination / 'assets/track-stock')
     write(destination / 'settings.json', {
         'mainPort': (args.preview_main_port or (8016 if args.build_tag else 8014)) if args.preview else 8001,
         'roomsPort': (8081 if args.build_tag else 8079) if args.preview else 8074,

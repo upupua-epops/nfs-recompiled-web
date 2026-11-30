@@ -23,7 +23,7 @@ struct Population {
 };
 
 constexpr bool supportedTraffic(unsigned traffic) {
-    return traffic == 0 || traffic == ipx17d::hometownRushHourLimit;
+    return ipx17d::supportedTrafficPool(traffic);
 }
 
 // The native runner and police allowances are independent of traffic.

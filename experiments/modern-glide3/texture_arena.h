@@ -15,6 +15,7 @@ class TextureArena {
     uint32_t m_budget;
     std::map<uint32_t,uint32_t> m_ranges;
 public:
+    static constexpr int MaxLod = 9, MaxEdge = 1 << MaxLod;
     static constexpr uint32_t Alignment=16, DefaultBudget=GLIDE3_TMU_BUDGET_MIB*1024*1024;
     explicit TextureArena(uint32_t budget=DefaultBudget):m_budget(budget) {}
     bool valid() const {return m_budget>=Alignment && m_budget<=64*1024*1024 && !(m_budget%Alignment);}
@@ -41,7 +42,7 @@ public:
     // Glide3 log2 LOD/aspect. Sizes only: no claim of a working upload/decoder.
     // ditex.c uses host dimensions for BOTH; split masks use padded tiny levels.
     static std::optional<uint32_t> bytes(int small,int large,int aspect,int format,uint32_t mask=3) {
-        if(small<0 || large>8 || small>large || aspect < -3 || aspect>3 || !mask || mask>3) return {};
+        if(small<0 || large>MaxLod || small>large || aspect < -3 || aspect>3 || !mask || mask>3) return {};
         const unsigned bpp=(format>=0 && format<=5)?1:(format>=8 && format<=14)?2:0;
         if(!bpp) return {};
         uint64_t total=0;

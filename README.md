@@ -85,7 +85,89 @@ El comando comprueba y extrae las entradas, genera las traducciones, compila la 
 
 La build incorpora **Node 24.19.0**, **LiveKit Server 1.13.11** y el **SDK de navegador LiveKit 2.25.0** con hashes fijados. Los archivos de salida incorporan recursos de tu copia del juego. Mantenlos fuera de Git. [Node](https://nodejs.org/dist/v24.19.0/) · [LiveKit Server](https://github.com/livekit/livekit/releases/tag/v1.13.11) · [SDK de navegador](https://www.npmjs.com/package/livekit-client/v/2.25.0)
 
+### Contenido local opcional
+
+`inputs/addons/` contiene un subdirectorio por paquete y puede faltar o
+estar vacía. Para preparar la colección local `Update_models`, desde la raíz
+del checkout ejecuta:
+
+```sh
+python3 -B scripts/prepare-vehicle-addons.py /ruta/a/Development/Update_models
+python3 -B scripts/prepare-track-addons.py /ruta/a/Development/NFS_TRACKS_UPDATE
+python3 -B scripts/prepare-new-car-addons.py /ruta/a/Development/NFS_CARS_TO_ADD
+./build.sh --preview
+```
+
+Cada preparador es opcional. Si una colección ya está preparada en
+`inputs/addons/`, reutiliza sus carpetas y ejecuta los demás preparadores que
+necesites.
+
+El preparador de vehículos requiere un destino vacío. Copia únicamente los archivos de
+juego elegidos, imprime el origen de cada ID y explica los archivos de juego
+que quedaron fuera. La compilación acepta igualmente paquetes individuales
+preparados a mano. En cada carpeta, guarda un `CAR.VIV` y un `addon.json` en
+UTF-8 como este ejemplo sin assets:
+
+```json
+{"schema": 1, "type": "replace-car", "target": "cout"}
+```
+
+| Tipo | Identificador | Estado |
+| --- | --- | --- |
+| `replace-car` | `target`, ID original, como `cout`, `traffic/0000` o `traffic/pursuit/0000` | Admitido |
+| `replace-track` | `target`, carpeta original del juego como `trk000` | Admitido para texturas y cielo |
+| `new-car` | `id` y `serial` propios, más un requisito `reward` | Admitido en r9 |
+| `new-track` | `id` propio del catálogo de circuitos | Pendiente |
+
+En un reemplazo, `CAR.VIV` debe ser BIGF e incluir geometría FCE3, `carp.txt` y `car00.tga`
+BGRA sin comprimir en 256×256 o 512×512. El importador conserva la identidad
+y los requisitos de desbloqueo del original e incorpora los modelos,
+colores, texturas, prestaciones, colisión y audio presentes en la variante.
+Admite los bancos sueltos del [inventario](docs/vehicle-addons.md), así como
+archivos QFS de interfaz concretos en `overlay/` para sus IDs originales.
+Extended Lights y las fuentes de edición quedan fuera.
+
+Para añadir un coche, crea por ejemplo `inputs/addons/x042/` con su
+`CAR.VIV` y un `addon.json` como este. Mantén los identificadores y el serial
+una vez que hayas distribuido el paquete.
+
+```json
+{"schema": 1, "type": "new-car", "id": "x042", "serial": 160, "reward": "win:0:0:0:0"}
+```
+
+El requisito de ejemplo corresponde a ganar una Single Race de One Player
+en Hometown, en Normal, en sentido de avance y sin espejo. El importador
+rechaza requisitos repetidos entre altas instaladas. Usa la
+[lista de requisitos y la receta de coches nuevos](docs/new-car-addons.md)
+para consultar el formato, los IDs del pack y cómo funcionan los premios.
+
+Para un circuito preparado a mano, crea por ejemplo
+`inputs/addons/hometown-hd/addon.json` con
+`{"schema":1,"type":"replace-track","target":"trk000"}`. En esa misma
+carpeta guarda `tr000.qfs`, `tr001.qfs` y `sky.fsh` según lo que aporte la
+variante. El ID es la subcarpeta original de `gamedata/tracks/`, y los
+dos dígitos finales forman los nombres de los QFS. Se conserva el orden
+nativo de las imágenes y se aplican únicamente las que coinciden por nombre
+con entradas de EA. El preparador de circuitos añade sus carpetas junto a
+los coches que ya estén en `inputs/addons/`. Los archivos FRD, COL, CCM,
+HRZ y demás datos de carrera se conservan de la instalación original.
+[Inventario y créditos de los circuitos](docs/track-addons.md)
+
+Cliente y HOST se empaquetan a partir del mismo árbol de recursos. Con
+contenido opcional, ambos calculan la huella de las entradas montadas y
+el servicio dedicado verifica la coincidencia antes de admitir IPX. Los
+paquetes de otros tipos se omiten con un motivo y los reemplazos duplicados
+detienen la build. Para retirar uno, saca su subdirectorio de
+`inputs/addons/` y vuelve a compilar. Cada ejecución prepara sus recursos desde
+la ISO y el Modern Patch. Git ignora `inputs/`, `local/` y `build/`.
+
+Los modelos de la colección son de **rata_536**. [Inventario y variantes](docs/vehicle-addons.md) · [Countach 25th](https://www.nfsaddons.com/downloads/nfshp/cars/lamborghini/6706/lamborghini-updated-lamborghini-countach-25th.html) · [Proyecto HD](https://www.nfsaddons.com/projects/nfshp/245/rata-536-nfs3-hd-stage-2.html)
+
 ## Arrancar y apagar
+
+El alcance de r9, los cinco niveles de tráfico, las verificaciones y las tareas
+pendientes de temporización y premios por victoria real se describen en el
+[registro de integración](docs/r9-integrated-release.md).
 
 Entra en el directorio del paquete que imprimió la build para ejecutar el servicio.
 

@@ -10,7 +10,7 @@ preview=()
 case "${1:-}" in
     '') ;;
     --preview) preview=(--preview) ;;
-    -h|--help) printf 'Usage: ./build.sh [--preview]\nInputs: inputs/NFS3.iso and inputs/nfs3_modern_patch_v1.6.1.7z\n'; exit 0 ;;
+    -h|--help) printf 'Usage: ./build.sh [--preview]\nInputs: inputs/NFS3.iso and inputs/nfs3_modern_patch_v1.6.1.7z\nOptional cars and vehicle or track replacements: inputs/addons/ (see README.md)\n'; exit 0 ;;
     *) die "Unknown option: $1" ;;
 esac
 [[ $# -le 1 ]] || die 'Usage: ./build.sh [--preview]'

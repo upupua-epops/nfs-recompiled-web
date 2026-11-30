@@ -21,6 +21,7 @@
 <button id="download">Download log</button><span id="download-status" role="status"></span>
 <button id="fullscreen" disabled aria-pressed="false">Enter fullscreen</button><button id="focus-game">Focus game</button>
 <label class="touch-choice">Touch controls <select id="touch-mode"><option value="auto">Auto</option><option value="show">Show</option><option value="hide">Hide</option></select></label>
+<label id="offline-traffic-label" hidden>One Player traffic <select id="offline-traffic" disabled><option value="-1">Game setting</option><option value="0">Off</option><option value="1">Original</option><option value="2">Medium</option><option value="3">High</option><option value="4">Rush Hour</option></select></label>
 <button id="capture" disabled>Capture mirror frame</button><span id="capture-status">Capture disabled until runtime is ready.</span>
 <p id="fullscreen-status" role="status">Checking standard fullscreen support…</p>
 <p id="storage-status" role="status"></p><div id="storage-controls" hidden><button id="storage-persist" disabled>Request durable local storage</button><button id="storage-retry" hidden>Retry saving</button><button id="storage-temporary" hidden>Continue without saving</button><p id="storage-fog-note" hidden></p></div><p id="status" class="visually-hidden" role="status"></p></div>
@@ -323,6 +324,14 @@ var Module={canvas:document.querySelector('#canvas'),noInitialRun:true,print:rec
   document.querySelector('#capture').disabled=false;document.querySelector('#capture-status').textContent='Optional: capture one mirror frame during a race.';
   if(new URLSearchParams(location.search).get('capture')==='mirror'){Module.nfsPixelCapture.toggle();document.querySelector('#capture').textContent='Cancel capture';record('[frame-capture-auto] mirror; waiting for active racing; one capture only');}
   storageProfile=createGlide3StorageProfile({Module,document,window,log:record,mode:storageMode,testRoot:new URLSearchParams(location.search).get('storageTestRoot')});
+  if(Module._nfs_offline_traffic_level){
+   const traffic=document.querySelector('#offline-traffic');
+   document.querySelector('#offline-traffic-label').hidden=false;traffic.disabled=false;
+   traffic.addEventListener('change',()=>{
+    if(Module._nfs_offline_traffic_level(Number(traffic.value))!==1)throw Error('Invalid traffic level');
+   });
+   document.querySelector('#start').addEventListener('click',()=>{traffic.disabled=true;},{once:true});
+  }
   if(info.net4g6d5){
    if(!Module._nfs_net4g6d5_snapshot || !Module._nfs_net4g6d5_disable)throw Error('Pause witness exports missing');
    if(new URLSearchParams(location.search).get('pauseWitness')==='off')Module._nfs_net4g6d5_disable();
@@ -345,12 +354,19 @@ var Module={canvas:document.querySelector('#canvas'),noInitialRun:true,print:rec
     installRoomDirectory(Module,document.querySelector('#game-toolbar'),record);
    const relay=new URL(info.netIpx1.url,location.href);
    if(info.netIpx1.sameOrigin)relay.protocol=location.protocol==='https:'?'wss:':'ws:';
-   const connection=connectNetIpx(Module,relay.href,record,room,info.netIpx1.legacyRoomRoster===true,
-    touchPreview&&info.netIpx1.sameOrigin===true);
+   const connection=Promise.resolve().then(async()=>{
+    if(relay.pathname==='/netipx1/ipx17b'){
+     const vehicleData=await checkIpxVehicleData(Module,info.vehicleDataSha256,record);
+     if(vehicleData)relay.searchParams.set('vehicleData',vehicleData);
+    }
+    return connectNetIpx(Module,relay.href,record,room,info.netIpx1.legacyRoomRoster===true,
+     touchPreview&&info.netIpx1.sameOrigin===true);
+   });
    if(info.netIpx1.defaultProvider==='IPX'){
     connection.catch(error=>{
      const status=document.querySelector('#net-ipx-status');
-     status.textContent='IPX relay unavailable. Single-player is available.';
+     status.textContent=error.message.startsWith('IPX vehicle or track data mismatch') ? error.message :
+      'IPX relay unavailable. Single-player is available.';
      status.hidden=false;
      record('[ipx-connect-error]',String(error));
     });

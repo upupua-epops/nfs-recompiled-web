@@ -8,6 +8,9 @@ import subprocess
 import sys
 
 from modern_inputs import PROJECT, fingerprint, verify_generation, verify_inputs
+from car_addons import apply_addons
+from track_addons import apply_track_addons
+from new_car_catalogue_profile import patch_code as patch_car_catalogue
 
 
 DISC = 'NFS3.iso'
@@ -77,9 +80,16 @@ def prepare(inputs, work, extractor):
            '--driver-generation', driver, '--data', modern, '--driver-resources', nglide,
            '--output', preview, '--output-data', assets / 'game')
     script('scripts/prepare-graphics-defaults-profile.py', '--source', preview, '--output', game)
-    script('scripts/prepare-headless-probe.py', '--generation', original, '--output', headless)
-
     data = assets / 'game'
+    track_simulation_files = apply_track_addons(inputs / 'addons', data, assets / 'track-stock')
+    apply_addons(inputs / 'addons', data, track_simulation_files)
+    headless_source = original
+    if (data / 'car-catalogue.tsv').is_file():
+        headless_source = work / 'headless-catalogue-source'
+        shutil.copytree(original, headless_source)
+        for generation in (game, headless_source):
+            patch_car_catalogue(generation, data / 'nfs3.exe')
+    script('scripts/prepare-headless-probe.py', '--generation', headless_source, '--output', headless)
     manifest = [{'path': p.relative_to(data).as_posix(), **fingerprint(p)}
                 for p in sorted(data.rglob('*')) if p.is_file() and p != data / 'asset-manifest.json']
     (data / 'asset-manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')

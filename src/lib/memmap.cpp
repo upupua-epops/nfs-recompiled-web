@@ -1,6 +1,7 @@
 #include <lib/webperformance.h>
 #include <lib/memmap.h>
 #include <SDL3/SDL.h>
+#include <algorithm>
 #include <vector>
 #ifdef _WIN32
 # include <windows.h>
@@ -18,7 +19,12 @@
 namespace win32
 {
 
-static const x86::reg32 s_simulatedMemory = 64*1024*1024;
+#ifdef NFS_MODERN_ADDON_MEMORY
+// A 64 MiB EA heap with the same 32 MiB of dynamic mapping headroom as stock.
+static constexpr x86::reg32 s_simulatedMemory = 96*1024*1024;
+#else
+static constexpr x86::reg32 s_simulatedMemory = 64*1024*1024;
+#endif
 
 x86::reg8* MemMap::s_memory = nullptr;
 x86::reg8* MemMap::s_blocks = nullptr;
@@ -245,6 +251,9 @@ uint32_t MemMap::containsRanges(const x86::reg32* addresses, unsigned count, x86
 
 x86::reg8* MemMap::init(x86::reg32 baseAddress, const std::vector<Section>& sections)
 {
+#ifdef NFS_MODERN_ADDON_MEMORY
+    SDL_Log("[vehicle-addon-memory] dynamicMappingBytes=%u pageBytes=4096", unsigned(s_simulatedMemory));
+#endif
     s_blockCount = s_simulatedMemory / 4096;
     s_blockSize = (s_blockCount + 4095) & ~4095u;
     x86::reg32 maxEnd = 0;
@@ -283,13 +292,15 @@ void MemMap::fini()
     }
     NFS2_ASSERT(s_memMaps.empty());
     s_sections.clear();
+    dealloc(s_memory, s_simulatedMemory + s_blockSize + s_sectionSize);
+    s_memory = nullptr;
     s_blocks = nullptr;
     s_blockCount = 0;
     s_blockSize = 0;
+    s_sectionSize = 0;
     s_addressOffset = 0;
     delete s_lock;
     s_lock = nullptr;
-    dealloc(s_memory, s_simulatedMemory + s_blockSize + s_sectionSize);
 }
 
 void MemMap::fillDebugGraph(x86::reg16* graph)
@@ -299,7 +310,7 @@ void MemMap::fillDebugGraph(x86::reg16* graph)
     for (x86::reg32 b = 0; b < s_blockCount; b += blocksPerPixel)
     {
         x86::reg16 c = 0;
-        for (x86::reg32 b1 = b; b1 < b+blocksPerPixel; ++b1)
+        for (x86::reg32 b1 = b; b1 < std::min(b+blocksPerPixel, s_blockCount); ++b1)
         {
             if (s_blocks[b1])
                 c++;
@@ -320,7 +331,7 @@ void MemMap::fillDebugGraph(x86::reg32* graph)
     for (x86::reg32 b = 0; b < s_blockCount; b += blocksPerPixel)
     {
         x86::reg16 c = 0;
-        for (x86::reg32 b1 = b; b1 < b+blocksPerPixel; ++b1)
+        for (x86::reg32 b1 = b; b1 < std::min(b+blocksPerPixel, s_blockCount); ++b1)
         {
             if (s_blocks[b1])
                 c++;

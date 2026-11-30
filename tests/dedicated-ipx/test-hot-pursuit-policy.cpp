@@ -25,6 +25,15 @@ int main() {
             const auto off = population(runners, interceptors, 0);
             assert(bool(result) == (humans > 0 && humans <= 16));
             assert(bool(off) == bool(result));
+            for (unsigned traffic : {0u, 8u, 16u, 24u, 40u}) {
+                const auto level = population(runners, interceptors, traffic);
+                assert(bool(level) == bool(off));
+                if (level) {
+                    assert(level->runners == off->runners && level->interceptors == off->interceptors);
+                    assert(level->aiRunners == off->aiRunners && level->aiPolice == off->aiPolice);
+                    assert(ipx17d::fitsVehiclePool(level->vehicles(), traffic));
+                }
+            }
             assert(!population(runners, interceptors, 41));
             if (!result)
                 continue;

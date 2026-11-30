@@ -16,6 +16,9 @@
 #endif
 #include "frame_capture_impl.h"
 #include <lib/pauseaudit.h>
+#ifdef NFS_NEW_CAR_CATALOGUE
+#include <lib/car_catalogue.h>
+#endif
 #ifdef NFS_NET1
 #include "guest.h"
 #elif defined(NFS_NETIPX1)
@@ -42,6 +45,9 @@ std::vector<win32::Section> glide3GameSections(std::vector<win32::Section> origi
 #endif
 #ifdef NFS_NETIPX17D_TRAFFIC_STORAGE
     addSection({nullptr, ipx17d::arenaBase, ipx17d::arenaSize});
+#endif
+#ifdef NFS_NEW_CAR_CATALOGUE
+    addSection({nullptr, car_catalogue::sectionBase, car_catalogue::sectionSize});
 #endif
     for(const auto& section:driver_probe::sections()) {
         if(section.baseAddress<0x1000000)continue; // guards replaced by actual game images

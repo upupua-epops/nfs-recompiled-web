@@ -16,7 +16,8 @@ int main() {
     for(int lod=0;lod<=8;++lod)assert(TextureArena::bytes(lod,lod,0,12)==TextureArena::bytes(lod,lod,0,10));
     assert(*TextureArena::bytes(8,8,0,12)==131072);
     assert(!textureUploadShapeError(0,8,8,0,12,3,0,255));
-    for(auto args:std::vector<std::array<int,8>>{{1,8,8,0,12,3,0,255},{0,9,9,0,12,3,0,511},
+    assert(!textureUploadShapeError(0,9,9,0,12,3,0,511));
+    for(auto args:std::vector<std::array<int,8>>{{1,8,8,0,12,3,0,255},{0,10,10,0,12,3,0,1023},
         {0,7,8,0,12,3,0,127},{0,8,8,1,12,3,0,255},{0,8,8,0,14,3,0,255},
         {0,8,8,0,12,1,0,255},{0,8,8,0,12,3,1,255}})
         assert(textureUploadShapeError(args[0],args[1],args[2],args[3],args[4],args[5],args[6],args[7]));

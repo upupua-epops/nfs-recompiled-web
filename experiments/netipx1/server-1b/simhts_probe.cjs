@@ -37,7 +37,20 @@ const original = fs.readFileSync(resourcePath);
 const ini = fs.readFileSync(iniPath);
 assert.equal(original.length, 3836);
 assert.equal(sha256(original), expectedHash);
-assert.equal(sha256(ini), '7a6a4e3988e166e25c84e46b7379c1dfaff278202bbd4c46ab4c3350bd9170a8');
+let originalIni = ini;
+if (process.env.NET_IPX_VEHICLE_DATA) {
+    assert(mode === '--live-ipx-native-cpu-thrash' && /^[a-f0-9]{64}$/.test(process.env.NET_IPX_VEHICLE_DATA));
+    let text = ini.toString('latin1');
+    for (const [profile, original] of [['AllowHugeTextures=1', 'AllowHugeTextures=0'],
+        ['OwnHeapLimitMb=64', 'OwnHeapLimitMb=32']]) {
+        const line = new RegExp('^' + profile + '(?=\\r?$)', 'gm');
+        assert.equal([...text.matchAll(line)].length, 1, 'Expected add-on setting: ' + profile);
+        text = text.replace(line, original);
+    }
+    originalIni = Buffer.from(text, 'latin1');
+}
+assert.equal(sha256(originalIni), '7a6a4e3988e166e25c84e46b7379c1dfaff278202bbd4c46ab4c3350bd9170a8',
+    'Unexpected nfs3.ini outside the add-on texture and memory settings');
 const inputs = new Map([[target, original]]);
 let capturedSession;
 if (sessionInit) {
@@ -255,6 +268,10 @@ runtime.onRuntimeInitialized = async () => {
             const stageResources = require('../../net4d1b/resources.cjs');
             const manifest = stageResources(memfs, data);
             console.log('[native-lobby-catalog]', JSON.stringify(manifest));
+            const addonManifest = path.join(data, 'vehicle-addons.json');
+            const trackManifest = path.join(data, 'track-addons.json');
+            const originalTextures = new Set(fs.existsSync(trackManifest)
+                ? JSON.parse(fs.readFileSync(trackManifest)).hostOriginals : []);
             for (const [file, digest] of [
                 ['gamedata/audio/sfx/fesfx.bnk', '0a6a947b64801b0034e7d42c882893dfa1904d88afa314316f2fa687bd2199a9'],
                 ['gamedata/audio/pc/show1.map', '7f36edb742e558dd07020571e37969982555612e2cf24a16beb16af04d67c20b'],
@@ -300,7 +317,8 @@ runtime.onRuntimeInitialized = async () => {
                         assert(item.isFile(), relative);
                         const guest = '/game/' + relative;
                         if (memfs.analyzePath(guest).exists) continue;
-                        const content = fs.readFileSync(path.join(data, relative));
+                        const source = originalTextures.has(relative) ? path.join(data, '../track-stock') : data;
+                        const content = fs.readFileSync(path.join(source, relative));
                         memfs.mkdirTree(path.posix.dirname(guest));
                         memfs.writeFile(guest, content, {mode: 0o444});
                         files.push([relative, content.length, sha256(content)]);
@@ -355,6 +373,18 @@ runtime.onRuntimeInitialized = async () => {
                 runtime.nativeRaceSkyWord = offset => sky.readUInt32LE(offset);
                 runtime.nativeRaceSkyLength = track => skies.get(track)?.length ?? 0;
                 console.log('[native-race-assets]', JSON.stringify(files));
+            }
+            if (fs.existsSync(addonManifest) || process.env.NET_IPX_VEHICLE_DATA) {
+                const { sha256: expected, files } = JSON.parse(fs.readFileSync(addonManifest));
+                if (files.includes('car-catalogue.tsv'))
+                    memfs.writeFile('/game/car-catalogue.tsv', fs.readFileSync(path.join(data, 'car-catalogue.tsv')), {mode: 0o444});
+                const entries = files.map(file => [file, sha256(memfs.readFile('/game/' + file))]);
+                const digest = sha256(Buffer.from(JSON.stringify(Object.fromEntries(entries))));
+                assert(digest === expected && digest === process.env.NET_IPX_VEHICLE_DATA,
+                    'Vehicle or track simulation data mismatch between HOST MEMFS and configured IPX build');
+                runtime.ipxVehicleData = digest;
+                console.log('[ipx-vehicle-data] HOST MEMFS sha256=' + digest, 'files=' + entries.length,
+                    'trackFiles=' + files.filter(file => file.startsWith('gamedata/tracks/')).length);
             }
         }
         for (const directory of ['fedata/config', 'fedata/save', 'fedata/stats/carspecs'])
@@ -610,7 +640,7 @@ runtime.onRuntimeInitialized = async () => {
         const wideLobby = ipx17a && process.env.NET_IPX_17A_WIDE_LOBBY === '1';
         const expandedEndpoint = (['8067', '8068', '8069', '8074'].includes(url.port) ||
             (runtime.ipx18bLobbyTraffic && url.port === '8075') ||
-            (runtime.ipx18bRoomRestart && ['8076', '8077', '8078', '8079', '8081'].includes(url.port))) && url.pathname === '/netipx1/ipx17b';
+            (runtime.ipx18bRoomRestart && ['8076', '8077', '8078', '8079', '8081', '8088'].includes(url.port))) && url.pathname === '/netipx1/ipx17b';
         const legacyRoomRoster = ipx17a && !wideLobby && !!runtime.ipx17dRoomName &&
             process.env.NET_IPX_17D_LEGACY_ROOM_ROSTER === '1' && expandedEndpoint;
         if (wideLobby)
@@ -625,6 +655,7 @@ runtime.onRuntimeInitialized = async () => {
                        url.pathname === '/netipx1/ipx9' :
                        url.port !== '' && url.pathname === '/netipx1/ipx2')) && !url.search && !url.hash &&
             !url.username && !url.password, 'expected the isolated loopback IPX relay');
+        if (runtime.ipxVehicleData) url.searchParams.set('vehicleData', runtime.ipxVehicleData);
         let room = null;
         if (runtime.ipx17aCreatorControl) {
             const key = Buffer.from(process.env.NET_IPX_17A_CREATOR_KEY, 'hex');

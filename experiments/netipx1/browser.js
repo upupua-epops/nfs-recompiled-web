@@ -2,6 +2,25 @@ function formatNode(bytes) {
   return Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
 }
 
+async function checkIpxVehicleData(module, expected, log) {
+  const name = '/game/vehicle-addons.json';
+  const present = module.FS.analyzePath(name).exists;
+  if (!present && !expected) return null;
+  const mismatch = () => new Error('IPX vehicle or track data mismatch. Reopen the page served by the same dedicated HOST.');
+  if (!present || !expected) throw mismatch();
+  const data = JSON.parse(module.FS.readFile(name, {encoding: 'utf8'}));
+  if (data.schema !== 1 || data.sha256 !== expected) throw mismatch();
+  const hash = async bytes => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)),
+    byte => byte.toString(16).padStart(2, '0')).join('');
+  const files = {};
+  for (const path of data.files) files[path] = await hash(module.FS.readFile('/game/' + path));
+  const digest = await hash(new TextEncoder().encode(JSON.stringify(files)));
+  if (digest !== expected) throw mismatch();
+  log('[ipx-vehicle-data] client MEMFS sha256=' + digest + ' files=' + data.files.length +
+    ' trackFiles=' + data.files.filter(file => file.startsWith('gamedata/tracks/')).length);
+  return digest;
+}
+
 function connectNetIpx(module, url, log, room = null, legacyRoomRoster = false, touchPreview = false) {
   return new Promise((resolve, reject) => {
     const endpoint = new URL(url);
@@ -13,7 +32,7 @@ function connectNetIpx(module, url, log, room = null, legacyRoomRoster = false, 
       (endpoint.protocol === 'wss:' || (endpoint.hostname === '127.0.0.1' &&
         ['8096', '8099', '8100'].includes(endpoint.port)));
     const loopbackLobby = endpoint.protocol === 'ws:' && endpoint.hostname === '127.0.0.1' &&
-      (expandedLobby ? ['8067', '8068', '8069', '8074', '8075', '8076', '8077', '8078', '8079', '8081'].includes(endpoint.port) : endpoint.port === '8064');
+      (expandedLobby ? ['8067', '8068', '8069', '8074', '8075', '8076', '8077', '8078', '8079', '8081', '8088'].includes(endpoint.port) : endpoint.port === '8064');
     if (room && !dedicatedLobby && !(ipxNine && endpoint.port === '8065')) {
       reject(new Error('Room controls require the dedicated loopback profile'));
       return;

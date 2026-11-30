@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 #include "precision_contract.h"
+#include "texture_arena.h"
 #include "../../include/lib/glidefog.h"
 
 namespace driver_glide3 {
@@ -157,7 +158,8 @@ inline uint16_t argb4444ToRGBA4444(uint16_t value) {
 inline bool supportedTextureFormat(int format) {return format==10 || format==11 || format==12;}
 inline const char* textureUploadShapeError(int tmu,int lod,int large,int aspect,int format,uint32_t mask,int first,int last) {
     if(tmu!=0)return "unsupported TMU (requires TMU0)";
-    if(lod<0 || lod>8 || large<0 || large>8)return "LOD outside implemented range0..8";
+    if(lod<0 || lod>TextureArena::MaxLod || large<0 || large>TextureArena::MaxLod)
+        return "LOD outside implemented range0..9";
     if(lod!=large)return "mip chains not implemented (requires one level)";
     if(aspect!=0)return "rectangular texture aspect not implemented";
     if(!supportedTextureFormat(format))return "texture format not implemented";

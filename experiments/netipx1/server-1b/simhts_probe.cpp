@@ -493,7 +493,8 @@ std::optional<bool> lobbyPlayerIsInterceptor(win32::WinApplication* app, x86::CP
         cpu.eax = row + 0x19;
         const uint32_t model = call(app, cpu, 0x439990, false);
         uint32_t descriptor = 0;
-        if (model < 50) {
+        const uint32_t catalogCount = call(app, cpu, 0x438bd0, false);
+        if (model < catalogCount) {
             cpu.eax = model;
             descriptor = call(app, cpu, 0x439a50, false);
         }
@@ -546,9 +547,6 @@ bool supportedStartRoster(win32::WinApplication* app, const x86::CPU& cpu)
         if (app->getMemory<uint32_t>(0x6fd3b8) == 0)
             return ipx17a::namedDedicatedRaceRoster(app, cpu);
 #endif
-        if (ipx17a::raceRoster(app, cpu).players == 4 &&
-            ipx17d::configuredTrafficPool.load(std::memory_order_relaxed) != 0)
-            return false;
         return ipx17a::namedDedicatedRaceRoster(app, cpu);
     }
 #endif
@@ -706,7 +704,7 @@ bool pollCreatorControl(win32::WinApplication* app, x86::CPU& cpu,
         using namespace netipx1::lobby_options;
         if (lobbyTrafficEnabled && request.op == trafficOp) {
             if (isCreator && requestedRoomOwner == request.node && !start) {
-                if (request.value < trafficPools.size() && (mode == 0 || mode == 3)) {
+                if (request.value < trafficPools.size() && mode <= 3) {
                     const unsigned pool = trafficPools[request.value];
                     ipx17d::configuredTrafficPool.store(pool, std::memory_order_relaxed);
                     ipx17d::storageLive = pool != 0;
@@ -722,7 +720,6 @@ bool pollCreatorControl(win32::WinApplication* app, x86::CPU& cpu,
         if (lobbyTrafficEnabled && (request.op == 1 || request.op == 4)) {
             const auto pool = ipx17d::configuredTrafficPool.load(std::memory_order_relaxed);
             app->getMemory<uint32_t>(nativeTrafficOff) = pool == 0;
-            settingsSupported &= pool == 0 || track == 0;
         }
 #endif
         bool ready = ipx17a::testStartBoundary && ipx17a::lobbyPeersReady(app) &&

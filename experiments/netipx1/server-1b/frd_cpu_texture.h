@@ -62,7 +62,7 @@ class CpuTextureApp final : public nfs3hp::Application {
     };
 
     struct Export { uint32_t slot; const char* name; win32::MethodPtr invoke; };
-    static constexpr uint32_t minEdge = 1, maxEdge = 256;
+    static constexpr uint32_t minEdge = 1, maxEdge = driver_glide3::TextureArena::MaxEdge;
 #ifdef SERVER_1B_FRD_SFX
     static constexpr bool argb4444 = true;
 #else
@@ -1597,7 +1597,7 @@ public:
             getMemory<uint32_t>(bindings[i].slot) = entry(i);
         invoke(cpu, 0x4f853c, {}); // Original EA refresh calls _THRASH_about and publishes EAX.
         expect(cpu, getMemory<uint32_t>(aboutSlot) == base(), "EA did not publish CPU THRASH_about");
-        std::printf("[cpu-thrash-about] pointer=0x%x layout=0x68 min=1/1 max=256/256 formats=0x%x fmt3=1"
+        std::printf("[cpu-thrash-about] pointer=0x%x layout=0x68 min=1/1 max=512/512 formats=0x%x fmt3=1"
                     " fmt7=%d capacity=%u drawing=0\n", base(), base() + 0x68, argb4444, arena.budget());
 
         testDescriptor(cpu);
@@ -1611,7 +1611,7 @@ public:
     void testDescriptor(x86::CPU& cpu)
     {
         expect(cpu, !invoke(cpu, entry(1), {64,64,2,0,0}) &&
-                    !invoke(cpu, entry(1), {512,512,3,0,0}) && textures.empty() && !arena.allocations(),
+                    !invoke(cpu, entry(1), {1024,1024,3,0,0}) && textures.empty() && !arena.allocations(),
                "unsupported CPU THRASH allocation changed state");
         const auto first = invoke(cpu, entry(1), {64,64,3,0,0});
         const auto second = invoke(cpu, entry(1), {64,64,3,0,0});

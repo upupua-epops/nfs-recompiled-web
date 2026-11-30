@@ -20,10 +20,19 @@ extern "C" EMSCRIPTEN_KEEPALIVE unsigned nfs_ipx17d_set_traffic_pool(unsigned po
     ipx17d::configuredTrafficPool.store(pool, std::memory_order_relaxed);
     return 1;
 }
+
+extern "C" EMSCRIPTEN_KEEPALIVE unsigned nfs_offline_traffic_level(int level) {
+    if (level < -1 || level >= int(netipx1::lobby_options::trafficPools.size())) return 0;
+    ipx17d::offlineTrafficLevel.store(level, std::memory_order_relaxed);
+    return 1;
+}
 #endif
 #endif
 
 #include <lib/mutex.h>
+#ifdef NFS_NEW_CAR_CATALOGUE
+#include <lib/car_catalogue.h>
+#endif
 #include <lib/nativewaitaudit.h>
 #include <lib/pauseaudit.h>
 #include <lib/webperformance.h>
@@ -943,10 +952,17 @@ bool lobbyIgnoresCarProgress(WinApplication* app, const x86::CPU& cpu) {
 }
 
 void refreshLobbyCarAppearance(WinApplication* app, const x86::CPU& cpu, unsigned car) {
-    if (car >= 49 || !lobbyIgnoresCarProgress(app, cpu)) return;
+#ifdef NFS_NEW_CAR_CATALOGUE
+    constexpr auto capacity = car_catalogue::capacity;
+    constexpr U tables[] = {car_catalogue::driverColours, car_catalogue::opponentColours + 16};
+#else
+    constexpr unsigned capacity = 49;
+    constexpr U tables[] = {0x55506c, 0x555214};
+#endif
+    if (car >= capacity || !lobbyIgnoresCarProgress(app, cpu)) return;
     // The catalogue caches both native menu colours before the lobby opens.
     // Remove the reward-only grey when its availability query accepted the car.
-    for (const U table : {0x55506cu, 0x555214u}) {
+    for (const U table : tables) {
         auto colour = app->getMemory<U>(table + car * sizeof(U));
         if (U(colour) == 0x908080) colour = 0xff649dfd;
     }

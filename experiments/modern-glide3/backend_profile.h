@@ -51,7 +51,8 @@ public:
         BackendCatalog result;result.m_evidence=Evidence::VerifiedWebGL;result.m_realDevice=&device;
         // Backend budgets, NOT measured VRAM. Only the resource-address and
         // framebuffer contracts are implemented; operational() remains false.
-        result.m_devices.push_back({1,int32_t(FramebufferBudgetBytes),0,int32_t(textureBudget),256});return result;
+        result.m_devices.push_back({1,int32_t(FramebufferBudgetBytes),0,int32_t(textureBudget),
+                                    std::min(device.maxTexture, TextureArena::MaxEdge)});return result;
     }
     // Owned snapshot of actual scratch-context/FBO measurements. This supports
     // pre-window Glide discovery, NOT a claim of a live game context. Never keep

@@ -2131,6 +2131,15 @@ def main():
         apply_audio(command, generation, output, read_pe)
     from voice_results_session_audit import instrument
     instrument(command, generation, output, read_pe, same_room=True, return_only=True)
+    if (args.pe.parent / 'car-catalogue.tsv').is_file():
+        constructor = output / 'nfs3hp.cpp'
+        source = constructor.read_text()
+        end = '{ nullptr, ipx17d::arenaBase, ipx17d::arenaSize } })'
+        if source.count(end) != 1:
+            raise ValueError('catalogue requires the dedicated HOST image layout')
+        extra = '{ nullptr, car_catalogue::sectionBase, car_catalogue::sectionSize }'
+        constructor.write_text('#include <lib/car_catalogue.h>\n' + source.replace(end,
+            '{ nullptr, ipx17d::arenaBase, ipx17d::arenaSize }, ' + extra + ' })'))
     subprocess.run(command, check=True)
 
 

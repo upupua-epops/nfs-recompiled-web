@@ -18,7 +18,7 @@ const profiles = {
 
 function createLab({ profile = 'control', port = 0, deferred = false, origins = [undefined], log = () => {},
                      trace = () => {}, observe = null, maxEndpoints = 2, ipxNine = false,
-                     dedicatedIpx = false, expandedIpx = false, roomFrames = null } = {}) {
+                     dedicatedIpx = false, expandedIpx = false, roomFrames = null, vehicleData = null } = {}) {
   if (!Object.hasOwn(profiles, profile)) throw Error('Unknown IPX test profile');
   if (dedicatedIpx && (ipxNine || profile !== 'control' || deferred))
     throw Error('Dedicated IPX requires the loopback control profile');
@@ -139,7 +139,7 @@ function createLab({ profile = 'control', port = 0, deferred = false, origins = 
   entry.exports = { ...nativeIpx, createSession: instrument };
   let relay;
   try {
-    relay = createRelay({ port, origins, maxEndpoints, experimental: true, ipxNine,
+    relay = createRelay({ port, origins, maxEndpoints, experimental: true, ipxNine, vehicleData,
                           ipxSession: expandedIpx ? 'ipx17b' : dedicatedIpx ? 'ipx17a' : ipxNine ? 'ipx9' : 'ipx2',
                           log: error => log({ event: 'error', error }) });
   } finally {

@@ -232,9 +232,10 @@ public:
         if(!checkDrawErrors("texture upload"))return reject("prior draw error; no upload executed");
         applied=false;
         if(!supportedTextureFormat(format))return reject("texture format not implemented");
-        if(lod<0 || lod>8)return reject("LOD outside implemented range0..8");
-        if(!device.bindTarget(1))return reject("no live owned context/target");
+        if(lod<0 || lod>TextureArena::MaxLod)return reject("LOD outside implemented range0..9");
         const int size=1<<lod;
+        if(size>device.maxTexture)return reject("texture exceeds device limit");
+        if(!device.bindTarget(1))return reject("no live owned context/target");
         if(pixels.size()!=size_t(size*size))return reject("pixel count does not match square level");
         const auto required=TextureArena::bytes(lod,lod,0,format);
         if(start%TextureArena::Alignment)return reject("unaligned TMU start");

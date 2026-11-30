@@ -8,11 +8,11 @@ function pack(op,id=0,a=0,b=0,data=Buffer.alloc(0)){
 }
 function unpack(p){if(p.length<24||p.length>24+CHUNK||p.readUInt32LE(0)!==MAGIC||p.readUInt32LE(20)!==p.length-24)throw Error('Invalid envelope');return {op:p.readUInt32LE(4),id:p.readUInt32LE(8),a:p.readUInt32LE(12),b:p.readUInt32LE(16),data:p.subarray(24)};}
 function frame(p,opcode=2){const header=Buffer.alloc(p.length<126?2:4);header[0]=0x80|opcode;if(p.length<126)header[1]=p.length;else{header[1]=126;header.writeUInt16BE(p.length,2);}return Buffer.concat([header,p]);}
-function createRelay({port=8002,origins=['http://127.0.0.1:8001'],log=console.log,maxEndpoints=2,experimental=false,ipxSession=null,ipxNine=false}={}){
+function createRelay({port=8002,origins=['http://127.0.0.1:8001'],log=console.log,maxEndpoints=2,experimental=false,ipxSession=null,ipxNine=false,vehicleData=null}={}){
  // Explicit transport-only NET-4A profile. Historical callers retain two peers.
  if(ipxNine&&(!experimental||ipxSession!=='ipx9'||![8,9].includes(maxEndpoints)))throw Error('IPX9 requires its isolated 8/9 endpoint profile');
  const ipxDedicated=ipxSession==='ipx17a', ipxExpanded=ipxSession==='ipx17b';
- if(ipxExpanded&&(!experimental||![8067,8068,8069,8074,8075,8076,8077,8078,8079,8081].includes(port)||![10,11,13,17].includes(maxEndpoints)||([8074,8075,8076,8077,8078,8079,8081].includes(port)&&maxEndpoints!==17)))
+ if(ipxExpanded&&(!experimental||![8067,8068,8069,8074,8075,8076,8077,8078,8079,8081,8088].includes(port)||![10,11,13,17].includes(maxEndpoints)||([8074,8075,8076,8077,8078,8079,8081,8088].includes(port)&&maxEndpoints!==17)))
   throw Error('IPX17B requires its isolated test endpoint capacity');
  if(ipxDedicated&&(!experimental||maxEndpoints!==10))throw Error('IPX17A requires its isolated 10 endpoint profile');
  if(experimental){
@@ -92,7 +92,13 @@ function createRelay({port=8002,origins=['http://127.0.0.1:8001'],log=console.lo
   throw Error('Unsupported operation');
  }
  server.on('upgrade',(req,socket,head)=>{
-  if(req.url!==(ipx?.path||'/net1')||!origins.includes(req.headers.origin)||req.headers['sec-websocket-version']!=='13'||! /^[A-Za-z0-9+/]{22}==$/.test(req.headers['sec-websocket-key']||'')){socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');return;}
+  const endpoint=ipx?.path||'/net1';
+  const requestPath=vehicleData ? req.url.split('?',1)[0] : req.url;
+  if(requestPath!==endpoint||!origins.includes(req.headers.origin)||req.headers['sec-websocket-version']!=='13'||! /^[A-Za-z0-9+/]{22}==$/.test(req.headers['sec-websocket-key']||'')){socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');return;}
+  if(vehicleData && req.url!==endpoint+'?vehicleData='+vehicleData){
+   log('Vehicle or track data mismatch at IPX admission');
+   socket.end('HTTP/1.1 409 Conflict\r\nConnection: close\r\n\r\n');return;
+  }
   if(clients.size>=maxEndpoints){socket.end('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n');return;}
   const accept=crypto.createHash('sha1').update(req.headers['sec-websocket-key']+'258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
   socket.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: '+accept+'\r\n\r\n');

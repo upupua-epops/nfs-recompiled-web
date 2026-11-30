@@ -1,5 +1,13 @@
 # Active Modern Patch web development
 
+## r9 integration — November 29, 2026
+
+The current catalogue/addon and five-level traffic integration is documented
+in [the r9 release record](r9-integrated-release.md), including the two-Safari
+A/B results, protected storage and rollback. Native timer debt under load and
+addon rewards earned through a real completed victory remain separate open
+tasks. The historical checkpoints below retain their original evidence scope.
+
 ## Stabilization checkpoint — November 2, 2026
 
 The accumulated Modern Glide3 work now includes the translated THRASH driver,

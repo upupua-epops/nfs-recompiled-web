@@ -10,6 +10,7 @@ int main() {
     // Independently checked primary ditex.c host-size/tail examples.
     assert(TextureArena::bytes(0,8,0,10)==174768); // (65536+...+1)*2 rounded16
     assert(TextureArena::bytes(8,8,0,5)==65536);
+    assert(TextureArena::bytes(9,9,0,11)==524288);
     assert(TextureArena::bytes(6,8,-3,10)==21504); // (8192+2048+512)*2
     assert(TextureArena::bytes(6,8,3,10)==21504);
     assert(TextureArena::bytes(0,0,0,10)==16);
@@ -19,7 +20,7 @@ int main() {
     assert(TextureArena::bytes(0,3,3,10,3)==32); // host1+2+4+8 texels, aligned
     assert(TextureArena::bytes(0,0,0,10,2)==0); // valid mask, no matching level
     for(auto bad:{-1,6,7,15,16,100})assert(!TextureArena::bytes(0,8,0,bad));
-    assert(!TextureArena::bytes(-1,8,0,10));assert(!TextureArena::bytes(0,9,0,10));
+    assert(!TextureArena::bytes(-1,8,0,10));assert(!TextureArena::bytes(0,10,0,10));
     assert(!TextureArena::bytes(8,0,0,10));assert(!TextureArena::bytes(0,8,-4,10));
     assert(!TextureArena::bytes(0,8,0,10,0));assert(!TextureArena::bytes(0,8,0,10,4));
     for(int lod=0;lod<=8;++lod) for(int aspect=-3;aspect<=3;++aspect) {

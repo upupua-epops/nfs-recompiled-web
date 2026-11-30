@@ -27,6 +27,7 @@ globalThis.createNfsUserStorage = function(Module, options = {}) {
   }
   function allowed(path) {
     return path === 'fedata/config/config.dat' || path === 'fedata/stats/records.dat' ||
+      path === 'fedata/save/addon-unlocks.txt' ||
       /^fedata\/stats\/carspecs\/player[12]\.spc$/.test(path) ||
       /^fedata\/save\/[a-z0-9 _-]{1,32}\.(kot|trn|gst|rp3)$/.test(path);
   }
@@ -45,6 +46,13 @@ globalThis.createNfsUserStorage = function(Module, options = {}) {
     // The first SPC word is not a version: the real writer also emits zeroed
     // per-player blocks. Only its proven fixed size is checked here.
     if (/\.spc$/.test(path) && bytes.length !== 0x960) throw Error('Incompatible car specifications: '+path);
+    if (path === 'fedata/save/addon-unlocks.txt') {
+      const rows = new TextDecoder('utf-8', {fatal:true}).decode(bytes).split('\n');
+      const header = rows.shift(), end = rows.pop();
+      if (header !== 'NFS3-ADDON-1' || end !== '' || rows.length > 4096 ||
+          new Set(rows).size !== rows.length || rows.some(id => !/^[a-z0-9]{4}$/.test(id)))
+        throw Error('Invalid optional car unlocks');
+    }
   }
   function logViewDistance(stage,path,bytes) {
     if(path!=='fedata/config/config.dat' || !bytes)return;

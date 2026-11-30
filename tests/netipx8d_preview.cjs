@@ -37,7 +37,7 @@ const dedicatedIpx = manifest.netIpx1.dedicatedLobby === true;
 const expandedIpx = manifest.netIpx1.dedicatedProfile === 'ipx17b';
 // Validate the release bytes on a separate listener. Only the served
 // loopback URL changes. The 8074 build manifest on disk remains intact.
-const releasePreview = [8077, 8078, 8079, 8081].includes(port) && manifest.netIpx1.nativeRoomJoin === true &&
+const releasePreview = [8077, 8078, 8079, 8081, 8088].includes(port) && manifest.netIpx1.nativeRoomJoin === true &&
   manifest.netIpx1.url === 'ws://127.0.0.1:8074/netipx1/ipx17b';
 const manifestPort = releasePreview ? 8074 : port;
 const types = {
@@ -111,13 +111,16 @@ async function main() {
     manifest.netIpx1.trafficProfile = traffic;
     manifest.netIpx1.trafficPool = trafficPool;
   }
+  const vehicleData = manifest.vehicleDataSha256 ?? null;
+  if (vehicleData && (!roomBuild || !/^[a-f0-9]{64}$/.test(vehicleData)))
+    throw Error('Invalid dedicated vehicle data manifest');
   const hostKey = roomBuild ? randomBytes(16).toString('hex') : process.env.NET_IPX_17A_CREATOR_KEY;
   if (hostKey && !dedicatedIpx && !(ipxNine && port === 8065))
     throw Error('Room controls require the isolated dedicated profile');
   const service = roomBuild ? hostService({
     wasm: path.resolve('build', roomBuild, 'simhts_probe.js'),
     evidence: path.resolve(roomEvidence), key: hostKey, port, log, maxRooms: namedRooms ? 2 : 1,
-    legacyRoomRoster, traffic, lobbyTraffic, roomRestart,
+    legacyRoomRoster, traffic, lobbyTraffic, roomRestart, vehicleData,
   }) : null;
   const voice = namedRooms && manifest.lobbyVoice ? createLobbyVoice({ ...configFromFile(process.env.NFS_VOICE_CONFIG),
     ...(lan ? {clientUrl: '/room-voice'} : {}), off: manifest.touchLobbyR16 === true,
@@ -182,7 +185,7 @@ async function main() {
   const origins = [origin];
   if (lan) origins.push(lan.origin);
   if (allowNode) origins.push(undefined);
-  const relay = createLab({ profile, port, deferred, origins, log, maxEndpoints, ipxNine, dedicatedIpx, expandedIpx, roomFrames,
+  const relay = createLab({ profile, port, deferred, origins, log, maxEndpoints, ipxNine, dedicatedIpx, expandedIpx, roomFrames, vehicleData,
     observe: creditTrace ? observe : null, trace: event => { if (event.event === 'drop') log(event); } });
   manifest.netIpx1.url = `ws://127.0.0.1:${port}/netipx1/${expandedIpx ? 'ipx17b' : dedicatedIpx ? 'ipx17a' : ipxNine ? 'ipx9' : 'ipx2'}`;
   manifest.netIpx1.capacity = maxEndpoints;

@@ -43,7 +43,28 @@ expanded_sizes = {
     0x4c9d94: ('ba80020000', 0x280, 'policeRegisterCapacity * ipx17d::policeRoadblockStride'),
     0x4c9db4: ('ba80020000', 0x280, 'policeRegisterCapacity * ipx17d::policeRoadblockStride'),
 }
+championship_traffic_defaults = (
+    (0x40e4bc, 'bb28000000'), (0x40e4c6, 'ba08000000'),
+    (0x40e4e3, 'bb78000000'), (0x40e4ed, 'ba06000000'),
+    (0x40e50a, 'bb50000000'), (0x40e514, 'ba09000000'),
+    (0x40e531, 'bb64000000'), (0x40e53b, 'ba05000000'),
+    (0x40e558, 'bb28000000'), (0x40e562, 'ba07000000'),
+    (0x40e57f, 'bb78000000'), (0x40e589, 'ba06000000'),
+    (0x40e5a6, 'bb50000000'), (0x40e5b0, 'ba05000000'),
+    (0x40e5cd, 'bb50000000'), (0x40e5d7, 'ba05000000'),
+    (0x40e5f4, 'bb14000000'), (0x40e5fe, 'ba0c000000'),
+)
 pursuit_hooks = (
+    (0x473bf0, '53', 'ipx17d::applyOfflineTrafficOption(app);'),
+    (0x474640, '53', 'ipx17d::applyOfflineTrafficOption(app);'),
+    (0x40e3c3, 'f605fcd46f0008', 'ipx17d::applyOfflineChampionshipTrafficParameters(app, cpu);'),
+    # Catalogue Knockout ordinal 64 can overlap a stock traffic model code.
+    # Preserve the original marker for racer/dummy configs, not traffic actors.
+    (0x42894f, '7507', 'if (ipx17d::trafficActor(app, uint32_t(cpu.edx))) goto L_0x00428958;'),
+    (0x474cec, 'eb0c', 'ipx17d::appendOfflineChampionshipTraffic(app, cpu, '
+     '[](win32::WinApplication* a, x86::CPU& c) { sub_473a70(a, c); }); if (cpu.terminate) return;'),
+    (0x474cf3, 'eb05', 'ipx17d::appendOfflineChampionshipTraffic(app, cpu, '
+     '[](win32::WinApplication* a, x86::CPU& c) { sub_473a70(a, c); }); if (cpu.terminate) return;'),
     (0x474b15, '31c9', 'ipx17d::applyPursuitPopulation(app, cpu);'),
     (0x4018c9, '89b228070000',
      'if (!ipx17d::pursuitTargetHasRoom(app, uint32_t(cpu.ebx))) goto L_0x00401a0c;'),
@@ -129,7 +150,7 @@ def load_sites(generation, read_pe):
                 raise ValueError(f'unexpected PE bytes at {pc:#x}')
             result[part][pc] = raw, old, dest
     for pc, raw, *_ in (*traffic_partition_frame, *configuration_transfer, *resource_records,
-                         *pursuit_hooks,
+                         *pursuit_hooks, *championship_traffic_defaults,
                          (0x40c501, '8b1dc8fa5e00'), (0x4781cf, '8b45fc'),
                          (0x4bd9d9, 'c1e202'), (0x4bda42, '3b1d9cfd5e00'),
                          (0x4046ae, '8d148d00000000'),

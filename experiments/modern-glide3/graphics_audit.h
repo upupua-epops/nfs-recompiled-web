@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <sstream>
 #include <algorithm>
+#include "texture_arena.h"
 
 namespace driver_glide3::graphics_audit {
 // Only the existing VM owner writes Bank. Browser requests are atomic; browser
@@ -23,7 +24,7 @@ struct Bank {
     std::array<uint64_t,Categories> draws{},vertices{},samples{};
     std::array<State,StateLimit> states{};unsigned usedStates=0;uint64_t omittedStates=0;
     std::array<unsigned,Categories> stateCount{},replaceCursor{};
-    std::array<std::array<uint64_t,9>,3> uploadShapes{};
+    std::array<std::array<uint64_t,TextureArena::MaxLod+1>,3> uploadShapes{};
     std::array<Texture,TextureLimit> textures{};unsigned usedTextures=0;uint64_t omittedTextures=0;
     void tag(Tag t){if(t!=last)mixed=true;last=t;}
     void resetWindow(){const auto serial=drawSerial,epoch=resourceEpoch;const auto t=last;*this=Bank{};drawSerial=serial;resourceEpoch=epoch;first=last=t;}
@@ -47,7 +48,7 @@ struct Bank {
     }
     void upload(uint32_t context,uint32_t source,uint32_t object,unsigned edge,unsigned format,unsigned lod,unsigned lo,unsigned hi){
         ++uploads;++resourceEpoch;
-        if(format>=10 && format<=12 && lod<=8)++uploadShapes[format-10][lod];
+        if(format>=10 && format<=12 && lod<=TextureArena::MaxLod)++uploadShapes[format-10][lod];
         if(usedTextures==textures.size()){++omittedTextures;return;}
         textures[usedTextures++]={context,source,object,edge,format,lod,lo,hi,resourceEpoch};
     }
@@ -65,7 +66,7 @@ struct Bank {
          <<",\"textureEventFields\":\"context,sourceTMU,glObject,width,height,format,largeLodLog2,smallLodLog2,alphaMin,alphaMax,globalResourceEpoch\",\"textureEvents\":[";
         for(unsigned i=0;i<usedTextures;++i){if(i)o<<',';const auto& t=textures[i];o<<'['<<t.context<<','<<t.source<<','<<t.object<<','<<t.edge<<','<<t.edge<<','<<t.format<<','<<t.lod<<','<<t.lod<<','<<t.alphaMin<<','<<t.alphaMax<<','<<t.epoch<<']';}
         o<<"],\"uploadShapeFields\":\"format,edge,count; includes events omitted from detailed list\",\"uploadShapes\":[";
-        bool first=true;for(unsigned f=0;f<3;++f)for(unsigned l=0;l<9;++l)if(uploadShapes[f][l]){if(!first)o<<',';first=false;o<<'['<<f+10<<','<<(1u<<l)<<','<<uploadShapes[f][l]<<']';}
+        bool first=true;for(unsigned f=0;f<3;++f)for(unsigned l=0;l<=TextureArena::MaxLod;++l)if(uploadShapes[f][l]){if(!first)o<<',';first=false;o<<'['<<f+10<<','<<(1u<<l)<<','<<uploadShapes[f][l]<<']';}
         o<<"],\"omittedTextureEvents\":"<<omittedTextures<<",\"stateRetention\":\"three rotating sampled representatives per category; CPU cull unknown at batch granularity; mip setter recorded at GPU-state establishment\",\"mipContract\":\"one supplied resident level, no generated chain\",\"identityLimits\":\"TMU/GL identifiers are not asset names, car IDs or LOD model IDs; resourceEpoch is global, not per-texture generation\"}";
         return o.str();
     }

@@ -13,7 +13,8 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 
 ROOT = Path(__file__).resolve().parents[2]
-NODE = ROOT.parent / 'emsdk/node/24.19.0_64bit/bin/node'
+SDK = Path(os.environ.get('NFS_EMSDK', ROOT / '.build-tools/emsdk'))
+NODE = SDK / 'node/24.19.0_64bit/bin/node'
 ASSETS = 'local/web-data-glide3-five-fog-v1'
 
 

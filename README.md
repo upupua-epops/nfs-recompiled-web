@@ -100,9 +100,9 @@ no `assets/`, VIV ya fusionados ni traducciones de otra build. Sustituye las
 rutas de ejemplo por las de tus colecciones. Desde la raíz ejecuta:
 
 ```sh
-python3 -B scripts/prepare-vehicle-addons.py /ruta/a/Development/Update_models
-python3 -B scripts/prepare-track-addons.py /ruta/a/Development/NFS_TRACKS_UPDATE
-python3 -B scripts/prepare-new-car-addons.py /ruta/a/Development/NFS_CARS_TO_ADD
+python3 -B scripts/prepare-vehicle-addons.py "/ruta/a/Update_models"
+python3 -B scripts/prepare-track-addons.py "/ruta/a/NFS_TRACKS_UPDATE"
+python3 -B scripts/prepare-new-car-addons.py "/ruta/a/NFS_CARS_TO_ADD"
 ./build.sh --preview
 ```
 
@@ -252,3 +252,5 @@ NFS_TEST_GENERATION="$PWD/local/<tag>/headless-translation" \
 Las suites históricas de auditoría pueden necesitar sus capturas originales;
 no equivalen al procedimiento de build desde el disco. Consulta los entornos
 y el alcance de las comprobaciones en el [informe de build desde el disco](docs/build-from-disc-validation.md).
+La [reproducción de r9 desde GitHub](docs/clean-clone-reproducibility-r9.md) recoge
+los clones limpios, el ensayo con addons y la conservación del entorno.

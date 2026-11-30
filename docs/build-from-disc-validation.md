@@ -1,5 +1,7 @@
 # Build desde el disco de NFS III
 
+La reproducción posterior de r9 desde tres clones HTTPS, con contenido opcional y carreras Safari, está en [reproducibilidad de r9](clean-clone-reproducibility-r9.md). Los resultados siguientes conservan su alcance histórico; no se trasladan automáticamente a builds posteriores.
+
 La base de los ensayos es `819e6262398c1840fc26c73785c12949aa409c1e` de `origin/port-web`. Los ensayos aplicaron sobre un clon inicialmente limpio los cambios que introducen `./build.sh`. Las únicas entradas privadas de la build son `inputs/NFS3.iso` y `inputs/nfs3_modern_patch_v1.6.1.7z`. Los SDK, Capstone y los runtimes proceden de sus distribuidores públicos.
 
 ## Entradas y resultado

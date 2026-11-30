@@ -20,6 +20,9 @@ def instrument(source, part, read_pe):
             source = source.replace(marker, prefix + marker)
 
     if part == 'nfs3hp.25.cpp':
+        # EDI still contains the native local player row at this boundary.
+        edit(0x49a589, 'a02cf97900',
+             '    if (netipx1::nativeRoomProfileMoved(app, cpu)) goto L_0x0049a63e;\n')
         edit(0x49e49c, 'e80f6a0500',
              '    if (netipx1::useRoomDirectory(app, cpu)) goto L_0x0049e4bc;\n')
         return source

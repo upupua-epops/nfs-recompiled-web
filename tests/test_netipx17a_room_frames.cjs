@@ -116,3 +116,45 @@ test('on-demand Create reserves the actual sender and admits it before any guest
   assert.deepEqual(calls, ['020000000002', '020000000003']);
   finish[1]();
 });
+
+test('successive native lobby owners inherit controls and traffic without changing reservation lifetime', async () => {
+  const key = '0123456789abcdef0123456789abcdef';
+  const host = {}, a = {}, b = {}, c = {};
+  const peers = new Map([[a,{id:'020000000002'}],[b,{id:'020000000003'}],[c,{id:'020000000004'}]]);
+  const sent = [], moved = [], events = [];
+  let finish;
+  const frames = createRoomFrames(key, e => events.push(e), () => new Promise(r => finish=r),
+    {lobbyTraffic:true, roomRestart:true, ownerChanged:(client,node)=>moved.push([client,node])});
+  const send = (client, op, id=1, value=0, node) => frames.receive(client,
+    Buffer.concat([Buffer.from([0x17,0x41,op,id,value]),node?Buffer.from(node,'hex'):Buffer.alloc(0)]),peers,
+    (target,packet)=>sent.push([target,...packet.subarray(2)]));
+  send(a,5);await new Promise(setImmediate);
+  peers.set(host,{id:'020000000001'});
+  frames.receive(host,Buffer.concat([Buffer.from([0x17,0x41,0]),Buffer.from(key,'hex')]),peers,()=>{});
+  send(host,17,1,2,peers.get(a).id);
+  assert.equal(frames.joinable(),true);
+  send(a,41,2,3);send(host,57,2,0x83,peers.get(a).id);
+  // A plain disconnect or a reply forged by a client grants no authority.
+  frames.close(a);peers.delete(a);
+  send(c,17,3,2,peers.get(c).id);
+  assert.deepEqual(moved,[]);
+  send(host,17,3,1,peers.get(c).id);
+  assert.deepEqual(moved,[]);
+  send(host,17,4,2,peers.get(b).id);
+  assert.deepEqual(moved,[[b,'020000000003']]);
+  sent.length=0;frames.publishTraffic((target,p)=>sent.push([target,...p.subarray(2)]),b);
+  assert.deepEqual(sent.pop(),[b,58,0,3]);
+  send(b,41,5,4);send(host,57,5,0x84,peers.get(b).id);
+  frames.close(b);peers.delete(b);
+  send(host,17,6,4,peers.get(c).id);
+  assert.deepEqual(moved,[[b,'020000000003'],[c,'020000000004']]);
+  send(host,20,7,5,peers.get(c).id);
+  send(c,8,8);assert.deepEqual(sent.pop(),[host,8,8,0,2,0,0,0,0,4]);
+  peers.set(b,{id:'020000000003'});
+  send(host,17,9,2,peers.get(b).id); // No migration during a race.
+  assert.equal(moved.length,2);
+  send(b,7,10);assert.deepEqual(sent.pop(),[b,23,10,1]);
+  finish();await new Promise(setImmediate);
+  assert.equal(frames.joinable(),false);
+  assert.equal(events.filter(e=>e.event==='room-owner-migrated').length,2);
+});

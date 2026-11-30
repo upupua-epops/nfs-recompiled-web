@@ -7,7 +7,7 @@ const trafficResult = trafficRequest + 16;
 const trafficState = trafficResult + 1;
 
 function createRoomFrames(token, log, startHost = null,
-                          {nativeOptions = false, lobbyTraffic = false, roomRestart = false, opponentNumber = false} = {}) {
+                          {nativeOptions = false, lobbyTraffic = false, roomRestart = false, opponentNumber = false, ownerChanged = null} = {}) {
   const secret = Buffer.from(token, 'hex');
   if (secret.length !== 16 || token !== secret.toString('hex')) throw Error('Invalid room host key');
   let host;
@@ -106,6 +106,18 @@ function createRoomFrames(token, log, startHost = null,
           pendingTraffic = undefined;
         }
         const destination = [...peers].find(([, peer]) => peer.id === node)?.[0];
+        // Authority comes from the authenticated native HOST's lobby poll,
+        // never from a WebSocket's arrival order or its permanent relay ID.
+        if (startHost && creatorAdmitted && !starting && reservation && destination &&
+            destination !== host && destination !== reservation.creator && op === 17 &&
+            [2, 4, 7, 8, 10].includes(value)) {
+          const previous = reservation.node;
+          reservation.creator = destination;
+          reservation.node = node;
+          pendingTraffic = undefined;
+          ownerChanged?.(destination, node);
+          log({event: 'room-owner-migrated', previous, node});
+        }
         if (destination && destination !== host) output(destination, packet.subarray(0, 5));
         if (startHost && !creatorAdmitted && op === 17 && (value === 2 || value === 4)
             && destination === reservation?.creator) {

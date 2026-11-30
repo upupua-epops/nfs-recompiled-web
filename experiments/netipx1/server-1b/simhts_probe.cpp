@@ -644,7 +644,8 @@ void publishVoiceStart() {
 }
 
 bool pollCreatorControl(win32::WinApplication* app, x86::CPU& cpu,
-                        std::optional<std::array<uint8_t, 6>>& creator, bool& ambiguousFirstJoin)
+                        std::optional<std::array<uint8_t, 6>>& creator, bool& ambiguousFirstJoin,
+                        bool& creatorAdmitted)
 {
     // Every request is revalidated against the roster that EA has published on
     // this VM poll. Machine and player indices can be reused after Leave.
@@ -656,6 +657,20 @@ bool pollCreatorControl(win32::WinApplication* app, x86::CPU& cpu,
             live[i][j] = app->getMemory<uint8_t>(record + 0x38 + j);
     }
     publishLobbyVoice(app, cpu, live, population);
+    const auto end = live.begin() + population.value_or(0);
+    if (creator && std::find(live.begin(), end, *creator) != end) creatorAdmitted = true;
+    if (creatorAdmitted && population && *population && creator &&
+        std::find(live.begin(), end, *creator) == end && ipx16b::dedicatedLobbyCapacity(app)) {
+        const unsigned firstMachine = app->getMemory<uint16_t>(ipx17a::slotMapAddress(app));
+        if (firstMachine == 0 || firstMachine > *population)
+            blocked(app, cpu, "compact lobby has no first human machine");
+        const auto old = voicePeer(*creator);
+        creator = live[firstMachine - 1];
+        requestedRoomOwner = creator;
+        const auto next = voicePeer(*creator);
+        std::printf("[lobby-owner-migrated] previous=%08x%04x node=%08x%04x machine=%u row=0\n",
+                    old.high, old.low, next.high, next.low, firstMachine);
+    }
     if (!creator && !ambiguousFirstJoin && population && *population) {
         if (*population == 1) {
             creator = live[0];
@@ -1130,6 +1145,7 @@ void directNativeLobby(win32::WinApplication* app, x86::CPU& cpu)
 void runNativeLobbyPoll(win32::WinApplication* app, x86::CPU& cpu)
 {
 #ifdef SERVER_IPX17A_ROLE_PROBE
+    ipx17a::LobbyMigrationScope lobbyMigration;
     bool reportedJoin = false;
     bool reportedAllReady = false;
     bool hadPlayer = false;
@@ -1139,6 +1155,7 @@ void runNativeLobbyPoll(win32::WinApplication* app, x86::CPU& cpu)
         ? emscripten_get_now() + ipx17a::reconnectGraceMs : 0;
     auto roomCreator = requestedRoomOwner;
     bool ambiguousFirstJoin = false;
+    bool creatorAdmitted = false;
     unsigned membershipWitnesses = 0;
     unsigned previousPopulation = 0;
 #endif
@@ -1253,7 +1270,7 @@ void runNativeLobbyPoll(win32::WinApplication* app, x86::CPU& cpu)
                                                 tick, net1::lobby::json(current).c_str());
             }
 #ifdef SERVER_IPX17A_ROLE_PROBE
-            const bool wantsStart = creatorControl ? pollCreatorControl(app, cpu, roomCreator, ambiguousFirstJoin)
+            const bool wantsStart = creatorControl ? pollCreatorControl(app, cpu, roomCreator, ambiguousFirstJoin, creatorAdmitted)
                                                    : lobbyStart.exchange(false);
             if (ipx17a::testStartBoundary && wantsStart) {
                 if (!reportedAllReady || !ipx17a::lobbyPeersReady(app))

@@ -93,7 +93,7 @@ function createNamedRooms(startHost, log, options = {}) {
         // Let the per-room handler deliver the idle state before removing routes.
         setImmediate(closeRoom);
       }
-    }, options);
+    }, {...options, ownerChanged: client => { room.creator = client; }});
     rooms.set(key, room);
     byKey.set(token, room);
     attach(client, room);

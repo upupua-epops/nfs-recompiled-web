@@ -47,6 +47,7 @@ bool requestNativeRoomChoice(win32::WinApplication*, const x86::CPU&, unsigned d
 bool cycleNativeRoomChoice(win32::WinApplication*, const x86::CPU&, unsigned destination,
                            unsigned labels, unsigned enabled);
 bool nativeRoomMayEdit(win32::WinApplication*, const x86::CPU&);
+bool nativeRoomProfileMoved(win32::WinApplication*, const x86::CPU&);
 #ifdef NFS_GLIDE3_TOUCH_PREVIEW
 bool nativeRoomRosterActive(win32::WinApplication*, const x86::CPU&);
 bool nativeRoomMayViewOpponent(win32::WinApplication*, const x86::CPU&);

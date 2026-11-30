@@ -80,6 +80,7 @@ class Client {
     this.expanded = [8067, 8076].includes(port) && process.env.NFS_IPX17B_PLAYERS === String(players);
     this.restartTrial = this.expanded && port === 8076;
     this.wideLobby = this.expanded || port === 8064 && process.env.NFS_IPX17A_WIDE_LOBBY === '1';
+    this.lobbyMigration = this.wideLobby && process.env.NFS_IPX_LOBBY_MIGRATION === '1';
     this.deferredReady = this.wideLobby || players === 9 || process.env.NFS_IPX16C === '1';
     this.state = 'discover';
     this.lastReceived = 0;
@@ -242,14 +243,19 @@ class Client {
         const slot = machines.indexOf(assigned);
         if (new Set(machines).size !== slots || slot < Number(!this.wideLobby) ||
             (this.wideLobby && machines.some(machine => machine < 1 || machine >= total)) ||
-            (this.slot !== undefined && this.slot !== slot))
+            (this.slot !== undefined && this.slot !== slot &&
+             !(this.lobbyMigration && this.state === 'lobby')))
           throw Error('unexpected layout of EA slots');
+        const changed = this.lobbyMigration && this.state === 'lobby' &&
+          (this.slot !== slot || this.total !== total || this.machine !== assigned);
         this.slot = slot;
         this.total = total;
+        this.machine = assigned;
+        if (changed) this.roster.clear();
         if (this.wideLobby) this.log('roster', {assigned, slot, total, machines});
-        if (!this.sentReady) {
+        if (!this.sentReady || changed) {
           this.sentReady = true;
-          this.data(playerRecord(this.slot, this.name, !this.deferredReady));
+          this.data(playerRecord(this.slot, this.name, this.sentLobbyReady || !this.deferredReady));
           this.log('join', {machine: assigned, slot, total, host: this.host.toString('hex')});
         }
         break;

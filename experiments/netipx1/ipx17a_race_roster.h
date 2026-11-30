@@ -31,7 +31,7 @@ struct RaceRoster {
 };
 
 // Both builds read the original roster. The dedicated endpoint remains
-// machine 0, and the native publisher orders the real peers by record.
+// machine 0. Compact player rows can follow a different order than peer records.
 inline RaceRoster raceRoster(win32::WinApplication* app, const x86::CPU& cpu) {
 #ifdef NFS_NETIPX17B
     const uint32_t map = ipx16b::liveSlotMap(app);
@@ -63,13 +63,16 @@ inline RaceRoster raceRoster(win32::WinApplication* app, const x86::CPU& cpu) {
         return {};
 
     RaceRoster roster;
+    unsigned assigned = 0;
     const unsigned storedRows = fullDedicated ? ipx16b::playerCapacity : 8;
     for (unsigned slot = 0; slot < storedRows; ++slot) {
         const auto machine = app->getMemory<uint16_t>(map + 2 * slot);
         if (machine == 0xffff)
             continue;
-        if (machine != roster.players + 1 || machine >= machines)
+        if (slot != roster.players || !machine || machine >= machines ||
+            (assigned & (1u << machine)))
             return {};
+        assigned |= 1u << machine;
         roster.machineByRow[roster.players++] = machine;
     }
     return roster.players == machines - 1 ? roster : RaceRoster{};
@@ -101,9 +104,6 @@ inline bool namedDedicatedRaceRoster(win32::WinApplication* app, const x86::CPU&
         // The voice trial uses Hometown Hot Pursuit. The HOST checks Off before Start.
         if (app->getMemory<uint32_t>(0x6fd4ac) != 0 || app->getMemory<uint32_t>(0x6fd3b8) != 3)
             return false;
-        for (unsigned slot = 0; slot < roster.players; ++slot)
-            if (app->getMemory<uint16_t>(ipx16b::slotMapStorage + 2 * slot) != slot + 1)
-                return false;
     } else if (!normal && roster.players != 2) {
         return false;
     }

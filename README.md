@@ -254,3 +254,19 @@ no equivalen al procedimiento de build desde el disco. Consulta los entornos
 y el alcance de las comprobaciones en el [informe de build desde el disco](docs/build-from-disc-validation.md).
 La [reproducción de r9 desde GitHub](docs/clean-clone-reproducibility-r9.md) recoge
 los clones limpios, el ensayo con addons y la conservación del entorno.
+
+## Migración del creador de una sala IPX
+
+NET-HOST-MIGRATION conserva el HOST dedicado de EA y transfiere los controles
+del creador al primer jugador superviviente cuando el creador abandona el lobby.
+Las plazas se compactan y quien se reincorpora ocupa el final. La salida debe
+haber sido reconocida por EA; cerrar la pestaña o perder la conexión puede
+necesitar su plazo nativo de detección (unos 16 segundos en los ensayos).
+No se transfiere autoridad durante una carrera.
+
+MAIN e IPX deben proceder del mismo paquete actualizado. Tras la promoción,
+recarga las pestañas antiguas antes de crear una sala. Los enlaces operativos
+siguen siendo [One Player](http://127.0.0.1:8001/nfs3hp.html) y
+[salas IPX](http://127.0.0.1:8074/nfs3hp.html).
+Consulta el [registro de integración y promoción](docs/net-host-migration-release.md)
+y las [pruebas de migración](docs/lobby-host-migration-preview.md).

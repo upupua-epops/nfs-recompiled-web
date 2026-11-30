@@ -1532,6 +1532,12 @@ bool nativeRoomMayEdit(WinApplication* app, const x86::CPU& cpu) {
     return namedRoomLobby(app, cpu) && nativeRoomOwner();
 }
 
+bool nativeRoomProfileMoved(WinApplication* app, const x86::CPU& cpu) {
+    return namedRoomLobby(app, cpu) && ipx16b::dedicatedLobbyCapacity(app) &&
+        app->getMemory<uint16_t>(0x7a22dc) == 0 && uint32_t(cpu.edi) < ipx16b::playerCapacity &&
+        app->getMemory<U>(0x79f91c) != cpu.edi;
+}
+
 #ifdef NFS_GLIDE3_TOUCH_PREVIEW
 bool nativeRoomRosterActive(WinApplication* app, const x86::CPU& cpu) {
     return namedRoomLobby(app, cpu) && ipx16b::dedicatedLobbyCapacity(app) &&

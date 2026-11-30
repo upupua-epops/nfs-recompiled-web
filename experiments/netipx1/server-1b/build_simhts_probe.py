@@ -1977,6 +1977,11 @@ def main():
                              "    {\n        ipx17a::ViewScope scope(cpu);\n" + camera + "    }\n")
                           .replace(race, "    ::stopBeforeDedicatedRace(app, cpu);\n" + race))
             if part == "nfs3hp.27.cpp":
+                dispatch = "    // 004a645e  ff148dbcec5500 "
+                if source.count(dispatch) != 1 or read_pe(0x4a645e, 7).hex() != "ff148dbcec5500":
+                    raise ValueError("unexpected native player profile dispatch")
+                source = source.replace(dispatch,
+                    "    if (ipx17a::discardStaleLobbyProfile(app, cpu)) goto L_0x004a6465;\n" + dispatch)
                 if args.ipx17b:
                     source = 'void creatorRoomCloseBoundary(win32::WinApplication*, x86::CPU&, unsigned);\n' + source
                     for pc, raw in ((0x4a6616, "e865ec0400"), (0x4a661b, "31c0"),

@@ -1,6 +1,6 @@
 """Atomic-init scope and preservation; no network or guest execution."""
 from pathlib import Path
-import unittest,json,hashlib
+import unittest,json,hashlib,os
 ROOT=Path(__file__).resolve().parents[1]
 class AtomicInitScope(unittest.TestCase):
  def test_exact_guest_change(self):
@@ -22,7 +22,7 @@ class AtomicInitScope(unittest.TestCase):
   self.assertLess(t.index('API::message(s,cb.message)'),t.index('API::open(s,cb.open)'))
   for token in ['cb.open(','cb.message(','cb.close(','cb.error(','sleep(','setTimeout','transport.ready','changed.notify','Hello','Message::','lockContext','unlockContext']:self.assertNotIn(token,t)
  def test_installed_sdk_local_setters(self):
-  t=(ROOT.parent/'emsdk/upstream/emscripten/src/lib/libwebsocket.js').read_text()
+  t=(Path(os.environ.get('NFS_EMSDK',ROOT/'.build-tools/emsdk'))/'upstream/emscripten/src/lib/libwebsocket.js').read_text()
   for kind in ['open','message','close','error']:
    self.assertIn('emscripten_websocket_set_on'+kind+"_callback_on_thread__proxy: 'sync'",t)
    self.assertIn('socket.on'+kind+' =',t)

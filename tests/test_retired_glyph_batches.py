@@ -8,8 +8,16 @@ import tempfile
 
 
 ROOT = Path(__file__).resolve().parents[1]
-GEN = Path(os.environ.get('NFS_VOICE_BASE', ROOT / 'local/stable-6984d07')) / 'inputs/build/headless-bootstrap-generation-v1'
-SDK = Path(os.environ.get('NFS_EMSDK', ROOT.parent / 'emsdk'))
+if os.environ.get('NFS_TEST_GENERATION'):
+    GEN = Path(os.environ['NFS_TEST_GENERATION'])
+elif os.environ.get('NFS_VOICE_PREPARED'):
+    GEN = Path(os.environ['NFS_VOICE_PREPARED']) / 'headless-translation'
+elif os.environ.get('NFS_VOICE_BASE'):
+    # Explicit compatibility with archived controls, never an implicit local fallback.
+    GEN = Path(os.environ['NFS_VOICE_BASE']) / 'inputs/build/headless-bootstrap-generation-v1'
+else:
+    raise SystemExit('Set NFS_TEST_GENERATION to a generated Modern translation; see README.md.')
+SDK = Path(os.environ.get('NFS_EMSDK', ROOT / '.build-tools/emsdk'))
 HOST = ROOT / 'experiments/netipx1/server-1b'
 
 

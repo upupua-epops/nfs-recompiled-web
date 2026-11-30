@@ -27,7 +27,7 @@ metadata={}
 for case in cases:
  binary=(ROOT/case['binary']).resolve()
  if str(binary) not in metadata:
-  wasm=binary.with_suffix('.wasm');wat=subprocess.check_output([str(ROOT.parent/'emsdk/upstream/bin/wasm-dis'),str(wasm)],text=True)
+  wasm=binary.with_suffix('.wasm');wat=subprocess.check_output([str(Path(os.environ.get('NFS_EMSDK',ROOT/'.build-tools/emsdk'))/'upstream/bin/wasm-dis'),str(wasm)],text=True)
   def body(prefix):
    at=wat.find(prefix)
    return '' if at<0 else wat[at:wat.find('\n (func ',at+8)]

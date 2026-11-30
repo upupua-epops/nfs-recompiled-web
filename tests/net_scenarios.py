@@ -258,7 +258,7 @@ def node_path(explicit=None):
     found = shutil.which("node")
     if found:
         return found
-    candidates = sorted((ROOT.parent / "emsdk/node").glob("*/bin/node"))
+    candidates = sorted((Path(os.environ.get("NFS_EMSDK", ROOT / ".build-tools/emsdk")) / "node").glob("*/bin/node"))
     if len(candidates) != 1:
         raise ValueError("Select the existing Node executable with --node")
     return str(candidates[0])

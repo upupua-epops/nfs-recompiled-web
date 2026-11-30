@@ -4,7 +4,7 @@ set -euo pipefail
 project_root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$project_root"
 if ! command -v emcmake >/dev/null 2>&1; then
-    sdk_root="${NFS_EMSDK:-/Volumes/WD Black SN770 2TB/Development/emsdk}"
+    sdk_root="${NFS_EMSDK:-$project_root/.build-tools/emsdk}"
     if [[ ! -f "$sdk_root/emsdk_env.sh" ]]; then
         echo 'Activate emsdk_env.sh first, or set NFS_EMSDK to your existing SDK.' >&2
         exit 1
@@ -39,7 +39,7 @@ fi
 build_directory="build/web-modern-$build_mode"
 modern_sources="${NFS_MODERN_DISASSEMBLY_DIR:-$project_root/build/modern-active/disassembly_modern}"
 if [[ ! -f "$modern_sources/generation-info.json" ]]; then
-    translator_python="${NFS_TRANSLATOR_PYTHON:-$project_root/local/modern-tools-py313/bin/python}"
+    translator_python="${NFS_TRANSLATOR_PYTHON:-$project_root/.build-tools/python/bin/python}"
     if [[ ! -x "$translator_python" ]]; then
         echo 'The approved local Capstone environment is missing. No tools will be installed automatically.' >&2; exit 1
     fi

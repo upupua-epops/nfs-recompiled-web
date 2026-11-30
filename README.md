@@ -25,7 +25,12 @@ La imagen verificada solo tenía una pista de datos. Contiene música del juego 
 
 ## Herramientas de compilación
 
-Usa un navegador con WebGL 2, WebAssembly SIMD y memoria compartida. Para **compilar**, instala Git, curl, CMake 3.20 o posterior, Ninja, 7-Zip y Python 3.11 o posterior. Emscripten está fijado a **6.0.13**, su port SDL3 a **3.4.2** y el traductor Python a **Capstone 5.0.7**. Se necesita Internet en la primera build para descargar el port SDL3 y los runtimes públicos verificados. Reserva unos 10 GiB libres para las herramientas, la compilación y el paquete.
+Usa un navegador con WebGL 2, WebAssembly SIMD y memoria compartida. Para **compilar**, instala Git, curl, CMake 3.20 o posterior, Ninja, 7-Zip y Python 3.11 o posterior. Emscripten está fijado a **6.0.13**, su port SDL3 a **3.4.2** y el traductor Python a **Capstone 5.0.7**. Se necesita Internet en la primera build para descargar el port SDL3 y los runtimes públicos verificados. Reserva al menos 12 GiB libres para herramientas, compilación y paquete; con todas las colecciones opcionales conviene disponer de 20 GiB.
+
+Comprueba que `git --version` y `git rev-parse HEAD` funcionan dentro del clon.
+El lanzador de Apple puede estar bloqueado por una licencia de Xcode pendiente:
+completa ese requisito o selecciona en `PATH` un Git funcional ya instalado.
+La build no instala Git ni acepta licencias automáticamente.
 
 Clona la rama y crea los directorios de entradas y herramientas.
 
@@ -48,7 +53,7 @@ EMSDK_OS=macos EMSDK_PYTHON="$(brew --prefix python@3.13)/bin/python3.13" \
 .build-tools/emsdk/python/3.13.3_64bit/bin/python3 -m venv .build-tools/python
 ```
 
-Homebrew Python inicia la instalación del SDK. El entorno de traducción usa el Python 3.13.3 que instala el SDK. El binario fijado de LiveKit requiere macOS 26.0 o posterior en ARM64. La validación se hizo de forma nativa en macOS 26.2 sobre Apple Silicon.
+Homebrew Python inicia la instalación del SDK. El entorno de traducción usa el Python 3.13.3 que instala el SDK. El binario fijado de LiveKit requiere macOS 26.0 o posterior en ARM64. La validación inicial se hizo en macOS 26.2; la reproducción de r9 se comprueba de nuevo en macOS 26.7.3 ARM64.
 
 ### Linux x86-64
 
@@ -70,7 +75,7 @@ La validación de Debian 13.8 x86-64 se hizo en una VM emulada con QEMU TCG sobr
 Instala Capstone en el entorno que acabas de crear. Este paso solo se hace una vez por clon.
 
 ```sh
-.build-tools/python/bin/python -m pip install capstone==5.0.7
+.build-tools/python/bin/python -m pip install --no-cache-dir capstone==5.0.7
 ```
 
 ## Compilar
@@ -88,8 +93,11 @@ La build incorpora **Node 24.19.0**, **LiveKit Server 1.13.11** y el **SDK de na
 ### Contenido local opcional
 
 `inputs/addons/` contiene un subdirectorio por paquete y puede faltar o
-estar vacía. Para preparar la colección local `Update_models`, desde la raíz
-del checkout ejecuta:
+estar vacía. Las colecciones se aportan por separado: `Update_models` (38 reemplazos HD),
+`NFS_CARS_TO_ADD` (49 coches) y, opcionalmente, `NFS_TRACKS_UPDATE` (seis
+reemplazos visuales de circuito). Se usan las carpetas originales descargadas,
+no `assets/`, VIV ya fusionados ni traducciones de otra build. Sustituye las
+rutas de ejemplo por las de tus colecciones. Desde la raíz ejecuta:
 
 ```sh
 python3 -B scripts/prepare-vehicle-addons.py /ruta/a/Development/Update_models
@@ -97,6 +105,10 @@ python3 -B scripts/prepare-track-addons.py /ruta/a/Development/NFS_TRACKS_UPDATE
 python3 -B scripts/prepare-new-car-addons.py /ruta/a/Development/NFS_CARS_TO_ADD
 ./build.sh --preview
 ```
+
+`./build.sh` incluye el mismo contenido, usando los puertos operativos en lugar
+de los de preview. Ninguna colección es necesaria para compilar: con
+`inputs/addons/` ausente o vacío se conservan los coches stock.
 
 Cada preparador es opcional. Si una colección ya está preparada en
 `inputs/addons/`, reutiliza sus carpetas y ejecuta los demás preparadores que
@@ -183,4 +195,58 @@ Abre [la principal](http://127.0.0.1:8001/nfs3hp.html) para entrar en **One Play
 
 Para validar junto a una instalación local ya activa, `./build.sh --preview` genera un paquete separado para 8016 y 8081, con LiveKit en 7934 TCP y 7936 UDP. Para ensayos de persistencia de la principal, abre esa preview con `?storageTestRoot=/nfs3-storage-test-disc` y usa un perfil de navegador de prueba.
 
-Consulta los entornos probados y las comprobaciones realizadas en el [informe de build desde el disco](docs/build-from-disc-validation.md).
+Para probar una build normal junto al servidor operativo, también puedes generar
+un segundo paquete preview de sus mismos artefactos, sin recompilar ni editar
+`settings.json` o `release.json`. En macOS ARM64, copia el `<tag>` que imprimió
+`./build.sh`:
+
+```sh
+TAG=disc-<fechaUTC>-<pid>
+.build-tools/python/bin/python -B scripts/package-dedicated-voice.py macos-arm64 \
+  "build/$TAG/nfs3-macos-arm64-preview" --build-tag "$TAG" \
+  --resources "$PWD/local/$TAG/assets" --runtime "$PWD/local/$TAG/runtime" --preview
+```
+
+En Linux sustituye `macos-arm64` por `linux-x64` en el target y el destino.
+La preview requiere libres 8016/8081 y 7934/7936; comprueba el estado de cualquier
+servicio anterior antes de arrancar y no detengas el operativo para liberar esos
+puertos. No reutilices el mismo `storageTestRoot` para dos clientes persistentes.
+
+## Comprobaciones y aislamiento
+
+`./service verify` coteja los hashes del paquete completo. Los manifiestos
+`main/build-info.json` y `build/ipx17b-client-release/build-info.json` identifican
+los dos clientes; `release.json` fija commit, recursos y runtime. FullHD es el
+perfil por defecto. Con las colecciones completas, `assets/game/vehicle-addons.json`
+debe contener 49 entradas `newCars` y 38 `vehicles`; el catálogo EA enumera 65
+registros, incluido `knoc`, que sigue siendo interno. Los cinco pools son
+0/8/16/24/40, con las modalidades originales de EA.
+
+El SDK, la venv y las descargas de runtime viven en `.build-tools/`; los puertos
+SDL y bibliotecas generadas, en `local/dedicated-ipx/`. No se requiere un SDK
+hermano del repositorio, un directorio `stable-*` ni árboles de datos preparados.
+`NFS_EMSDK` y `NFS_BUILD_PYTHON` sólo seleccionan instalaciones explícitas si se
+quiere cambiar la ubicación documentada; la ruta por defecto es la del clon.
+No importes `PYTHONPATH`, `EM_CACHE`, `NET_IPX_*` o `NFS_VOICE_BASE` de otro laboratorio
+para la reproducción. Las rutas absolutas de procedencia que aparecen en los
+manifiestos generados describen ese clon; no son insumos de ejecución del paquete.
+
+Ejecuta las pruebas de importación sin assets con:
+
+```sh
+.build-tools/python/bin/python -B -m unittest discover -s tests -p 'test_*addons.py'
+.build-tools/python/bin/python -B -m unittest discover -s tests -p 'test_build_entrypoint.py'
+```
+
+La regresión opcional de lotes retirados acepta una traducción recién generada,
+sin un archivo histórico del equipo de desarrollo. Sustituye `<tag>` por el
+identificador `disc-...` impreso por tu build:
+
+```sh
+NFS_TEST_GENERATION="$PWD/local/<tag>/headless-translation" \
+  .build-tools/python/bin/python -B tests/test_retired_glyph_batches.py
+```
+
+Las suites históricas de auditoría pueden necesitar sus capturas originales;
+no equivalen al procedimiento de build desde el disco. Consulta los entornos
+y el alcance de las comprobaciones en el [informe de build desde el disco](docs/build-from-disc-validation.md).

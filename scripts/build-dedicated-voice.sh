@@ -6,6 +6,10 @@ root="$PWD"
 revision="$(git rev-parse HEAD)"
 sdk="$(cd "${NFS_EMSDK:?Set the pinned Emscripten SDK}" && pwd -P)"
 export NET_IPX_RELEASE_BUILD=1 NET_IPX_TOUCH_ROOM_AI=1
+# The dedicated client has its own temporary session; real saves belong to MAIN.
+export NET_IPX_RELEASE_PERSISTENT="${NET_IPX_RELEASE_PERSISTENT:-OFF}"
+case "$NET_IPX_RELEASE_PERSISTENT" in ON|OFF) ;; *)
+  printf 'NET_IPX_RELEASE_PERSISTENT must be ON or OFF\n' >&2; exit 2 ;; esac
 export NET_IPX_PURSUIT_RUSH=1 NET_IPX_DEDICATED_PORT=8074 NET_IPX_BUILD_JOBS="${NFS_BUILD_JOBS:-4}"
 export NET_IPX_VOICE_SDK="${NET_IPX_VOICE_SDK:?Set the pinned LiveKit browser SDK path}"
 set +u
@@ -13,7 +17,7 @@ set +u
 set -u
 export EM_CACHE="$root/local/dedicated-ipx/emscripten-cache"
 export EM_PORTS="$root/local/dedicated-ipx/emscripten-ports"
-export NET_IPX_BUILD_PYTHON="${NET_IPX_BUILD_PYTHON:-$sdk/python/3.13.3_64bit/bin/python3}"
+export NET_IPX_BUILD_PYTHON="${NET_IPX_BUILD_PYTHON:-$root/.build-tools/python/bin/python}"
 python="$NET_IPX_BUILD_PYTHON"
 stage_args=()
 if [[ -n "${NFS_VOICE_PREPARED:-}" ]]; then

@@ -20,6 +20,7 @@ done
 for tool in git curl cmake ninja; do
     command -v "$tool" >/dev/null || die "Missing $tool. Install the build dependencies for your system."
 done
+git rev-parse --is-inside-work-tree >/dev/null 2>&1 || die 'Git cannot read this checkout. Select a working Git in PATH; complete the Git/Xcode prerequisites in README.md.'
 extractor=$(command -v 7zz || command -v 7z) || die 'Missing 7-Zip (7zz or 7z).'
 case "$(uname -s)-$(uname -m)" in
     Darwin-arm64) target=macos-arm64 ;;
@@ -41,8 +42,8 @@ if ! (set +u; . "$NFS_EMSDK/emsdk_env.sh" >/dev/null && emcc --version | head -n
 fi
 [[ "${NFS_BUILD_JOBS:-4}" =~ ^[1-9][0-9]*$ ]] || die 'NFS_BUILD_JOBS must be a positive integer.'
 
-export NET_IPX_RELEASE_PERSISTENT=ON
-if [[ ${#preview[@]} -gt 0 ]]; then export NET_IPX_RELEASE_PERSISTENT=OFF; fi
+# Both operational and preview rooms keep the documented temporary IPX session.
+export NET_IPX_RELEASE_PERSISTENT=OFF
 export NFS_VOICE_BUILD_TAG="disc-$(date -u +%Y%m%d%H%M%S)-$$"
 export NFS_VOICE_PREPARED="$root/local/$NFS_VOICE_BUILD_TAG"
 work="$NFS_VOICE_PREPARED"

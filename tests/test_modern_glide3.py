@@ -448,7 +448,7 @@ class ModernGlide3(unittest.TestCase):
     def test_temporary_game_launcher_without_browser(self):
         node=shutil.which('node')
         if not node:
-            candidates=sorted((ROOT.parent/'emsdk/node').glob('*/bin/node'))
+            candidates=sorted((Path(os.environ.get('NFS_EMSDK',ROOT/'.build-tools/emsdk'))/'node').glob('*/bin/node'))
             node=str(candidates[-1]) if candidates else None
         if not node:self.skipTest('Existing Node unavailable')
         result=subprocess.run([node,'tests/glide3_temporary_launcher.cjs'],cwd=ROOT,text=True,capture_output=True,check=True)

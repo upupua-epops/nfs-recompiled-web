@@ -1,12 +1,15 @@
 // Execute launcher setup in Node with strict storage doubles; NEVER NFS/WASM.
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const html=fs.readFileSync('experiments/modern-glide3/game_preview.html','utf8');
-const code=html.split('<script>')[1].split('</script>')[0].replaceAll('@NFS_WEB_BUILD_ID@','test-preview').replace('@NFS_LOG_DOWNLOAD_JS@',fs.readFileSync('experiments/modern-glide3/log_download.js','utf8')).replace('@NFS_FRAME_CAPTURE_JS@',fs.readFileSync('experiments/modern-glide3/frame_capture.js','utf8')).replace('@NFS_WEB_FULLSCREEN_JS@',fs.readFileSync('web/fullscreen.js','utf8')).replace('@NFS_GLIDE3_STORAGE_MODE@','temporary-MEMFS-only').replace('@NFS_GLIDE3_STORAGE_SCRIPTS@','').replace('@NFS_GLIDE3_STORAGE_PROFILE_JS@',fs.readFileSync('experiments/modern-glide3/storage_profile.js','utf8')).replace('@NFS_NETIPX1_SCRIPT@','');
+const code=html.split('<script>')[1].split('</script>')[0].replaceAll('@NFS_WEB_BUILD_ID@','test-preview').replace('@NFS_LOG_DOWNLOAD_JS@',fs.readFileSync('experiments/modern-glide3/log_download.js','utf8')).replace('@NFS_FRAME_CAPTURE_JS@',fs.readFileSync('experiments/modern-glide3/frame_capture.js','utf8')).replace('@NFS_WEB_FULLSCREEN_JS@',fs.readFileSync('web/fullscreen.js','utf8')).replace('@NFS_GLIDE3_STORAGE_MODE@','temporary-MEMFS-only').replace('@NFS_GLIDE3_STORAGE_SCRIPTS@','').replace('@NFS_GLIDE3_STORAGE_PROFILE_JS@',fs.readFileSync('experiments/modern-glide3/storage_profile.js','utf8')).replace('@NFS_NETIPX1_SCRIPT@','').replace('@NFS_WEB_MENU_MOUSE_JS@','').replace('@NFS_WEB_TOUCH_JS@','').replace('@NFS_WEB_TOUCH_LAUNCHER_JS@','');
 const ipxUrl='ws://127.0.0.1:8016/netipx1/ipx2';
 async function run(storage,mounted=false,search="",profile='test-preview',ipx=false) {
  const nodes={};const intervals=new Map(),events=new Map(),canvasEvents=new Map();const directories=[],calls=[],visibility=[];
- const context={navigator:{userAgent:'Node contract double'},crossOriginIsolated:true,URLSearchParams,location:{search},performance,setInterval(fn,ms){intervals.set(ms,fn);},setTimeout(){},console,
-  document:{visibilityState:'visible',addEventListener(name,fn){events.set(name,fn);},getElementById(id){return this.querySelector('#'+id);},querySelector(selector){return nodes[selector]??=(selector==='#canvas'?{width:640,height:480,focus(){},addEventListener(name,fn){canvasEvents.set(name,fn);}}:{disabled:true,textContent:'',setAttribute(){},addEventListener(){}});}},
+ // Presentation adapters are explicit doubles here. Mouse/touch have separate tests.
+ const presentation={bindNfsMenuMouse(){},bindNfsTouch(){},bindNfsNativeName:()=>()=>false,
+  bindNfsLoading:()=>({stage(){},ready(){},start(){},fail(){},packageStatus(){}})};
+ const context={...presentation,URL,navigator:{userAgent:'Node contract double'},crossOriginIsolated:true,URLSearchParams,location:{search},performance,setInterval(fn,ms){intervals.set(ms,fn);},setTimeout(){},console,
+  document:{body:{classList:{contains:()=>false},appendChild(){}},visibilityState:'visible',addEventListener(name,fn){events.set(name,fn);},getElementById(id){return this.querySelector('#'+id);},querySelector(selector){return nodes[selector]??=(selector==='#canvas'?{width:640,height:480,focus(){},addEventListener(name,fn){canvasEvents.set(name,fn);}}:{disabled:true,textContent:'',setAttribute(){},addEventListener(){}});}},
   fetch:async()=>({json:async()=>({id:profile,storage,artifacts:{},netIpx1:ipx?{url:ipxUrl,defaultProvider:'IPX'}:null}),headers:{get:()=> 'main-preserved'}}),
   addEventListener(name,fn){events.set(name,fn);}};
  context.window=context;
@@ -31,7 +34,7 @@ async function run(storage,mounted=false,search="",profile='test-preview',ipx=fa
   await new Promise(setImmediate);
   assert.equal(nodes['#start'].disabled,false,'A pending IPX handshake must not block single-player');
   rejectIpx(Error('controlled relay outage'));
-  await Promise.resolve();
+  await new Promise(setImmediate); // Drain the launcher's async data-check/connection chain.
   assert.equal(nodes['#start'].disabled,false);
   assert.equal(nodes['#net-ipx-status'].hidden,false);
   assert.ok(context.previewLog.some(line=>line.includes('[ipx-connect-error]')));

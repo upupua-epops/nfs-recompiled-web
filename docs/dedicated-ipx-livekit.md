@@ -3,8 +3,15 @@
 El HOST conserva la simulación y las barreras de EA. El relay encamina el IPX y
 LiveKit transporta la voz. El lobby usa un canal común. En carrera, **Full**
 mantiene un canal común, **Team** usa los roles publicados por el HOST y
-**Proximity** usa las posiciones nativas. El jugador activa el micrófono
-voluntariamente. El cliente mantiene el silencio al cambiar de canal.
+**Proximity** usa las posiciones nativas. Cuando Voice Chat está habilitado,
+el navegador se une automáticamente al canal de su sala. El micrófono
+empieza silenciado al entrar en otra partida y solo se activa al elegirlo
+explícitamente. El cliente conserva las preferencias durante reconexiones,
+cambios de canal y migraciones del creador. La recepción de voz se puede
+silenciar durante toda la sesión de la pestaña. Si el navegador bloquea
+la reproducción automática, **Enable audio** levanta ese bloqueo sin
+volver a ingresar al canal. **Voice Chat Off** desconecta la voz. Si
+LiveKit falla, el juego sigue disponible.
 
 La acción **Return to lobby** del creador reutiliza Results y vuelve a la misma
 sala. Usa Summary33 cuando la carrera es compatible y permanecen los dos a siete

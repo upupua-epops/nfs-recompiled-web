@@ -1,0 +1,5 @@
+[
+  {"code":"KeyN","action":"microphone","freeBit":32,"label":"Mute / unmute microphone (LiveKit)"},
+  {"code":"KeyO","action":"speaker","freeBit":64,"label":"Mute / unmute voice playback (LiveKit)"},
+  {"code":"KeyV","action":"music","freeBit":128,"label":"Cycle game volume (0-100% in 20% steps)"}
+]

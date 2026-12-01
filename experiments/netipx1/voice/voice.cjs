@@ -88,7 +88,7 @@ function createLobbyVoice(config, log, api = roomService(config)) {
   }
 
   return {
-    member: routing.member, leave: routing.leave, closeRoom: routing.closeRoom,
+    member: routing.member, leave: routing.leave, closeRoom: routing.closeRoom, ownerChanged: routing.ownerChanged,
     startAccepted: routing.startAccepted, raceConfirmed: routing.raceConfirmed,
     racePresence: routing.racePresence, raceRetired: routing.raceRetired,
     lobbyConfirmed: routing.lobbyConfirmed, refresh,

@@ -238,6 +238,9 @@ function bindNfsNativeName(window, document, canvas, module, ready, log = () => 
   let pending = false;
   let deferred;
   let press;
+  let padEditing = false, padCharacter = 0;
+  const padPrompt = document.querySelector('#xbox-name-entry');
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 -_';
 
   function bounds(element, [x, y, right, bottom]) {
     element.style.left = `${100 * x / 640}%`;
@@ -264,6 +267,8 @@ function bindNfsNativeName(window, document, canvas, module, ready, log = () => 
     input.removeAttribute('data-editing');
     editing = composing = pending = false;
     deferred = press = undefined;
+    padEditing = false;
+    if (padPrompt) padPrompt.hidden = true;
   }
   function render() {
     const next = read();
@@ -301,6 +306,7 @@ function bindNfsNativeName(window, document, canvas, module, ready, log = () => 
     if (view.kind === 2) log('[touch-room-name]', view.token, origin,
       cancel ? 'cancel' : 'confirm', cancel ? '' : JSON.stringify(String.fromCharCode(...value)));
     pending = true;
+    if (padPrompt) padPrompt.hidden = true;
     canvas.focus({preventScroll: true});
     input.hidden = true;
   }
@@ -368,7 +374,7 @@ function bindNfsNativeName(window, document, canvas, module, ready, log = () => 
     action(false, 'form-done');
   });
   window.requestAnimationFrame(render);
-  return (x, y) => {
+  function pointer(x, y) {
     if (!editing || !view) return false;
     if (pending) return true;
     for (let i = 0; i < 2; ++i) {
@@ -379,5 +385,29 @@ function bindNfsNativeName(window, document, canvas, module, ready, log = () => 
       }
     }
     return false;
-  };
+  }
+  function pad(actionName) {
+    if (!view || pending || !padPrompt) return false;
+    if (actionName === 'back' || actionName === 'done' || actionName === 'accept' && !padEditing) {
+      action(actionName === 'back', 'controller');
+      return true;
+    }
+    if (actionName === 'edit' && !padEditing) {
+      input.focus({preventScroll: true});
+      padEditing = true;
+      padCharacter = 0;
+    } else if (padEditing) {
+      const step = {left: -1, right: 1, up: -10, down: 10}[actionName] || 0;
+      padCharacter = (padCharacter + step + alphabet.length) % alphabet.length;
+      if (actionName === 'accept' && input.value.length < view.limit) input.value += alphabet[padCharacter];
+      if (actionName === 'edit') input.value = input.value.slice(0, -1);
+    }
+    if (padEditing) {
+      const character = alphabet[padCharacter] === ' ' ? 'Space' : alphabet[padCharacter];
+      padPrompt.textContent = 'Character: ' + character + '  ·  D-pad: choose  ·  A: add  ·  X: delete  ·  Menu: done  ·  B: cancel';
+      padPrompt.hidden = false;
+    }
+    return true;
+  }
+  return {pointer, pad, hasName: () => !!view && !pending};
 }

@@ -5,7 +5,7 @@
 const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
 const path = require('node:path');
-const { setImmediate: turn } = require('node:timers/promises');
+const { setImmediate: turn, setTimeout: delay } = require('node:timers/promises');
 const { test } = require('node:test');
 const { runInNewContext } = require('node:vm');
 
@@ -15,11 +15,12 @@ const clientSource = readFileSync(clientFile, 'utf8');
 const { createLobbyVoice } = require('../experiments/netipx1/voice/voice.cjs');
 const { receiveNativeVoice } = require('../experiments/netipx1/voice/native-voice-bridge.cjs');
 
-function browser(voice, client, { lobby = false, microphone, capture, volume = false } = {}) {
+function browser(voice, client, { lobby = false, microphone, capture, volume = false, connect, noMicrophone = false,
+  playbackAllowed = true } = {}) {
   const elements = new Map();
   const calls = [];
   const make = () => ({ hidden: true, append() {}, setAttribute() {}, querySelector: selector => elements.get(selector) });
-  for (const name of ['enable', 'mute', 'play', 'status', 'media']) elements.set('#voice-' + name, make());
+  for (const name of ['mute', 'play', 'status', 'media']) elements.set('#voice-' + name, make());
   const controls = make();
   if (lobby) {
     elements.set('[data-lobby-voice="mic"]', elements.get('#voice-mute'));
@@ -45,7 +46,7 @@ function browser(voice, client, { lobby = false, microphone, capture, volume = f
       this.options = options;
       this.events = new Map();
       this.state = 'disconnected';
-      this.canPlaybackAudio = true;
+      this.canPlaybackAudio = playbackAllowed;
       let publication;
       this.localParticipant = {
         getTrackPublication() { return publication; },
@@ -61,10 +62,11 @@ function browser(voice, client, { lobby = false, microphone, capture, volume = f
       };
     }
     on(event, handler) { this.events.set(event, handler); }
-    async startAudio() {}
+    async startAudio() { this.canPlaybackAudio = true; }
     async disconnect() { this.state = 'disconnected'; calls.push({ disconnected: this.channel }); }
     async connect(url, token) {
       assert.equal(url, 'ws://127.0.0.1:7890/');
+      connect?.();
       this.state = 'connected';
       const claims = JSON.parse(Buffer.from(token.split('.')[1], 'base64url'));
       this.channel = claims.video.room;
@@ -72,7 +74,7 @@ function browser(voice, client, { lobby = false, microphone, capture, volume = f
     }
   }
   const RoomEvent = Object.fromEntries(['TrackSubscribed', 'TrackUnsubscribed', 'AudioPlaybackStatusChanged',
-    'SignalConnected', 'Disconnected'].map(name => [name, name]));
+    'SignalConnected', 'Disconnected', 'Reconnecting', 'Reconnected'].map(name => [name, name]));
   const sdk = { Room, RoomEvent, Track: { Source: { Microphone: 'microphone' } },
     LocalAudioTrack: class {
       constructor(track, constraints, userProvided) {
@@ -84,7 +86,8 @@ function browser(voice, client, { lobby = false, microphone, capture, volume = f
   const makeVoice = runInNewContext(clientSource + '\ncreateIpxLobbyVoice', {
     document: { createElement: make, getElementById: id => volume ? page.get(id) : null },
     window: { LivekitClient: sdk, AudioContext: volume ? class {} : undefined },
-    navigator: { mediaDevices: { getUserMedia: capture ?? (() => {}) } }, Uint8Array, TextDecoder, setTimeout, clearTimeout, clearInterval,
+    navigator: noMicrophone ? {} : { mediaDevices: { getUserMedia: capture ?? (() => {}) } },
+    Uint8Array, TextDecoder, setTimeout, clearTimeout, clearInterval,
     URL, location: { href: 'http://127.0.0.1:8100/nfs3hp.html' },
   });
   const native = [];
@@ -104,7 +107,11 @@ function browser(voice, client, { lobby = false, microphone, capture, volume = f
     return { track, element };
   }
   return { calls, output, native, panel, traces, handler, subscribe,
-    volumeControl, volumePercent, volumePanel, enable: elements.get('#voice-enable'), mute: elements.get('#voice-mute') };
+    volumeControl, volumePercent, volumePanel, mute: elements.get('#voice-mute'), play: elements.get('#voice-play'),
+    setRoomState(state, event) {
+      room.state = state;
+      room.events.get(event)();
+    } };
 }
 
 function boundary(voice, game, phase, kind, nodes) {
@@ -125,8 +132,6 @@ test('playback volume is local and survives speaker mute and a Team round trip',
   assert(voice.member(creator, game, nodes[0], a.output));
   assert(voice.member(guest, game, nodes[1], b.output));
   voice.receive(creator, Buffer.of(0x17, 0x42, 2, 251, 1), a.output);
-  a.handler.toggleListening();
-  b.handler.toggleListening();
   await turn();
   const lobbyChannel = a.calls.find(call => call.channel).channel;
   assert.equal(a.volumePanel.hidden, false);
@@ -165,7 +170,7 @@ test('playback volume is local and survives speaker mute and a Team round trip',
   b.handler.close();
 });
 
-test('confirmed return reunites Team and preserves opt-in and mute through packaged clients', async () => {
+test('confirmed return automatically reunites Team and preserves microphone preference', async () => {
   const voice = createLobbyVoice({ key: 'fixture', secret: 'fixture-secret', url: 'http://127.0.0.1:7890', proximity: true },
     () => {}, { async ready() {}, async remove() {} });
   await voice.refresh();
@@ -178,10 +183,12 @@ test('confirmed return reunites Team and preserves opt-in and mute through packa
   voice.receive(creator, Buffer.of(0x17, 0x42, 2, 251, 1), a.output);
   assert.deepEqual(a.native.at(-1), [1, 1, 1]);
   assert.deepEqual(b.native.at(-1), [1, 1, 0]);
-  a.enable.onclick(); b.enable.onclick();
   await turn();
   const common = a.calls[0].channel;
-  assert(common && b.calls[0].channel === common);
+  assert(common && b.calls[0].channel === common && c.calls[0].channel === common);
+  assert(![a, b, c].some(item => item.calls.some(call => 'enabled' in call)));
+  await a.mute.onclick();
+  await b.mute.onclick();
   await a.mute.onclick();
   assert.deepEqual(a.calls.filter(call => 'enabled' in call), [{ enabled: true }, { enabled: false }]);
   assert(voice.startAccepted(game));
@@ -198,7 +205,8 @@ test('confirmed return reunites Team and preserves opt-in and mute through packa
   assert.equal(a.mute.textContent, 'Activar micrófono');
   assert.deepEqual(a.calls.filter(call => 'enabled' in call), [{ enabled: true }, { enabled: false }]);
   assert.deepEqual(b.calls.filter(call => 'enabled' in call), [{ enabled: true }, { enabled: true }, { enabled: true }]);
-  assert.deepEqual(c.calls, [], 'return cannot opt in a third player');
+  assert.equal(c.calls.filter(call => call.channel).at(-1).channel, fresh);
+  assert(!c.calls.some(call => 'enabled' in call));
   assert(boundary(voice, game, 4, 0, []));
   await turn();
   for (const item of [a, b, c]) assert.equal(item.panel.hidden, true);
@@ -228,7 +236,6 @@ test('speaker never captures, and an overconstrained microphone uses the default
     },
   });
   assert(voice.member(creator, { creator }, '020000000001', client.output));
-  client.handler.toggleListening();
   await turn();
   assert.equal(client.handler.voiceState().listening, true);
   assert.deepEqual(requested, []);
@@ -246,24 +253,116 @@ test('speaker never captures, and an overconstrained microphone uses the default
   client.handler.close();
 });
 
-test('a rejected initial microphone leaves the listener connected', async () => {
+test('denied microphone permission leaves the automatic listener connected', async () => {
   const voice = createLobbyVoice({ key: 'fixture', secret: 'fixture', url: 'http://127.0.0.1:7890' },
     () => {}, { async ready() {}, async remove() {} });
   await voice.refresh();
   const creator = {};
   const client = browser(voice, creator, { lobby: true,
-    microphone() { throw Object.assign(Error('capture failed'), { name: 'OverconstrainedError' }); },
-    async capture() { throw Object.assign(Error('no input'), { name: 'NotFoundError' }); },
+    microphone() { throw Object.assign(Error('capture failed'), { name: 'NotAllowedError' }); },
   });
   assert(voice.member(creator, { creator }, '020000000001', client.output));
-  await client.handler.toggleMicrophone();
   await turn();
+  assert(!client.calls.some(call => 'enabled' in call));
+  await client.handler.toggleMicrophone();
   const state = client.handler.voiceState();
   assert.equal(state.connected, true);
   assert.equal(state.listening, true);
   assert.equal(state.microphoneMuted, true);
   assert.equal(state.microphoneBusy, false);
-  assert.match(state.message, /You can still listen/);
+  assert.match(state.message, /Microphone permission denied/);
   assert(!client.calls.some(call => 'disconnected' in call));
   client.handler.close();
+});
+
+test('browser autoplay blocking affects playback only and retains the existing audio action', async () => {
+  const voice = createLobbyVoice({ key: 'fixture', secret: 'fixture', url: 'http://127.0.0.1:7890' },
+    () => {}, { async ready() {}, async remove() {} });
+  await voice.refresh();
+  const creator = {};
+  const client = browser(voice, creator, { lobby: true, playbackAllowed: false, noMicrophone: true });
+  assert(voice.member(creator, { creator }, '020000000001', client.output));
+  await turn();
+  assert(client.handler.voiceState().connected);
+  assert(!client.handler.voiceState().listening);
+  assert.equal(client.play.hidden, false);
+  await client.play.onclick();
+  assert(client.handler.voiceState().listening);
+  assert.equal(client.play.hidden, true);
+  await client.handler.toggleMicrophone();
+  assert.match(client.handler.voiceState().message, /Microphone unavailable/);
+  assert(client.handler.voiceState().connected);
+  assert.equal(client.calls.filter(call => call.channel).length, 1);
+  assert(!client.calls.some(call => 'enabled' in call));
+  client.handler.close();
+});
+
+test('automatic join follows Off, membership and creator migration without crossing games', async () => {
+  const voice = createLobbyVoice({ key: 'fixture', secret: 'fixture', url: 'http://127.0.0.1:7890', off: true },
+    () => {}, { async ready() {}, async remove() {} });
+  await voice.refresh();
+  const host = {}, guest = {}, other = {};
+  const game = { creator: host }, second = { creator: other };
+  const a = browser(voice, host, { lobby: true });
+  const b = browser(voice, guest, { lobby: true });
+  const c = browser(voice, other, { lobby: true });
+  assert(voice.member(host, game, '020000000001', a.output));
+  voice.receive(host, Buffer.of(0x17, 0x42, 2, 251, 3), a.output);
+  assert(voice.member(guest, game, '020000000002', b.output));
+  assert(voice.member(other, second, '020000000001', c.output));
+  await turn();
+  assert(!a.calls.some(call => call.channel));
+  assert.deepEqual(b.calls, []);
+  assert(c.handler.voiceState().connected);
+  voice.receive(host, Buffer.of(0x17, 0x42, 2, 252, 0), a.output);
+  await turn();
+  const common = a.calls.find(call => call.channel).channel;
+  assert.equal(b.calls[0].channel, common);
+  assert.notEqual(c.calls[0].channel, common);
+  b.handler.toggleListening();
+  voice.leave(host);
+  game.creator = guest;
+  voice.ownerChanged(game);
+  await turn();
+  assert(!a.handler.voiceState().connected);
+  assert.deepEqual(b.native.at(-1), [0, 1, 1]);
+  assert.deepEqual(b.calls, [{ channel: common }]);
+  assert(b.handler.voiceState().listeningMuted);
+  assert(b.handler.voiceState().microphoneMuted);
+  voice.closeRoom(game);
+  await turn();
+  assert(!b.handler.voiceState().connected);
+  assert(c.handler.voiceState().connected);
+  c.handler.close();
+});
+
+test('an SFU failure retries automatically, and a later departure cancels the retry', async () => {
+  const voice = createLobbyVoice({ key: 'fixture', secret: 'fixture', url: 'http://127.0.0.1:7890' },
+    () => {}, { async ready() {}, async remove() {} });
+  await voice.refresh();
+  const creator = {};
+  let attempts = 0;
+  const client = browser(voice, creator, { lobby: true, connect() {
+    if (++attempts === 1) throw Error('RTC unavailable');
+  } });
+  assert(voice.member(creator, { creator }, '020000000001', client.output));
+  await turn();
+  assert(!client.handler.voiceState().connected);
+  await delay(1100);
+  assert(client.handler.voiceState().connected);
+  client.handler.toggleListening();
+  client.setRoomState('reconnecting', 'Reconnecting');
+  assert(client.handler.voiceState().transitioning);
+  client.setRoomState('connected', 'Reconnected');
+  assert(client.handler.voiceState().listeningMuted);
+  client.setRoomState('disconnected', 'Disconnected');
+  await delay(1100);
+  assert(client.handler.voiceState().connected);
+  assert(client.handler.voiceState().listeningMuted);
+  assert(!client.calls.some(call => 'enabled' in call));
+  client.setRoomState('disconnected', 'Disconnected');
+  voice.leave(creator);
+  await delay(1100);
+  assert.equal(attempts, 3);
+  assert(!client.handler.voiceState().connected);
 });

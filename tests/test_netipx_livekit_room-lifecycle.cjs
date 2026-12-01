@@ -23,7 +23,7 @@ test('native retirement releases one route while simultaneous reservations remai
   const create = (client, name) => send(client, Buffer.concat([ctrl(5, 1, 0), Buffer.from(name)]));
   const bind = (host, name) => send(host, Buffer.concat(
     [Buffer.of(0x17, 0x41, 0), Buffer.from(hosts.get(name).roomKey, 'hex')]));
-  const status = (host, owner) => send(host, Buffer.concat([ctrl(17, 1, 2), node(owner)]));
+  const status = (host, member, value = 2) => send(host, Buffer.concat([ctrl(17, 1, value), node(member)]));
   const game = (host, client, size, kind) => {
     const packet = Buffer.alloc(11 + size);
     node(host).copy(packet);
@@ -69,12 +69,13 @@ test('native retirement releases one route while simultaneous reservations remai
     accepted.writeUInt32BE(1, 15);
     accepted.writeUInt32BE(1, 39);
     assert(rooms.allowNative('hostB', 'ownerA', accepted));
-    status('hostB', 'ownerA');
+    // The joining peer is a guest. Status 2 announces the native room owner.
+    status('hostB', 'ownerA', 1);
     assert.equal(trace.at(-1).matched, false);
     accepted.writeUInt32BE(7, 15);
     assert(rooms.allowNative('hostB', 'ownerA', accepted));
     assert.equal(trace.at(-1).matched, true);
-    status('hostB', 'ownerA');
+    status('hostB', 'ownerA', 1);
     assert.equal(trace.at(-1).event, 'voice-member');
     assert.equal(trace.at(-1).creator, false);
     // The same browser may create again after the second room closes.

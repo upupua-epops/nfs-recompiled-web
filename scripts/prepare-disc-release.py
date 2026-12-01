@@ -10,6 +10,8 @@ import sys
 from modern_inputs import PROJECT, fingerprint, verify_generation, verify_inputs
 from car_addons import apply_addons
 from addon_rewards import MANIFEST as REWARDS_MANIFEST, compile_manifest
+from garage_resources import prepare_garage
+from web_controls_resources import prepare_web_controls
 from track_addons import apply_track_addons
 from new_car_catalogue_profile import patch_code as patch_car_catalogue, patch_results
 
@@ -85,6 +87,8 @@ def prepare(inputs, work, extractor):
     track_simulation_files = apply_track_addons(inputs / 'addons', data, assets / 'track-stock')
     additions = apply_addons(inputs / 'addons', data, track_simulation_files)
     (data / REWARDS_MANIFEST).write_bytes(compile_manifest(additions))
+    prepare_garage(data, additions)
+    prepare_web_controls(data, PROJECT / 'web/race-audio-shortcuts.json')
     patch_results(game, data / 'nfs3.exe')
     headless_source = original
     if (data / 'car-catalogue.tsv').is_file():

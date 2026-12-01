@@ -18,7 +18,7 @@ function nfsSendKey(win, canvas, type, [code, key, keyCode]) {
   }));
 }
 
-function bindNfsTouch({window: win, document: doc, canvas, stage, mode, state, pursuit, steering, hud, audio, audit}) {
+function bindNfsTouch({window: win, document: doc, canvas, stage, mode, state, pursuit, steering, hud, audio, audit, sharedKeys = []}) {
   const top = stage.querySelector('.touch-top');
   const right = stage.querySelector('.touch-right');
   const stick = stage.querySelector('.touch-stick');
@@ -26,7 +26,8 @@ function bindNfsTouch({window: win, document: doc, canvas, stage, mode, state, p
   const pointers = new Map();
   const hardware = new Set();
   const emitted = new Map();
-  const tracked = new Set(Object.values(nfsTouchKeys).map(([code]) => code));
+  const tracked = new Set([...Object.values(nfsTouchKeys), ...sharedKeys].map(([code]) => code));
+  let gamepadKeys = [];
   let detected = false;
   let current = 0;
   let showing = false;
@@ -44,7 +45,7 @@ function bindNfsTouch({window: win, document: doc, canvas, stage, mode, state, p
 
   const send = (type, key) => nfsSendKey(win, canvas, type, key);
   function sync() {
-    const wanted = new Map();
+    const wanted = new Map(gamepadKeys.map(key => [key[0], key]));
     for (const el of pointers.values()) {
       const key = nfsTouchKeys[el.dataset.touch];
       wanted.set(key[0], key);
@@ -234,6 +235,7 @@ function bindNfsTouch({window: win, document: doc, canvas, stage, mode, state, p
     if (emitted.has(event.code)) event.stopImmediatePropagation();
   }, true);
   function loseFocus() {
+    gamepadKeys = [];
     clear();
     releasePause();
     hardware.clear();
@@ -261,6 +263,13 @@ function bindNfsTouch({window: win, document: doc, canvas, stage, mode, state, p
   });
   update();
   startSampling();
+  return {
+    setGamepadKeys(keys) {
+      gamepadKeys = keys;
+      sync();
+    },
+    raceAudio: action => audioActions?.activate(action)
+  };
 }
 
 function bindNfsRaceAudio({win, doc, stage, state, audio}) {
@@ -268,9 +277,7 @@ function bindNfsRaceAudio({win, doc, stage, state, audio}) {
   const mic = button('microphone'), speaker = button('speaker'), music = button('music');
   const level = music.querySelector('span');
   const message = stage.querySelector('.touch-voice [role="status"]');
-  const shortcuts = new Map([
-    ['KeyN', ['microphone', 0x20]], ['KeyO', ['speaker', 0x40]], ['KeyV', ['music', 0x80]]
-  ]);
+  const shortcuts = new Map(nfsRaceAudioShortcuts.map(binding => [binding.code, binding]));
   const pressed = new Set();
   let percent = 100, hideLevel;
   const actions = new Map([
@@ -326,7 +333,7 @@ function bindNfsRaceAudio({win, doc, stage, state, audio}) {
     const shortcut = shortcuts.get(event.code);
     if (!event.isTrusted || !shortcut || event.altKey || event.ctrlKey || event.metaKey ||
         event.isComposing || editing(event.target) || editing(doc.activeElement)) return;
-    const [action, freeBit] = shortcut;
+    const {action, freeBit} = shortcut;
     const phase = state();
     if (doc.hidden || !(phase & 1) || !(phase & freeBit) || (action !== 'music' && !audio.online())) return;
     event.preventDefault();
@@ -337,12 +344,12 @@ function bindNfsRaceAudio({win, doc, stage, state, audio}) {
   }, true);
   win.addEventListener('keyup', event => {
     if (!event.isTrusted || !pressed.delete(event.code)) return;
-    if (event.code !== 'KeyV' && !audio.online()) return;
+    if (shortcuts.get(event.code).action !== 'music' && !audio.online()) return;
     event.preventDefault();
     event.stopImmediatePropagation();
   }, true);
   win.addEventListener('blur', () => pressed.clear());
-  return actions;
+  return {has: action => actions.has(action), activate};
 }
 
 if (typeof module === 'object' && module.exports) module.exports = {bindNfsTouch, nfsTouchAxis, nfsTouchKeys};

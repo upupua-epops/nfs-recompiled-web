@@ -11,11 +11,6 @@
 #voice-playback-volume[hidden]{display:none}
 #voice-volume{width:min(12rem,48vw);accent-color:#92dbe1}
 #voice-volume-percent{min-width:4ch;font-variant-numeric:tabular-nums}
-#addon-rewards[hidden]{display:none}
-#addon-reward-dialog{max-width:min(32rem,85vw);background:#18202b;color:#eee;border:1px solid #92dbe1;border-radius:.5rem;padding:1.25rem}
-#addon-reward-dialog::backdrop{background:#000a}
-#addon-reward-car{max-width:100%;margin-block:.5rem}
-#addon-reward-notice:empty{display:none}
 @NFS_WEB_TOUCH_CSS@
 </style>
 <body class="@NFS_GLIDE3_LAYOUT_CLASS@">
@@ -29,15 +24,7 @@
 <label id="offline-traffic-label" hidden>One Player traffic <select id="offline-traffic" disabled><option value="-1">Game setting</option><option value="0">Off</option><option value="1">Original</option><option value="2">Medium</option><option value="3">High</option><option value="4">Rush Hour</option></select></label>
 <button id="capture" disabled>Capture mirror frame</button><span id="capture-status">Capture disabled until runtime is ready.</span>
 <p id="fullscreen-status" role="status">Checking standard fullscreen support…</p>
-<button id="addon-rewards" type="button" hidden>Car rewards</button>
-<p id="addon-reward-notice" role="status"></p>
 <p id="storage-status" role="status"></p><div id="storage-controls" hidden><button id="storage-persist" disabled>Request durable local storage</button><button id="storage-retry" hidden>Retry saving</button><button id="storage-temporary" hidden>Continue without saving</button><p id="storage-fog-note" hidden></p></div><p id="status" class="visually-hidden" role="status"></p></div>
-<dialog id="addon-reward-dialog" aria-labelledby="addon-reward-title">
-<h2 id="addon-reward-title">Car rewards</h2>
-<label for="addon-reward-car">Car</label><select id="addon-reward-car"></select>
-<div id="addon-reward-details"></div>
-<button id="addon-reward-close" type="button">Back to game</button>
-</dialog>
 <div id="game-stage"><div id="game-surface"><div id="game-picture">
 <canvas id="canvas" width="640" height="480" tabindex="0"></canvas>
 <div id="game-loading"><h2>NFS III</h2><p role="status">Preparing download…</p>
@@ -64,6 +51,12 @@
 </div>
 <p id="native-room-start-note" role="status" hidden></p>
 <div id="native-room-roster" role="region" tabindex="0" aria-label="Players" hidden><span aria-hidden="true"></span></div>
+<section id="xbox-settings" aria-label="Xbox controller settings" hidden>
+  <p id="xbox-status" role="status">Press a button on your Xbox controller.</p>
+  <div id="xbox-fields"></div>
+  <p>View + D-pad: Up — Microphone · Down — Voice playback · Right — Game volume</p>
+</section>
+<p id="xbox-name-entry" role="status" hidden></p>
 <svg width="0" height="0" aria-hidden="true" style="position:absolute" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
   <symbol id="icon-pause" viewBox="0 0 24 24"><path d="M9 5v14m6-14v14"/></symbol>
   <symbol id="icon-camera" viewBox="0 0 24 24"><path d="M5 12s2.8-4 7-4 7 4 7 4-2.8 4-7 4-7-4-7-4Z"/><circle cx="12" cy="12" r="1.35"/><path d="M3 9a9.4 9.4 0 0 1 16-3.5L21 8m0-4v4h-4M21 15a9.4 9.4 0 0 1-16 3.5"/></symbol>
@@ -124,6 +117,7 @@
 @NFS_WEB_MENU_MOUSE_JS@
 @NFS_WEB_TOUCH_JS@
 @NFS_WEB_TOUCH_LAUNCHER_JS@
+@NFS_WEB_XBOX_JS@
 @NFS_GLIDE3_STORAGE_SCRIPTS@
 @NFS_GLIDE3_STORAGE_PROFILE_JS@
  'use strict';const previewBuild='@NFS_WEB_BUILD_ID@',storageMode='@NFS_GLIDE3_STORAGE_MODE@';let storageProfile=null;
@@ -399,11 +393,10 @@ const fullscreen=createNfsFullscreen({window,document,canvas:Module.canvas,log:r
  root:touchPreview?gameSurface:document.getElementById('game-shell'),stage:gameSurface,
  button:fullscreenButton,iconOnly:touchPreview,message:document.getElementById('fullscreen-status')});
 const nativeInputReady=()=>diagnosticsReady&&!diagnosticsStopped;
-globalThis.bindNfsAddonRewards?.(window,document,Module,nativeInputReady);
 const nameButton=bindNfsNativeName(window,document,Module.canvas,Module,nativeInputReady,record);
 const earlyMenuInput=new Set();
 bindNfsMenuMouse(document, Module.canvas, (x, y, click) => {
- if(click!==1||!nameButton(x,y))Module._nfs_menu_mouse?.(x,y,click);
+ if(click!==1||!nameButton.pointer(x,y))Module._nfs_menu_mouse?.(x,y,click);
 },
  nativeInputReady, drivingInputAudit ? type=>{
   if(!earlyMenuInput.has(type)){earlyMenuInput.add(type);record('[menu-input-discarded]',type);}
@@ -421,7 +414,7 @@ bindNfsMenuMouse(document, Module.canvas, (x, y, click) => {
    move:(token,steps)=>Module._nfs_touch_scroll_cars(token,steps),
    cancel:token=>Module._nfs_touch_scroll_cars(token,0)
  } : null);
-bindNfsTouch({window, document, canvas:Module.canvas, stage:document.getElementById('game-stage'),
+const touchInput=bindNfsTouch({window, document, canvas:Module.canvas, stage:document.getElementById('game-stage'),
  mode:document.getElementById('touch-mode'), state:()=>nativeInputReady()?(Module._nfs_touch_state?.() ?? 0):0,
  pursuit:()=>nativeInputReady()&&Module._nfs_touch_pursuit?.(),
  steering:value=>{if(nativeInputReady())Module._nfs_touch_steering?.(value);},
@@ -432,10 +425,12 @@ bindNfsTouch({window, document, canvas:Module.canvas, stage:document.getElementB
    volume:percent=>nativeInputReady()&&Module._nfs_touch_game_volume(percent)
  } : null,
  hud:touchPreview?top=>{if(nativeInputReady())Module._nfs_touch_hud_top(top);}:null,
+ sharedKeys:touchPreview?nfsXboxKeys:[],
  audit:touchAuditEnabled ? keys=>{
   const value=keys.join(',');
   if(value!==window.nfsTouchKeysHeld){window.nfsTouchKeysHeld=value;record('[touch-keys]',value||'neutral');}
  } : null});
+if(touchPreview) installNfsXbox(window,document,Module,nativeInputReady,touchInput,nameButton);
 document.getElementById('focus-game').addEventListener('click',()=>{Module.canvas.focus({preventScroll:true});fullscreen.report('focus-game');});
 if(previewBuild.includes('net2b-transition-preview')||previewBuild.includes('net2c-phase1-preview')||previewBuild.includes('net2e-host-ack15-preview')||previewBuild.includes('net2i-common-barrier-preview')||previewBuild.includes('net2k-runtime8-preview')){
  let activations=0,escapeEvents=0;

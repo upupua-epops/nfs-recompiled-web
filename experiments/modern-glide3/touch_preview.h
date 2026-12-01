@@ -29,6 +29,9 @@ static_assert(offsetof(NameView, text) == 64);
 
 std::atomic<bool> frontend{false}, menuPresented{false}, introBlitted{false}, introPresented{false};
 std::atomic<int> steering{0};
+std::atomic<uint32_t> gamepadAxes{0};
+std::array<std::atomic<uint32_t>, 13> gamepadBindings{};
+std::atomic<bool> gamepadMenu{false};
 std::atomic<unsigned> roomChoiceSound{0};
 constexpr uint32_t layoutUnit = 65535;
 std::atomic<uint32_t> hudTop{UINT32_MAX};
@@ -172,7 +175,9 @@ void carListDraw(win32::WinApplication& app, CarList kind, uint32_t widget,
     // The two native renderers reach their rectangle call only for an open list.
     const bool opponent = win32::MemMap::containsRange(list, 7) &&
                           std::memcmp(name, "opcars", 7) == 0;
-    if (!opponent && std::memcmp(name, "cars", 5) != 0 && std::memcmp(name, "car2", 5) != 0) return;
+    const bool garage = win32::MemMap::containsRange(list, 11) &&
+                        std::memcmp(name, "garagecars", 11) == 0;
+    if (!opponent && !garage && std::memcmp(name, "cars", 5) != 0 && std::memcmp(name, "car2", 5) != 0) return;
     const int first = app.getMemory<int16_t>(widget + fields.first);
     const int last = app.getMemory<int16_t>(widget + fields.last);
     drawnWidget = widget;
@@ -226,6 +231,12 @@ void presented(win32::WinApplication& app) {
     }
     if (!frontend.load(std::memory_order_relaxed)) return;
     menuPresented.store(true, std::memory_order_relaxed);
+    const uint32_t menu = app.getMemory<uint32_t>(0x559230);
+    const uint32_t name = menu && win32::MemMap::containsRange(menu + 0x14, 4)
+        ? uint32_t(app.getMemory<uint32_t>(menu + 0x14)) : 0;
+    constexpr char xboxMenu[] = "xboxpad";
+    gamepadMenu.store(name && win32::MemMap::containsRange(name, sizeof(xboxMenu)) &&
+        std::memcmp(&app.getMemory<char>(name), xboxMenu, sizeof(xboxMenu)) == 0, std::memory_order_relaxed);
     publishCarList();
     const auto next = nameDialog(app);
     if (!next && !dialog) return;
@@ -274,13 +285,23 @@ unsigned frontendKey(win32::WinApplication& app) {
     return key;
 }
 
-void sampleSteering(win32::WinApplication& app) {
-    const int axis = steering.load(std::memory_order_relaxed);
-    if (!axis) return;
-    // 48f5fa produces byte zero of player one's local input. 48fa10 is
-    // still responsible for forwarding that command to the world or IPX.
-    auto sampled = app.getMemory<int8_t>(0x79c338);
-    if (!sampled) sampled = int8_t(axis);
+void sampleDrivingInput(win32::WinApplication& app) {
+    // 4904d0 returns player one's EA bindings at 6fd20c. Publish copies so
+    // digital Xbox actions keep following EA if a keyboard binding changes.
+    for (unsigned index = 4; index < gamepadBindings.size(); ++index)
+        gamepadBindings[index].store(app.getMemory<uint32_t>(0x6fd20c + 4 * index),
+                                     std::memory_order_relaxed);
+    const uint32_t axes = gamepadAxes.load(std::memory_order_relaxed);
+    const int touchAxis = steering.load(std::memory_order_relaxed);
+    if (!axes && !touchAxis) return;
+    // 48f5fa, 48f610 and 48f62d produce player one's native command bytes.
+    // 48fa10 still owns local/IPX delivery. Byte three and player two are untouched.
+    auto sampledSteering = app.getMemory<uint8_t>(0x79c338);
+    auto sampledThrottle = app.getMemory<uint8_t>(0x79c339);
+    auto sampledBrake = app.getMemory<uint8_t>(0x79c33a);
+    if (!sampledSteering) sampledSteering = touchAxis ? uint8_t(touchAxis) : uint8_t(axes);
+    sampledThrottle = std::max(uint8_t(sampledThrottle), uint8_t(axes >> 8));
+    sampledBrake = std::max(uint8_t(sampledBrake), uint8_t(axes >> 16));
 }
 
 TimingLayout::TimingLayout(win32::WinApplication& app) : previous(timingTop) {
@@ -384,6 +405,18 @@ MinimapLayout::~MinimapLayout() {
 
 extern "C" EMSCRIPTEN_KEEPALIVE void nfs_touch_steering(int value) {
     glide3_touch::steering.store(std::clamp(value, -128, 127), std::memory_order_relaxed);
+}
+extern "C" EMSCRIPTEN_KEEPALIVE void nfs_gamepad_axes(int steering, int throttle, int brake) {
+    const uint32_t word = uint8_t(std::clamp(steering, -128, 127)) |
+        (uint32_t(std::clamp(throttle, 0, 255)) << 8) | (uint32_t(std::clamp(brake, 0, 255)) << 16);
+    glide3_touch::gamepadAxes.store(word, std::memory_order_relaxed);
+}
+extern "C" EMSCRIPTEN_KEEPALIVE bool nfs_gamepad_menu() {
+    return glide3_touch::gamepadMenu.load(std::memory_order_relaxed);
+}
+extern "C" EMSCRIPTEN_KEEPALIVE unsigned nfs_gamepad_binding(unsigned index) {
+    return index < glide3_touch::gamepadBindings.size()
+        ? glide3_touch::gamepadBindings[index].load(std::memory_order_relaxed) : 0;
 }
 extern "C" EMSCRIPTEN_KEEPALIVE void nfs_touch_room_choice_sound() {
     glide3_touch::roomChoiceSound.fetch_add(1, std::memory_order_relaxed);

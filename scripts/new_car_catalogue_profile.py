@@ -275,7 +275,6 @@ def patch_results(generation, pe):
         0x44e41b: ('668915b2d26f00', "observePursuit(app, 'E')"),
         0x44e3b7: ('800da8d26f0008', 'observeTrophy(app, 3)'),
         0x44e43b: ('800da8d26f0010', 'observeTrophy(app, 4)'),
-        0x44efec: ('ba9c945300', 'finish(app)'),
     }
     found = set()
     for unit in sorted(generation.glob('nfs3hp.[0-9]*.cpp')):
@@ -295,5 +294,56 @@ def patch_results(generation, pe):
     if found != sites.keys():
         raise ValueError(f'missing career observation sites: {sorted(sites.keys() - found)}')
     info['addonCareer'] = {'adapter': fingerprint(Path(__file__)), 'sites': sorted(found)}
+    patch_garage(generation, read_pe, info)
     (generation / 'generation-info.json').write_text(json.dumps(info, indent=2) + '\n')
     verify_generation(generation)
+
+
+def patch_garage(generation, read_pe, info):
+    units = {
+        12: (
+            (0x442b90, '53', 'if (addon_garage::list(app, cpu, addon_garage::List::Colour)) return;'),
+            (0x442bf0, '53', 'if (addon_garage::list(app, cpu, addon_garage::List::Enabled)) return;'),
+            (0x442c80, '53', 'if (addon_garage::list(app, cpu, addon_garage::List::Labels)) return;'),
+        ),
+        14: (
+            (0x449676, 'e86d490a00', 'addon_garage::setupResource(app, cpu.eax);'),
+            (0x44b392, 'a130925500', 'addon_garage::beforeInput(app);'),
+            (0x44b3ba, 'e8d1f70800', 'addon_garage::render(app, cpu);'),
+            # A standard action 5 goes through the player-name prompt before
+            # opening its nextmenu. Read-only Garage navigation needs no name.
+            (0x44b515, '803dfcd26f0000',
+             'if (addon_garage::garageNavigation(app)) goto L_0x0044b65e;'),
+            (0x44b87d, 'e88ef6ffff', 'addon_garage::changeGroup(app, cpu.eax)'),
+        ),
+        15: (
+            (0x44efec, 'ba9c945300', 'addon_garage::finish(app);'),
+        ),
+        19: (
+            (0x467d8d, '8b91b8000000', 'cpu.eax = addon_garage::previewModel(app, cpu.eax);'),
+            (0x467d9d, 'e85e15fdff', 'cpu.eax = addon_garage::previewModel(app, cpu.eax);'),
+            (0x467daa, 'e979000000', 'cpu.ax = addon_garage::previewModel(app, cpu.ax);'),
+            (0x468753, 'c1f810', 'cpu.edi = addon_garage::previewModel(app, cpu.edi);'),
+            (0x468e89, '31d2', 'cpu.eax = addon_garage::previewModel(app, cpu.eax);'),
+            (0x468ea6, 'eb28', 'cpu.esi = addon_garage::previewModel(app, cpu.esi);'),
+        ),
+        33: (
+            (0x4d1850, '3da2070000', 'if (addon_garage::text(app, cpu)) return;'),
+        ),
+    }
+    for part, sites in units.items():
+        unit = generation / f'nfs3hp.{part}.cpp'
+        source = unit.read_text()
+        for pc, raw, call in sites:
+            if read_pe(pc, len(raw) // 2).hex() != raw:
+                raise ValueError(f'Unexpected native Garage boundary at {pc:#x}')
+            if pc == 0x44b87d:
+                source = patch_instruction(source, pc, raw, lambda body:
+                    f'#ifdef NFS_ADDON_CAREER\n    if (!{call})\n#endif\n    {{\n' +
+                    ''.join('    ' + line for line in body.splitlines(keepends=True)) + '    }\n')
+            else:
+                source = patch_instruction(source, pc, raw, lambda body:
+                    f'#ifdef NFS_ADDON_CAREER\n    {call}\n#endif\n' + body)
+        unit.write_text('#ifdef NFS_ADDON_CAREER\n#include <lib/addon_garage.h>\n#endif\n' + source)
+        info['files'][unit.name] = fingerprint(unit)
+    info['addonGarage'] = {'sites': [pc for sites in units.values() for pc, _, _ in sites]}

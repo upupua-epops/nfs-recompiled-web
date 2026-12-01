@@ -39,8 +39,8 @@ dificultad y variante. Las victorias antiguas sin historial no se deducen
 de los récords. Los formatos y rutas de los guardados nativos de EA se
 conservan. Se reutilizan las transacciones y la exclusión IDBFS existentes.
 
-El botón **Car rewards** del juego muestra el requisito y su progreso para
-cada coche instalado. En One Player, **Player Car** muestra primero los
+El [Garaje de One Player](addon-garage.md) muestra el requisito y su progreso
+para cada coche adicional instalado. **Player Car** muestra primero los
 coches elegibles y agrupa los deshabilitados al final. Cada grupo mantiene
 el orden relativo de EA. Al volver al menú tras un premio, la lista usa
 la elegibilidad recalculada por EA con los filtros activos de clase, rol
@@ -85,10 +85,9 @@ nativas de EA conservaron sus bytes. En el PE Modern, `0x44e397` exige
 rol policial y cuota cumplida. `0x44e41b` exige rol de corredor, primer
 puesto y ausencia del estado de arresto. Las ramas de trofeo escriben
 las marcas de EA con sus condiciones originales.
-El test de almacenamiento y DOM confirma el progreso `0/1` a `1/1`, el
-aviso agrupado, la recuperación de ambas concesiones al reabrir, el
-rechazo de un ID duplicado y los bytes originales de `config.dat`.
-Ambos tests usan perfiles desechables y dobles de prueba.
+El test de almacenamiento confirma la recuperación de ambas concesiones
+al reabrir, el rechazo de un ID duplicado y los bytes originales de
+`config.dat`. Los tests usan perfiles desechables y dobles de prueba.
 
 En Chromium 141, los paquetes de una y diez altas llegaron al menú de
 One Player. El catálogo nativo enumeró 17 y 26 descriptores y todas las

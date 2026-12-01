@@ -138,7 +138,11 @@ int main(int argc,char** argv) {
     driver_glide3::cost::initialize();
     NFS2_USE(argc);NFS2_USE(argv);
     win32::File::setDataDirectory("/game");win32::File::setCdDirectory("/game");
-    if(!SDL_Init(SDL_INIT_EVENTS|SDL_INIT_VIDEO|SDL_INIT_AUDIO|SDL_INIT_JOYSTICK))return 1;
+    unsigned subsystems = SDL_INIT_EVENTS | SDL_INIT_VIDEO | SDL_INIT_AUDIO;
+#ifndef NFS_GLIDE3_TOUCH_PREVIEW
+    subsystems |= SDL_INIT_JOYSTICK;
+#endif
+    if(!SDL_Init(subsystems))return 1;
     // The translated game presents an opaque desktop window. SDL3 defaults to
     // an alpha-bearing canvas; exposing guest framebuffer alpha to the page
     // compositor makes the untouched sky-clear region transparent. Request

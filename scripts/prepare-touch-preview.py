@@ -17,7 +17,7 @@ def main():
         'nfs3hp.22.cpp': ('void Application::sub_482b00(WinApplication* app, x86::CPU& cpu)\n{\n',
                          '    glide3_touch::MinimapLayout minimap(*app);\n'),
         'nfs3hp.23.cpp': ('    // 0048f68c  e87f030000',
-                         '    glide3_touch::sampleSteering(*app);\n'),
+                         '    glide3_touch::sampleDrivingInput(*app);\n'),
         'nfs3hp.25.cpp': ('    // 0049c01b  e8e054fbff',
                          '    glide3_touch::frontendPoll();\n'
                          '    const uint32_t previousCue = app->getMemory<uint32_t>(0x664754);\n'
@@ -51,6 +51,7 @@ def main():
         for pc, labels in [('00442b90', 'false'), ('00442bf0', 'false'), ('00442c80', 'true')]:
             insert(f'{pc}  53', room_hook(f'    if (netipx1::resolveNativeRoomList(app, cpu, {labels})) return;\n'))
     if source.name == 'nfs3hp.33.cpp':
+        insert('004d1850  3da2070000', '    if (web_controls::resolve(*app, cpu)) return;\n')
         insert('004d1850  3da2070000', room_hook('    if (netipx1::resolveNativeRoomListText(app, cpu)) return;\n'))
     if source.name == 'nfs3hp.25.cpp':
         for marker, code in (
@@ -121,7 +122,8 @@ def main():
         replacement = anchor + hook if source.name == 'nfs3hp.22.cpp' else hook + anchor
         text = text.replace(anchor, replacement)
     output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text('#include "touch_preview_bridge.h"\n#include "guest.h"\n' + text)
+    controls = '#include <lib/web_controls.h>\n' if source.name == 'nfs3hp.33.cpp' else ''
+    output.write_text('#include "touch_preview_bridge.h"\n#include "guest.h"\n' + controls + text)
 
 
 if __name__ == '__main__':

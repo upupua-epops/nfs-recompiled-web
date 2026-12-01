@@ -196,6 +196,9 @@ function createVoiceRouting({ changed, retire, log, proximity = false, off = fal
 
   return {
     member, leave, changeMode, startAccepted, raceConfirmed, racePresence, raceRetired, lobbyConfirmed, spatialState, view,
+    ownerChanged(room) {
+      for (const player of states.get(room)?.members ?? []) notify(player);
+    },
     closeRoom(room) {
       const state = states.get(room);
       if (state) for (const player of state.members) leave(player.client);

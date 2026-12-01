@@ -22,7 +22,7 @@ void introFrame();
 void introPublication();
 void presented(win32::WinApplication& app);
 void nameField(win32::WinApplication& app, int x, int y, int width, int height);
-void sampleSteering(win32::WinApplication& app);
+void sampleDrivingInput(win32::WinApplication& app);
 enum class CarList { Setup, Detail };
 void carListDraw(win32::WinApplication& app, CarList kind, uint32_t widget, int x, int y, int width, int height);
 void carListArrow(CarList kind, uint32_t widget, int x, int y, int step);

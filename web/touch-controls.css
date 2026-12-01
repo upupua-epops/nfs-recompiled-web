@@ -222,6 +222,34 @@ body.touch-preview { display: flex; flex-direction: column; margin: .25rem auto;
 #game-picture:not([data-native-lobby]) > :is(#native-lobby-voice, #native-room-start-note) { display: none; }
 #game-picture[data-native-car-list] > :is(#native-lobby-voice, #native-room-start-note) { display: none; }
 #native-room-choices:not([hidden]) ~ #native-lobby-voice { visibility: hidden; }
+
+#xbox-settings, #xbox-name-entry {
+  position: absolute;
+  z-index: 6;
+  box-sizing: border-box;
+  color: #d9ddff;
+  background: #090e3b;
+  border: 1px solid #5c659c;
+  font-size: clamp(.65rem, 1.55vw, 1.05rem);
+}
+#xbox-settings { inset: 16% 7% auto 21%; padding: 1.5% 2%; }
+#xbox-settings[hidden], #xbox-name-entry[hidden] { display: none; }
+#xbox-settings p { margin: 0 0 .55em; }
+#xbox-settings p:last-child { margin: .5em 0 0; }
+#xbox-status { color: #ffe066; }
+#xbox-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .38em .8em; }
+#xbox-fields label { display: grid; align-items: center; grid-template-columns: minmax(3ch, 1fr) 1.6fr; gap: .35em; }
+#xbox-fields label:nth-child(-n+2) { grid-column: 1 / -1; grid-template-columns: 3fr 2fr; }
+#xbox-fields select, #xbox-fields button {
+  min-width: 0;
+  color: inherit;
+  border: 1px solid #696e9c;
+  background-color: #222b6c;
+  font: inherit;
+}
+#xbox-fields :is(select, button):focus { outline: 2px solid #ffe066; outline-offset: 0; }
+#xbox-fields button { grid-column: 1 / -1; justify-self: start; }
+#xbox-name-entry { inset: auto 12% 12%; padding: .5em; margin: 0; text-align: center; }
 #native-lobby-voice button {
   width: calc(var(--native-ui, 9px) * 3.9); height: calc(var(--native-ui, 9px) * 3.9); padding: calc(var(--native-ui, 9px) * .65); color: inherit;
   border: 1px solid #6d77ae; background: linear-gradient(#525c95, #151444 55%, #09092d);

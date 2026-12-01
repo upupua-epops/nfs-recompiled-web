@@ -149,12 +149,23 @@ una vez que hayas distribuido el paquete.
 
 Al ejecutar `./build.sh`, cada alta recibe un requisito reproducible a partir
 de su ID, clase y rol nativos. Puedes instalar de cero a 80 altas en la base
-actual. En One Player, abre **Car rewards** para ver los requisitos y el
-progreso de tu perfil. **Player Car** coloca primero los coches disponibles
-para la modalidad y el filtro activos. IPX conserva el orden del catálogo
+actual. En el cliente principal, abre **Game Setup → Garage** para consultar los
+requisitos, el progreso y los modelos. Sus grupos **Locked Cars** y **Unlocked Cars**
+se ordenan por nombre, y **Results** muestra un aviso al conseguir coches.
+**Player Car** muestra primero los
+coches disponibles para la modalidad y el filtro activos. IPX conserva el orden del catálogo
 y la disponibilidad por reglas de sala.
+[Garaje y avisos](docs/addon-garage.md).
 Consulta la [política de premios](docs/addon-rewards.md) y el
 [formato de coches nuevos](docs/new-car-addons.md).
+
+En la versión web, **Options → Controls → Web Controls** describe los
+atajos del navegador y **Xbox Controller** muestra las
+asignaciones del mando y permite cambiar botones, sensibilidad y zona
+muerta. En las salas IPX con **Voice Chat** habilitado, LiveKit se conecta
+automáticamente con el micrófono silenciado.
+[Web Controls](docs/web-controls.md) · [Controles Xbox](docs/xbox-controller.md) ·
+[Voz IPX](docs/dedicated-ipx-livekit.md) · [Alcance de la integración](docs/full-preview-integration.md).
 
 Para un circuito preparado a mano, crea por ejemplo
 `inputs/addons/hometown-hd/addon.json` con

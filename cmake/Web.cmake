@@ -185,9 +185,7 @@ file(READ "${CMAKE_SOURCE_DIR}/web/user-storage.js" NFS_WEB_STORAGE_JS)
 file(READ "${CMAKE_SOURCE_DIR}/web/fullscreen.js" NFS_WEB_FULLSCREEN_JS)
 file(READ "${CMAKE_SOURCE_DIR}/web/fog-state.js" NFS_WEB_FOG_JS)
 if(NFS_GLIDE3_PERSISTENT_STORAGE)
-    file(READ "${CMAKE_SOURCE_DIR}/web/addon-rewards.js" NFS_WEB_ADDON_REWARDS_JS)
-    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/web/addon-rewards.js")
-    set(NFS_GLIDE3_STORAGE_SCRIPTS "${NFS_WEB_STORAGE_JS}\n${NFS_WEB_FOG_JS}\n${NFS_WEB_ADDON_REWARDS_JS}")
+    set(NFS_GLIDE3_STORAGE_SCRIPTS "${NFS_WEB_STORAGE_JS}\n${NFS_WEB_FOG_JS}")
 endif()
 file(READ "${CMAKE_SOURCE_DIR}/web/visibility-log.js" NFS_WEB_VISIBILITY_LOG_JS)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
@@ -217,10 +215,15 @@ if(NFS_GLIDE3_GAME_PREVIEW)
     file(READ "${CMAKE_SOURCE_DIR}/web/menu-mouse.js" NFS_WEB_MENU_MOUSE_JS)
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/web/menu-mouse.js")
     file(READ "${CMAKE_SOURCE_DIR}/web/touch-controls.js" NFS_WEB_TOUCH_JS)
+    file(READ "${CMAKE_SOURCE_DIR}/web/race-audio-shortcuts.json" NFS_WEB_RACE_AUDIO_SHORTCUTS)
+    string(PREPEND NFS_WEB_TOUCH_JS "const nfsRaceAudioShortcuts = ${NFS_WEB_RACE_AUDIO_SHORTCUTS};\n")
     file(READ "${CMAKE_SOURCE_DIR}/web/touch-launcher.js" NFS_WEB_TOUCH_LAUNCHER_JS)
+    file(READ "${CMAKE_SOURCE_DIR}/web/xbox-controller.js" NFS_WEB_XBOX_JS)
     file(READ "${CMAKE_SOURCE_DIR}/web/touch-controls.css" NFS_WEB_TOUCH_CSS)
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
         "${CMAKE_SOURCE_DIR}/web/touch-controls.js" "${CMAKE_SOURCE_DIR}/web/touch-controls.css"
+        "${CMAKE_SOURCE_DIR}/web/race-audio-shortcuts.json"
+        "${CMAKE_SOURCE_DIR}/web/xbox-controller.js"
         "${CMAKE_SOURCE_DIR}/web/touch-launcher.js")
     configure_file(experiments/modern-glide3/game_preview.html "${CMAKE_BINARY_DIR}/web-shell.html" @ONLY)
 else()

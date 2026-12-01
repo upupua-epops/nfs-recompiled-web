@@ -104,10 +104,16 @@ Gamepad::~Gamepad()
 
 x86::reg32 Gamepad::getCount()
 {
+#if defined(__EMSCRIPTEN__) && defined(NFS_GLIDE3_TOUCH_PREVIEW)
+    // The standard Gamepad API adapter supplies the game's web controls.
+    // Avoid a second device also producing SDL joystick-to-keyboard events.
+    return 0;
+#else
     int count = 0;
     SDL_JoystickID *ids = SDL_GetJoysticks(&count);
     SDL_free(ids);
     return (x86::reg32)count;
+#endif
 }
 
 x86::reg32 Gamepad::getButtonCount() const

@@ -70,6 +70,40 @@ def unsigned_catalogue_branch(body):
     return body.replace(signed_condition, 'cpu.flags.cf || cpu.flags.zf')
 
 
+def patch_player_selector(source, read_pe):
+    # EA stores the catalogue ordinal in its selection descriptor. Only the
+    # open widget uses display rows, including the hover and scroll positions.
+    for name_offset, draw_flags, input_flags, sites in (
+            (0x60, 0x30, 4, (
+                (0x461f68, '01d2', 'Draw', 'edx', 'edx', 'Native'),
+                (0x461fbb, 'c1e002', 'Draw', 'eax', 'eax', 'Native'),
+                (0x461fe6, 'a1b0d26f00', 'Draw', 'cl', 'cl', 'Native'),
+                (0x46201b, '8b15aed26f00', 'Draw', 'cl', 'cl', 'Native'),
+                (0x462531, '66894352', 'Input', 'ax', 'ax', 'Display'),
+                (0x46264e, '01c0', 'Input', 'eax', 'eax', 'Native'),
+                (0x46265e, '8b55f0', 'Input', 'eax', 'eax', 'Native'),
+            )),
+            (0x64, 0x3c, 8, (
+                (0x46379e, '01d2', 'Draw', 'edx', 'edx', 'Native'),
+                (0x4637f1, 'c1e002', 'Draw', 'eax', 'eax', 'Native'),
+                (0x46382d, '8b15b0d26f00', 'Draw', 'cl', 'cl', 'Native'),
+                (0x463861, '8b15aed26f00', 'Draw', 'cl', 'cl', 'Native'),
+                (0x464187, '66894356', 'Input', 'ax', 'ax', 'Display'),
+                (0x46428a, '01c0', 'Input', 'eax', 'eax', 'Native'),
+                (0x46429a, '8b55f0', 'Input', 'eax', 'eax', 'Native'),
+            ))):
+        for pc, raw, phase, target, row, result in sites:
+            if read_pe(pc, len(raw) // 2).hex() != raw:
+                raise ValueError(f'unexpected native player car selector at {pc:#x}')
+            widget, flags = ('esi', draw_flags) if phase == 'Draw' else ('ebx', input_flags)
+            source = patch_instruction(source, pc, raw, lambda body:
+                f'    cpu.{target} = car_catalogue::playerCarMenuRow(app,'
+                f' app->getMemory<uint32_t>(cpu.{widget} + {name_offset:#x}),\n'
+                f'        app->getMemory<uint32_t>(cpu.ebp - {flags:#x}),'
+                f' int32_t(cpu.{row}), car_catalogue::CarMenuOrder::{result});\n' + body)
+    return source
+
+
 def patch_code(generation, pe):
     if fingerprint(pe) != LAYOUT['binaries']['nfs3.exe']:
         raise ValueError('catalogue requires the verified Modern PE')
@@ -100,6 +134,9 @@ def patch_code(generation, pe):
             first, *copies = source.split(marker)
             source = first + ''.join(change_operand(marker + body, pc, raw, old, 'car_catalogue::' + dest)
                                      for body in copies)
+        if unit.name == 'nfs3hp.18.cpp':
+            changed = True
+            source = patch_player_selector(source, read_pe)
         if '    // 00439a60  7e04 ' in source:
             changed = True
             if read_pe(0x439a60, 2).hex() != '7e04':
@@ -108,7 +145,7 @@ def patch_code(generation, pe):
         if '    // 00439d90  53 ' in source:
             changed = True
             source = patch_instruction(source, 0x439d90, '53',
-                lambda body: '    car_catalogue::initialize(app);\n    car_catalogue::inheritNativeRewards(app);\n' + body)
+                lambda body: '    car_catalogue::initialize(app);\n' + body)
             source = patch_instruction(source, 0x43a34a, 'e861ebffff',
                 lambda body: '    car_catalogue::checkCount(cpu.eax);\n'
                              '    std::printf("[car-catalogue] native total=%u\\n", uint32_t(cpu.eax));\n' + body)
@@ -200,14 +237,6 @@ def patch_code(generation, pe):
             source = patch_instruction(source, pc, raw, lambda body:
                 f'    if (const auto directory = car_catalogue::stockTrafficDirectory(app, {config}))\n'
                 '        cpu.eax = directory;\n    else {\n' + body + '    }\n')
-        if '    // 0044efe7  e8b4f1ffff ' in source:
-            changed = True
-            for pc, raw, hook in ((0x44e1ca, '31ff', 'recordSingleWin'),
-                                  (0x44efec, 'ba9c945300', 'inheritNativeRewards')):
-                if read_pe(pc, len(raw) // 2).hex() != raw:
-                    raise ValueError(f'unexpected award boundary at {pc:#x}')
-                source = patch_instruction(source, pc, raw,
-                    lambda body: f'    car_catalogue::{hook}(app);\n' + body)
         if '    // 004dc6bf  8b45fc ' in source:
             changed = True
             for pc, raw, skip in ((0x4dc6bf, '8b45fc', 'L_0x004dc6ea'),
@@ -229,3 +258,42 @@ def patch_code(generation, pe):
     (generation / 'generation-info.json').write_text(json.dumps(info, indent=2) + '\n')
     verify_generation(generation)
     print(f'Catalogue capacity profile: {sum(map(len, counts.values()))} PE-verified address operands', flush=True)
+
+def patch_results(generation, pe):
+    """Install read-only observations on the verified native result/award paths."""
+    if fingerprint(pe) != LAYOUT['binaries']['nfs3.exe']:
+        raise ValueError('career observations require the verified Modern PE')
+    read_pe = run_path(str(PROJECT / 'experiments/netipx1/server-1b/build_simhts_probe.py'))['pe_reader'](pe)
+    info = verify_generation(generation)
+    sites = {
+        0x439d90: ('53', 'start(app)'),
+        0x44e1ca: ('31ff', 'observeCompetitive(app)'),
+        0x44e27d: ('800da8d26f0001', 'observeTrophy(app, 0)'),
+        0x44e344: ('800da8d26f0002', 'observeTrophy(app, 1)'),
+        0x44e310: ('881da8d26f00', 'observeTrophy(app, 2)'),
+        0x44e397: ('668915b0d26f00', "observePursuit(app, 'Q')"),
+        0x44e41b: ('668915b2d26f00', "observePursuit(app, 'E')"),
+        0x44e3b7: ('800da8d26f0008', 'observeTrophy(app, 3)'),
+        0x44e43b: ('800da8d26f0010', 'observeTrophy(app, 4)'),
+        0x44efec: ('ba9c945300', 'finish(app)'),
+    }
+    found = set()
+    for unit in sorted(generation.glob('nfs3hp.[0-9]*.cpp')):
+        source = unit.read_text()
+        original = source
+        for pc, (raw, call) in sites.items():
+            if f'    // {pc:08x}  {raw} ' not in source:
+                continue
+            if read_pe(pc, len(raw) // 2).hex() != raw:
+                raise ValueError(f'unexpected career boundary at {pc:#x}')
+            source = patch_instruction(source, pc, raw, lambda body:
+                f'#ifdef NFS_ADDON_CAREER\n    addon_career::{call};\n#endif\n' + body)
+            found.add(pc)
+        if source != original:
+            unit.write_text('#ifdef NFS_ADDON_CAREER\n#include <lib/addon_career.h>\n#endif\n' + source)
+            info['files'][unit.name] = fingerprint(unit)
+    if found != sites.keys():
+        raise ValueError(f'missing career observation sites: {sorted(sites.keys() - found)}')
+    info['addonCareer'] = {'adapter': fingerprint(Path(__file__)), 'sites': sorted(found)}
+    (generation / 'generation-info.json').write_text(json.dumps(info, indent=2) + '\n')
+    verify_generation(generation)

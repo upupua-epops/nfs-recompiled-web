@@ -11,7 +11,6 @@ LANGUAGES = {f'fedata.{lang}' for lang in ('eng', 'bri', 'fre', 'ger', 'ita', 's
 RUNTIME = {'car.fce', 'carm.fce', 'car00.tga', 'cargar.tga', 'carp.txt',
            'carpsim.txt', 'fedata.fsh', 'dash.qfs', 'cop.fce', 'cop.art',
            'car.bnk', 'scar.bnk', 'ocar.bnk', 'ocard.bnk'} | LANGUAGES
-REWARD_PATTERN = re.compile(r'(?:win:[0-7]:[01]:[01]:[01]|ea:[1248]|ea:16)')
 
 
 def validate_geometry(data):
@@ -86,20 +85,20 @@ def remap_fedata(data, car_id):
 def prepare_new_car(package, spec):
     # Import lazily to keep VIV validation and generation in the one importer.
     from car_addons import read_viv, write_viv, CAR_ROOT, SOUND_BANKS
-    car_id, serial, reward = (spec.get(key) for key in ('id', 'serial', 'reward'))
+    car_id, serial = (spec.get(key) for key in ('id', 'serial'))
     if not isinstance(car_id, str) or not re.fullmatch('[a-z0-9]{4}', car_id):
         raise ValueError('new-car id must be four lowercase ASCII letters or digits')
     if type(serial) is not int or not 50 <= serial <= 255:
         raise ValueError('new-car serial must be a stable number from 50 through 255')
-    if not isinstance(reward, str) or not REWARD_PATTERN.fullmatch(reward):
-        raise ValueError('unknown new-car reward')
     archive = package / 'CAR.VIV'
     if archive.is_symlink() or not archive.is_file():
         raise ValueError('expected a local CAR.VIV file')
     source = read_viv(archive)
     if not {'car.fce', 'car00.tga', 'carp.txt', 'fedata.eng'} <= source.keys():
         raise ValueError('CAR.VIV lacks a model, texture, CARP or English FEDATA')
-    _, klass, police = remap_fedata(source['fedata.eng'][1], car_id)
+    fedata, klass, police = remap_fedata(source['fedata.eng'][1], car_id)
+    name_offset, = struct.unpack_from('<I', fedata, 55)
+    car_name = fedata[name_offset:fedata.index(0, name_offset)].decode('cp1252', errors='replace').strip()
     accepted, ignored = {}, []
     for name, (_, content) in source.items():
         if name not in RUNTIME:
@@ -133,6 +132,6 @@ def prepare_new_car(package, spec):
         if sidecar.is_symlink() or not sidecar.is_file() or name not in SOUND_BANKS:
             raise ValueError(f'{sidecar.name}: not a supported sound sidecar')
         files[CAR_ROOT / car_id / name] = sidecar.read_bytes()
-    return files, {'package': package.name, 'id': car_id, 'serial': serial, 'reward': reward,
+    return files, {'package': package.name, 'id': car_id, 'serial': serial, 'name': car_name or car_id,
                    'class': klass, 'police': bool(police), 'members': sorted(accepted),
                    'excluded': sorted(ignored)}

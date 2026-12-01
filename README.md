@@ -128,7 +128,7 @@ UTF-8 como este ejemplo sin assets:
 | --- | --- | --- |
 | `replace-car` | `target`, ID original, como `cout`, `traffic/0000` o `traffic/pursuit/0000` | Admitido |
 | `replace-track` | `target`, carpeta original del juego como `trk000` | Admitido para texturas y cielo |
-| `new-car` | `id` y `serial` propios, más un requisito `reward` | Admitido en r9 |
+| `new-car` | `id` y `serial` propios, con premios automáticos | Admitido |
 | `new-track` | `id` propio del catálogo de circuitos | Pendiente |
 
 En un reemplazo, `CAR.VIV` debe ser BIGF e incluir geometría FCE3, `carp.txt` y `car00.tga`
@@ -144,14 +144,17 @@ Para añadir un coche, crea por ejemplo `inputs/addons/x042/` con su
 una vez que hayas distribuido el paquete.
 
 ```json
-{"schema": 1, "type": "new-car", "id": "x042", "serial": 160, "reward": "win:0:0:0:0"}
+{"schema": 1, "type": "new-car", "id": "x042", "serial": 160}
 ```
 
-El requisito de ejemplo corresponde a ganar una Single Race de One Player
-en Hometown, en Normal, en sentido de avance y sin espejo. El importador
-rechaza requisitos repetidos entre altas instaladas. Usa la
-[lista de requisitos y la receta de coches nuevos](docs/new-car-addons.md)
-para consultar el formato, los IDs del pack y cómo funcionan los premios.
+Al ejecutar `./build.sh`, cada alta recibe un requisito reproducible a partir
+de su ID, clase y rol nativos. Puedes instalar de cero a 80 altas en la base
+actual. En One Player, abre **Car rewards** para ver los requisitos y el
+progreso de tu perfil. **Player Car** coloca primero los coches disponibles
+para la modalidad y el filtro activos. IPX conserva el orden del catálogo
+y la disponibilidad por reglas de sala.
+Consulta la [política de premios](docs/addon-rewards.md) y el
+[formato de coches nuevos](docs/new-car-addons.md).
 
 Para un circuito preparado a mano, crea por ejemplo
 `inputs/addons/hometown-hd/addon.json` con
@@ -177,9 +180,10 @@ Los modelos de la colección son de **rata_536**. [Inventario y variantes](docs/
 
 ## Arrancar y apagar
 
-El alcance de r9, los cinco niveles de tráfico, las verificaciones y las tareas
-pendientes de temporización y premios por victoria real se describen en el
-[registro de integración](docs/r9-integrated-release.md).
+El alcance de r9 y la deuda de temporización se describen en el
+[registro de integración](docs/r9-integrated-release.md). La aceptación
+manual de los premios de la preview figura en el
+[registro de pruebas de recompensas](docs/addon-rewards.md).
 
 Entra en el directorio del paquete que imprimió la build para ejecutar el servicio.
 

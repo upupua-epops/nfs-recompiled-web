@@ -6,6 +6,10 @@ de `port-web`. Los cambios viven en un checkout separado. La receta siempre
 prepara una copia fresca de la ISO y Modern Patch. Con el directorio opcional
 ausente o vacío no se activa el perfil de catálogo ampliado.
 
+La [política automática de premios](addon-rewards.md) sustituye la antigua
+asignación del pack. La sección histórica de este documento conserva la
+evidencia de r9 y sus requisitos anteriores.
+
 ## Instalación
 
 ```sh
@@ -19,23 +23,18 @@ las descargas. No ejecuta instaladores. Cada alta contiene un `CAR.VIV` BIGF
 con `car.fce` FCE3, `car00.tga` BGRA32 sin comprimir (256×256 o 512×512),
 `carp.txt` y `fedata.eng`. Pueden acompañarlo las localizaciones y los bancos
 nativos admitidos por el importador. Las fuentes de edición, Extended Lights y
-los demás archivos ajenos a la carga quedan fuera. Los tres campos adicionales
-del descriptor `{"schema":1,"type":"new-car","id":"x042","serial":160,"reward":"win:0:0:0:0"}`
-son obligatorios.
+los demás archivos ajenos a la carga quedan fuera. Descriptor de ejemplo
+
+```json
+{"schema":1,"type":"new-car","id":"x042","serial":160}
+```
 
 - `id` son cuatro letras ASCII minúsculas o dígitos. Debe ser único y distinto
-  de un ID de EA. El importador lo incorpora a la ruta, a FEDATA y al GUID de
-  16 bytes que usa EA. El GUID es `NFS3WEBADDON` seguido del ID.
-- `serial` es el número fijo de CARP en el rango 50–255. El preparador de
-  esta colección asigna 64–112 en una tabla explícita. Se comprueba que las
-  altas instaladas no se repiten. Quitar un coche no altera los demás.
-- `reward` admite `win:pista:nivel:sentido:espejo` y
-  `ea:1`, `ea:2`, `ea:4`, `ea:8`, `ea:16`. El primer formato exige una
-  victoria de One Player Single Race. Nivel 0 es Normal y 1 Expert. Sentido
-  0 es normal y 1 inverso. Espejo 0 está desactivado y 1 activado. Los índices
-  0–7 son Hometown, Redrock Ridge, Atlantica, Rocky Pass, Country Woods,
-  Lost Canyons, Aquatica y Summit. El segundo formato observa uno de los
-  cinco premios originales de coche.
+  de un ID de EA. Se incorpora a la ruta, a FEDATA y al GUID de 16 bytes.
+- `serial` es el número fijo de CARP entre 50 y 255. Debe ser único entre las
+  altas instaladas. Quitar un coche no altera los seriales de los demás.
+- La build toma clase y rol de FEDATA y genera el requisito. Se aceptan los
+  descriptores antiguos con `reward` para importar su contenido.
 
 Para quitar un coche de una build, retira únicamente su subdirectorio de
 `inputs/addons/` y vuelve a compilar. El siguiente paquete no arrastra el
@@ -55,22 +54,11 @@ paquete de origen. Los paquetes HD anteriores mantienen sus propios créditos.
 | Mundo, gráficos y plazas | `0x473a70` marca el tráfico con el bit 4 de la configuración. Los coches de catálogo y los modelos de tráfico pueden tener el mismo número en `config+0x14`. El adaptador usa el rol para las consultas de recursos de la carrera y conserva la tabla original de tráfico `0x55cfb0`. Se conservan las plazas IPX y la arena de vehículos simultáneos. El selector nuevo no reserva coches de carrera ni dimensiona texturas, tráfico, IA o policía. |
 | Guardado EA | Las estadísticas `.spc` mantienen sus 50 registros y su formato. Se omite la escritura SPC para GUID adicionales. El desbloqueo adicional va en `fedata/save/addon-unlocks.txt` por ID. Se guarda con el mismo perfil del navegador y una cola de persistencia verificada. |
 
-En One Player, un perfil nuevo ve las altas bloqueadas. Tras clasificar una
-Single Race original, el adaptador toma el primer resultado de EA justo
-después de `0x455c10` en `0x44e1ca`, comprueba
-que corresponde al jugador local, que se registraron la última vuelta y
-el tick de llegada, y que la carrera terminó normalmente. Entonces escribe
-el premio de esa variante. Los premios de carrera obtenidos antes
-de instalar el add-on solo se heredan si EA conservó la marca de premio
-`ea:` correspondiente. Las victorias antiguas no se infieren de los récords
-de vuelta. Una marca de premio puede proceder de la campaña EA o de uno de
-sus propios atajos.
+Los requisitos, historial y concesiones de la implementación nueva se
+documentan en [premios automáticos](addon-rewards.md). Las reglas de clase y
+rol de EA siguen aplicándose en IPX.
 
-En el lobby IPX, los coches extras instalados se pueden elegir sin un
-desbloqueo de One Player. Se siguen aplicando clase y rol. Elegirlos en IPX
-no guarda ningún ID como premio.
-
-## Reparto del pack
+## Reparto histórico del pack r9
 
 Las primeras Single Race dan un premio distinto en cada circuito de la
 primera tanda. Las demás introducen Expert, sentido inverso y espejo, lo

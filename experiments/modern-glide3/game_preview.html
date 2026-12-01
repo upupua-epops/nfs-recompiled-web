@@ -11,6 +11,11 @@
 #voice-playback-volume[hidden]{display:none}
 #voice-volume{width:min(12rem,48vw);accent-color:#92dbe1}
 #voice-volume-percent{min-width:4ch;font-variant-numeric:tabular-nums}
+#addon-rewards[hidden]{display:none}
+#addon-reward-dialog{max-width:min(32rem,85vw);background:#18202b;color:#eee;border:1px solid #92dbe1;border-radius:.5rem;padding:1.25rem}
+#addon-reward-dialog::backdrop{background:#000a}
+#addon-reward-car{max-width:100%;margin-block:.5rem}
+#addon-reward-notice:empty{display:none}
 @NFS_WEB_TOUCH_CSS@
 </style>
 <body class="@NFS_GLIDE3_LAYOUT_CLASS@">
@@ -24,7 +29,15 @@
 <label id="offline-traffic-label" hidden>One Player traffic <select id="offline-traffic" disabled><option value="-1">Game setting</option><option value="0">Off</option><option value="1">Original</option><option value="2">Medium</option><option value="3">High</option><option value="4">Rush Hour</option></select></label>
 <button id="capture" disabled>Capture mirror frame</button><span id="capture-status">Capture disabled until runtime is ready.</span>
 <p id="fullscreen-status" role="status">Checking standard fullscreen support…</p>
+<button id="addon-rewards" type="button" hidden>Car rewards</button>
+<p id="addon-reward-notice" role="status"></p>
 <p id="storage-status" role="status"></p><div id="storage-controls" hidden><button id="storage-persist" disabled>Request durable local storage</button><button id="storage-retry" hidden>Retry saving</button><button id="storage-temporary" hidden>Continue without saving</button><p id="storage-fog-note" hidden></p></div><p id="status" class="visually-hidden" role="status"></p></div>
+<dialog id="addon-reward-dialog" aria-labelledby="addon-reward-title">
+<h2 id="addon-reward-title">Car rewards</h2>
+<label for="addon-reward-car">Car</label><select id="addon-reward-car"></select>
+<div id="addon-reward-details"></div>
+<button id="addon-reward-close" type="button">Back to game</button>
+</dialog>
 <div id="game-stage"><div id="game-surface"><div id="game-picture">
 <canvas id="canvas" width="640" height="480" tabindex="0"></canvas>
 <div id="game-loading"><h2>NFS III</h2><p role="status">Preparing download…</p>
@@ -386,6 +399,7 @@ const fullscreen=createNfsFullscreen({window,document,canvas:Module.canvas,log:r
  root:touchPreview?gameSurface:document.getElementById('game-shell'),stage:gameSurface,
  button:fullscreenButton,iconOnly:touchPreview,message:document.getElementById('fullscreen-status')});
 const nativeInputReady=()=>diagnosticsReady&&!diagnosticsStopped;
+globalThis.bindNfsAddonRewards?.(window,document,Module,nativeInputReady);
 const nameButton=bindNfsNativeName(window,document,Module.canvas,Module,nativeInputReady,record);
 const earlyMenuInput=new Set();
 bindNfsMenuMouse(document, Module.canvas, (x, y, click) => {

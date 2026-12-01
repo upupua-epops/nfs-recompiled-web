@@ -1,6 +1,9 @@
 #pragma once
 
 #include <lib/winapp.h>
+#ifdef NFS_ADDON_CAREER
+#include <lib/addon_career.h>
+#endif
 
 #include <array>
 #include <cstdint>
@@ -74,7 +77,15 @@ inline bool onlineMenu(win32::WinApplication* app)
 
 inline bool allowed(win32::WinApplication* app, const std::string& id)
 {
-    return installed.count(id) && (onlineMenu(app) || unlocked.count(id));
+    if (!installed.count(id))
+        return false;
+    if (onlineMenu(app))
+        return true;
+#ifdef NFS_ADDON_CAREER
+    return addon_career::grants.count(id);
+#else
+    return unlocked.count(id);
+#endif
 }
 
 inline bool readProgress(std::FILE* file, std::set<std::string>& result)
@@ -276,6 +287,39 @@ inline void refreshAddonColour(win32::WinApplication* app, unsigned row)
         return;
     app->getMemory<uint32_t>(driverColours + 4 * row) = 0xff649dfd;
     app->getMemory<uint32_t>(opponentColours + 16 + 4 * row) = 0xff649dfd;
+}
+
+enum class CarMenuOrder { Native, Display };
+
+// Translate between rows in the open Player Car list and EA's catalogue.
+// EA updates driverAllowed for the current class, role, mode and rewards.
+inline int32_t playerCarMenuRow(win32::WinApplication* app, uint32_t list, uint32_t flags,
+                               int32_t row, CarMenuOrder result)
+{
+    constexpr char playerList[] = "cars";
+    if (row < 0 || uint32_t(row) >= capacity || flags != driverAllowed ||
+        app->getMemory<uint32_t>(0x6fd3b0) != 0 ||
+        !win32::MemMap::containsRange(list, sizeof(playerList)))
+        return row;
+    for (unsigned i = 0; i < sizeof(playerList); ++i)
+        if (app->getMemory<char>(list + i) != playerList[i])
+            return row;
+
+    int32_t display = 0;
+    for (bool available : {true, false}) {
+        for (unsigned native = 0; native < capacity; ++native) {
+            if (!app->getMemory<uint16_t>(driverLabels + 2 * native))
+                break;
+            if ((app->getMemory<uint16_t>(flags + 2 * native) != 0) != available)
+                continue;
+            if (result == CarMenuOrder::Native && display == row)
+                return native;
+            if (result == CarMenuOrder::Display && native == uint32_t(row))
+                return display;
+            ++display;
+        }
+    }
+    return row;
 }
 
 } // namespace car_catalogue

@@ -214,13 +214,13 @@ def addon_files(package, spec, stock, car):
 
 def apply_addons(directory, prepared, track_simulation_files=()):
     if not directory.exists():
-        return
+        return {}
     if not directory.is_dir() or directory.is_symlink():
         raise ValueError('inputs/addons must be a directory')
     from new_car_addons import CAPACITY, prepare_new_car
 
     replacements, additions = {}, {}
-    serials, rewards = set(), set()
+    serials = set()
     for package in sorted(directory.iterdir()):
         if package.name.startswith('.'):
             continue
@@ -244,14 +244,13 @@ def apply_addons(directory, prepared, track_simulation_files=()):
                 files, entry = prepare_new_car(package, spec)
             except (OSError, ValueError) as error:
                 raise ValueError(f'{package.name}: {error}') from error
-            car_id, serial, reward = (entry[key] for key in ('id', 'serial', 'reward'))
+            car_id, serial = entry['id'], entry['serial']
             if car_id in additions or (prepared / CAR_ROOT / car_id).exists():
                 raise ValueError(f'duplicate new-car ID {car_id}')
-            if serial in serials or reward in rewards:
-                raise ValueError(f'{car_id}: duplicate serial or reward')
+            if serial in serials:
+                raise ValueError(f'{car_id}: duplicate serial')
             additions[car_id] = files, entry
             serials.add(serial)
-            rewards.add(reward)
             continue
         if kind != 'replace-car':
             reason = 'new track catalog entries are not supported yet' if kind == 'new-track' else 'unknown addon type'
@@ -267,7 +266,7 @@ def apply_addons(directory, prepared, track_simulation_files=()):
         replacements[target] = package, spec
 
     if not replacements and not additions and not track_simulation_files:
-        return
+        return {}
     manifest, patches = {}, {}
     for target, (package, spec) in replacements.items():
         try:
@@ -285,12 +284,12 @@ def apply_addons(directory, prepared, track_simulation_files=()):
     if additions:
         stock = sum(p.name != 'traffic' and (p / 'car.viv').is_file()
                     for p in (prepared / CAR_ROOT).iterdir())
-        if stock + len(additions) > CAPACITY:
+        if len(additions) > 80 or stock + len(additions) > CAPACITY:
             raise ValueError(f'catalogue has {stock + len(additions)} cars, capacity is {CAPACITY}')
         rows = []
         for car_id, (files, entry) in sorted(additions.items()):
             patches.update(files)
-            rows.append(f"{car_id} {entry['reward']}\n")
+            rows.append(f"{car_id} auto\n")
             print(f'New car selected: {entry["package"]}: {car_id}', flush=True)
         patches[Path('car-catalogue.tsv')] = ''.join(rows).encode('ascii')
 
@@ -325,3 +324,4 @@ def apply_addons(directory, prepared, track_simulation_files=()):
         {'schema': 1, 'sha256': digest, 'files': sorted(identities), 'vehicles': manifest,
          **({'newCars': {key: entry for key, (_, entry) in sorted(additions.items())}} if additions else {})}, indent=2) + '\n')
     print(f'Addon vehicle data: {len(manifest)} replacements, {len(additions)} new cars sha256={digest}', flush=True)
+    return {key: entry for key, (_, entry) in additions.items()}

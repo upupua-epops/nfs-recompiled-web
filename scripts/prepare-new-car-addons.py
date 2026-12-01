@@ -2,7 +2,6 @@
 """Copy the reviewed collection to the optional local add-on directory."""
 
 import argparse
-import itertools
 import json
 from pathlib import Path
 import shutil
@@ -67,25 +66,11 @@ PACKS = {
     'a048': ('Lamborghini Countach pursuit', 'GAMEDATA/CARMODEL/CCOP/CAR.VIV'),
     'a049': ('Porsche pursuit', 'car.viv'),
 }
-CAREER = {'a009': 'ea:1', 'a010': 'ea:2', 'a013': 'ea:4', 'a044': 'ea:8', 'a046': 'ea:16'}
-
-
-def assignments():
-    # Each tier covers all eight originally playable tracks, cycling through
-    # the native combinations of difficulty, direction and mirroring.
-    # The explicit ID order makes the assignment independent of installed cars.
-    events = (f'win:{track}:{skill}:{reverse}:{mirror}'
-              for mirror, reverse, skill in itertools.product(range(2), repeat=3)
-              for track in range(8))
-    return {car_id: CAREER[car_id] if car_id in CAREER else next(events) for car_id in PACKS}
-
-
 def prepare(source, destination):
     folders = {p.name.strip(): p for p in source.iterdir() if p.is_dir()}
     unknown = folders.keys() - {name for name, _ in PACKS.values()}
     for name in sorted(unknown):
         print(f'Skipped unreviewed package: {name}', file=sys.stderr)
-    rewards = assignments()
     # Validate using a disposable tree before adding anything to inputs/addons.
     from tempfile import TemporaryDirectory
     with TemporaryDirectory(prefix='new-car-addons-', dir=destination.parent) as temp:
@@ -102,8 +87,7 @@ def prepare(source, destination):
             for bank in archive.parent.iterdir():
                 if bank.name.lower() in SOUND_BANKS and bank.is_file() and not bank.is_symlink():
                     shutil.copyfile(bank, package / bank.name.lower())
-            spec = {'schema': 1, 'type': 'new-car', 'id': car_id, 'serial': 63 + int(car_id[1:]),
-                    'reward': rewards[car_id]}
+            spec = {'schema': 1, 'type': 'new-car', 'id': car_id, 'serial': 63 + int(car_id[1:])}
             (package / 'addon.json').write_text(json.dumps(spec, indent=2) + '\n', encoding='utf-8')
             try:
                 _, entry = prepare_new_car(package, spec)
@@ -116,7 +100,7 @@ def prepare(source, destination):
         destination.mkdir(parents=True, exist_ok=True)
         for package, target, entry, name, item in installed:
             package.rename(target)
-            print(f'{entry["id"]} {entry["reward"]} {name}/{item}')
+            print(f'{entry["id"]} {name}/{item}')
 
 
 if __name__ == '__main__':

@@ -1,0 +1,48 @@
+{
+  "version": "nfs3-addon-rewards-v1",
+  "weights": [55, 35, 10],
+  "defaults": {"modes": [0, 1, 2], "skills": [0, 1], "variants": [0, 1, 2, 3], "rank": 3, "count": 1},
+  "variantPools": {"alternate": [1, 2]},
+  "tracks": ["Hometown", "Redrock Ridge", "Atlantica", "Rocky Pass", "Country Woods", "Lost Canyons", "Aquatica", "Summit", "Empire City"],
+  "pools": {
+    "entry": [0, 1, 2, 4],
+    "technical": [3, 5, 6, 7],
+    "standard": [0, 1, 2, 3, 4, 5, 6, 7]
+  },
+  "bases": {
+    "B-civil": [{"event":"F","count":2},{"event":"F","skill":1}],
+    "A-civil": [{"event":"F","count":3,"skill":1},{"event":"F","skill":1,"rank":1}]
+  },
+  "groups": {
+    "C-civil": [
+      [[{"event":"F","modes":[0],"track":"entry","rank":4}]],
+      [[{"event":"F","modes":[0],"track":"standard","variant":"alternate"}]],
+      [[{"event":"F","modes":[1]}],[{"event":"K","modes":[2]}]]
+    ],
+    "B-civil": [
+      [[]],
+      [[{"event":"F","modes":[0],"track":"standard","skill":1,"rank":2}],[{"event":"F","modes":[0],"track":"standard","variant":"alternate"}]],
+      [[{"event":"E","modes":[3]}],[{"event":"K","modes":[2],"count":2}]]
+    ],
+    "A-civil": [
+      [[]],
+      [[{"event":"F","modes":[0],"track":"standard","skill":1,"variant":"alternate","rank":1}],[{"event":"E","modes":[3],"count":2}]],
+      [[{"event":"T","trophy":1}],[{"event":"T","trophy":2}],[{"event":"T","trophy":16}]]
+    ],
+    "C-police": [
+      [[{"event":"Q","modes":[3],"track":"entry"}]],
+      [[{"event":"Q","modes":[3],"track":"technical"}]],
+      [[{"event":"Q","modes":[3],"count":2}]]
+    ],
+    "B-police": [
+      [[{"event":"Q","modes":[3],"count":3}]],
+      [[{"event":"Q","modes":[3],"count":3},{"event":"Q","modes":[3],"track":"technical"}]],
+      [[{"event":"Q","modes":[3],"count":4}]]
+    ],
+    "A-police": [
+      [[{"event":"Q","modes":[3],"count":5}]],
+      [[{"event":"Q","modes":[3],"count":6},{"event":"Q","modes":[3],"track":"technical"}],[{"event":"Q","modes":[3],"count":7}]],
+      [[{"event":"T","trophy":8}]]
+    ]
+  }
+}

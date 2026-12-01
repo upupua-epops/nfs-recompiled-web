@@ -9,8 +9,9 @@ import sys
 
 from modern_inputs import PROJECT, fingerprint, verify_generation, verify_inputs
 from car_addons import apply_addons
+from addon_rewards import MANIFEST as REWARDS_MANIFEST, compile_manifest
 from track_addons import apply_track_addons
-from new_car_catalogue_profile import patch_code as patch_car_catalogue
+from new_car_catalogue_profile import patch_code as patch_car_catalogue, patch_results
 
 
 DISC = 'NFS3.iso'
@@ -82,7 +83,9 @@ def prepare(inputs, work, extractor):
     script('scripts/prepare-graphics-defaults-profile.py', '--source', preview, '--output', game)
     data = assets / 'game'
     track_simulation_files = apply_track_addons(inputs / 'addons', data, assets / 'track-stock')
-    apply_addons(inputs / 'addons', data, track_simulation_files)
+    additions = apply_addons(inputs / 'addons', data, track_simulation_files)
+    (data / REWARDS_MANIFEST).write_bytes(compile_manifest(additions))
+    patch_results(game, data / 'nfs3.exe')
     headless_source = original
     if (data / 'car-catalogue.tsv').is_file():
         headless_source = work / 'headless-catalogue-source'

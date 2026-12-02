@@ -83,7 +83,8 @@ def main():
         'storage':'isolated-IDBFS-glide3' if persistent else 'temporary-MEMFS-only','storageRoot':'/nfs3-glide3-user' if persistent else None,'artifacts':artifacts,'sources':sources,
         'gameIntegration':json.loads((game/'glide3-integration.json').read_text()),'driverManifest':fingerprint(driver/'generation-info.json'),
         'compiledHeaderDependencies':sorted(str(path.relative_to(ROOT)) for path in dependencies if path.suffix=='.h'),
-        'configuration':{'variant':'modern','profile':cache['NFS_WEB_FLAVOR'] if a.main_manifest else 'glide3-game-preview','buildType':cache['CMAKE_BUILD_TYPE'],'proxyToPthread':True,'persistentStorageEnabled':persistent},
+        'configuration':{'variant':'modern','profile':cache['NFS_WEB_FLAVOR'] if a.main_manifest else 'glide3-game-preview','buildType':cache['CMAKE_BUILD_TYPE'],'proxyToPthread':True,'persistentStorageEnabled':persistent,
+                         'diagnostics':cache.get('NFS_DIAGNOSTICS','ON') == 'ON'},
         'limits':['16MiB virtual TMU and texture edge256 provisional','Unsupported contracts remain fatal','No Windows visual parity or audible validation']}
     if original:
         result['functionalBuildUnchanged'] = original['id']

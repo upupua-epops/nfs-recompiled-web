@@ -48,26 +48,31 @@ def main():
     net_ipx = {**reference['netIpx1'], 'url': f'ws://127.0.0.1:{route}', 'capacity': 10 if wide else 9}
     if wide:
         net_ipx['dedicatedLobby'] = True
+    packaged = expanded and os.environ.get('NET_IPX_RELEASE_BUILD') == '1'
     if expanded:
         port = os.environ.get("NET_IPX_DEDICATED_PORT", "8067")
-        assert port in ('8067', '8068', '8069', '8074', '8075', '8076', '8077')
+        assert (port.isascii() and port.isdecimal() and 1024 <= int(port) <= 65535
+                if packaged else port in ('8067', '8068', '8069', '8074', '8075', '8076', '8077'))
         net_ipx.update(url=f'ws://127.0.0.1:{port}/netipx1/ipx17b', capacity=17, dedicatedProfile='ipx17b')
     pursuit_capacity = 'NFS_NETIPX17D_TRAFFIC_STORAGE:BOOL=ON' in cache
     if pursuit_capacity:
-        assert expanded and wide and port in ('8074', '8075', '8076', '8077')
+        assert expanded and wide and (packaged or port in ('8074', '8075', '8076', '8077'))
         net_ipx.update(trafficStorage='hometown-pursuit-rush-capacity76', vehicleCapacity=76,
                        trafficProfile='off', trafficPool=0)
-    if expanded and port in ('8074', '8075', '8076', '8077'):
+    if expanded and (packaged or port in ('8074', '8075', '8076', '8077')):
         assert pursuit_capacity and 'NFS_NETIPX18B_NATIVE_LOBBY:BOOL=ON' in cache
         net_ipx['lobbyTraffic'] = True
-        if port in ('8074', '8076', '8077'):
+        if packaged or port in ('8074', '8076', '8077'):
             net_ipx['roomRestart'] = True
-        if port in ('8074', '8077'):
+        if packaged or port in ('8074', '8077'):
             net_ipx['nativeRoomJoin'] = True
-        if port == '8074':
+        if packaged or port == '8074':
             net_ipx.update(roomDirectory=True, directCreate=True)
     manifest = {**reference, 'id': bid, 'scope': '17B loopback dedicated experiment' if expanded else '17A loopback CPU-host experiment, Safari client',
                 'netIpx1': net_ipx, 'artifacts': artifacts}
+    if packaged:
+        manifest['deployment'] = 'dedicated'
+        manifest['diagnostics'] = 'NFS_DIAGNOSTICS:BOOL=OFF' not in cache
     if persistent:
         manifest.update(storage='isolated-IDBFS-glide3', storageRoot='/nfs3-glide3-user')
     if touch:

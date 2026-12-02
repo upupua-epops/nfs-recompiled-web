@@ -294,14 +294,17 @@ void sample(win32::WinApplication* app,bool update,bool presentation) {
 #ifdef NFS_GLIDE3_TOUCH_PREVIEW
     if(presentation)glide3_touch::presented(*app);
 #endif
-    driver_glide3::graphics_audit::applyRequest();
-    if(presentation)driver_glide3::cost::nextFrame();
-    const auto ticket=request.load(std::memory_order_relaxed);
-    if(update)++updates;if(presentation)++presents;
+    if constexpr(NFS_DIAGNOSTICS){
+        driver_glide3::graphics_audit::applyRequest();
+        if(presentation)driver_glide3::cost::nextFrame();
+        if(update)++updates;
+        if(presentation)++presents;
+    }
     const auto u=[&](uint32_t a){return uint32_t(app->getMemory<uint32_t>(a));};
     driver_glide3::RaceClockSample s;
-    s.now=emscripten_get_now();s.session=session;s.visibility=visibility.load(std::memory_order_relaxed);
-    if(depth){
+    if constexpr(NFS_DIAGNOSTICS)s.now=emscripten_get_now();
+    s.session=session;s.visibility=visibility.load(std::memory_order_relaxed);
+    if(NFS_DIAGNOSTICS && depth){
         const auto* device=static_cast<driver_probe::DriverApp*>(app)->graphics;
         const auto next=driver_glide3::RaceGraphicsConfig::read(u,device?device->width():0,device?device->height():0);
         if(!haveConfig || next!=graphicsConfig){
@@ -319,7 +322,7 @@ void sample(win32::WinApplication* app,bool update,bool presentation) {
     s.reason=driver_glide3::raceClockReason(depth!=0,visible.load(std::memory_order_relaxed),u(0x7d3680)!=0,
         u(0x7d36a0)||u(0x7d36a8),u(0x7d369c)!=0,u(0x6fd3a0),car);
     win32::pauseaudit::phase(s.reason);
-    if(s.reason==3){
+    if(NFS_DIAGNOSTICS && s.reason==3){
         static uint32_t read=~0u,write=~0u;
         const uint32_t nextRead=u(0x7f7474),nextWrite=u(0x7f747c);
         // Ring progress, not a claim about the selected menu row. Reads occur
@@ -367,6 +370,9 @@ void sample(win32::WinApplication* app,bool update,bool presentation) {
         touch|=inputSequence<<8;
     }
     touchState.store(touch,std::memory_order_relaxed);
+    // Input eligibility and pause admission above remain available in production.
+    if constexpr(!NFS_DIAGNOSTICS)return;
+    const auto ticket=request.load(std::memory_order_relaxed);
     if(update && touchDriving && touchState.load(std::memory_order_relaxed) && touchAudit.load(std::memory_order_relaxed)){
         // 431462..43151b copies EA's command into the car. Watch the
         // values after the native update, including the release to zero.

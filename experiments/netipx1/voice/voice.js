@@ -70,7 +70,7 @@ function createIpxLobbyVoice(module, toolbar, log, english = false, lobby = null
   const volumeControl = lobby ? document.getElementById('voice-volume') : null;
   const webAudioMix = Boolean(volumeControl && (window.AudioContext || window.webkitAudioContext));
   const tracks = new Map();
-  const trace = (event, ...values) => log('[multiplayer-voice]', event, ...values);
+  const trace = log && ((event, ...values) => log('[multiplayer-voice]', event, ...values));
 
   let send, room, pending, watchMic;
   let view = { state: 'outside' };
@@ -238,6 +238,7 @@ function createIpxLobbyVoice(module, toolbar, log, english = false, lobby = null
   }
 
   function traceIce(current, label) {
+    if (!trace) return;
     const manager = current.engine?.pcManager;
     if (!manager) return;
     const measured = performance.timeOrigin + performance.now();
@@ -267,10 +268,10 @@ function createIpxLobbyVoice(module, toolbar, log, english = false, lobby = null
               responsesReceived: row.responsesReceived });
           }
         }
-        trace('ice', label, role, transport.getICEConnectionState(), JSON.stringify({
+        trace?.('ice', label, role, transport.getICEConnectionState(), JSON.stringify({
           measured, participant, ...offered, selected: [...selected], pairs,
         }));
-      }).catch(error => trace('ice-stats-unavailable', label, role, error.name));
+      }).catch(error => trace?.('ice-stats-unavailable', label, role, error.name));
     }
   }
 
@@ -283,7 +284,7 @@ function createIpxLobbyVoice(module, toolbar, log, english = false, lobby = null
     } catch (error) {
       if (!enabled || error.name !== 'OverconstrainedError' || room !== current ||
           participant.getTrackPublication(source)) throw error;
-      trace('microphone-default-retry', error.constraint || 'unspecified');
+      trace?.('microphone-default-retry', error.constraint || 'unspecified');
       // LiveKit merges its capture defaults even if no SDK options are passed.
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       const [track] = stream.getAudioTracks();
@@ -301,7 +302,7 @@ function createIpxLobbyVoice(module, toolbar, log, english = false, lobby = null
   }
 
   function microphoneError(error, enabling = true) {
-    trace('fallo', 'microphone', error.name, error.constraint || 'unspecified');
+    trace?.('fallo', 'microphone', error.name, error.constraint || 'unspecified');
     render(!enabling ? 'No se pudo cambiar el micrófono'
       : error.name === 'NotAllowedError' ? 'Permiso de micrófono denegado'
       : 'Micrófono no disponible. Puedes seguir escuchando.');
@@ -328,7 +329,7 @@ function createIpxLobbyVoice(module, toolbar, log, english = false, lobby = null
       });
     } catch (error) {
       render('No se pudo conectar la voz');
-      trace('fallo', 'room', error.name);
+      trace?.('fallo', 'room', error.name);
       retry();
       return;
     }
@@ -350,7 +351,7 @@ function createIpxLobbyVoice(module, toolbar, log, english = false, lobby = null
           render();
         }
       });
-      trace('pista-recibida', publication.trackSid);
+      trace?.('pista-recibida', publication.trackSid);
     });
     current.on(sdk.RoomEvent.TrackUnsubscribed, track => {
       const entry = tracks.get(track);
@@ -375,7 +376,7 @@ function createIpxLobbyVoice(module, toolbar, log, english = false, lobby = null
     current.on(sdk.RoomEvent.SignalConnected, () => {
       if (!active() || stage !== 'rtc') return;
       stage = 'ice';
-      trace('signal-connected', view.phase, revision);
+      trace?.('signal-connected', view.phase, revision);
       for (const elapsed of [2000, 10000]) {
         iceTimers.push(setTimeout(() => {
           if (active() && stage === 'ice') traceIce(current, 'waiting-' + elapsed);
@@ -384,7 +385,7 @@ function createIpxLobbyVoice(module, toolbar, log, english = false, lobby = null
     });
     current.on(sdk.RoomEvent.Disconnected, () => {
       if (!active()) return;
-      trace('disconnect', stage);
+      trace?.('disconnect', stage);
       if (stage !== 'connected') return; // The pending connect reports its own error.
       disconnect();
       render('Voz desconectada');
@@ -393,14 +394,14 @@ function createIpxLobbyVoice(module, toolbar, log, english = false, lobby = null
     try {
       await cleanup;
       if (!active()) return;
-      trace('ticket-requested', view.phase, revision);
+      trace?.('ticket-requested', view.phase, revision);
       const grant = await requestTicket(revision);
       if (!active()) return;
       const url = new URL(grant.url, location.href);
       if (url.protocol === 'http:' || url.protocol === 'https:')
         url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
       stage = 'rtc';
-      trace('rtc-connecting', view.phase, revision);
+      trace?.('rtc-connecting', view.phase, revision);
       await current.connect(url.toString(), grant.token, { autoSubscribe: !view.spatial });
       if (!active()) { await current.disconnect(true); return; }
       stage = 'connected';
@@ -417,11 +418,11 @@ function createIpxLobbyVoice(module, toolbar, log, english = false, lobby = null
       if (!muted) {
         mute.disabled = true;
         render();
-        trace('microphone-requested');
+        trace?.('microphone-requested');
         try {
           await setMicrophone(current, true);
           if (!active()) { await current.disconnect(true); return; }
-          trace('microphone-published');
+          trace?.('microphone-published');
         } catch (error) {
           if (!active()) return;
           muted = true;
@@ -433,12 +434,12 @@ function createIpxLobbyVoice(module, toolbar, log, english = false, lobby = null
       }
       if (!active()) { await current.disconnect(true); return; }
       watch(current, sdk);
-      trace('canal-activo', view.phase, revision, 'muted=' + muted);
+      trace?.('canal-activo', view.phase, revision, 'muted=' + muted);
     } catch (error) {
       if (!active()) return;
       disconnect();
       render('No se pudo conectar la voz');
-      trace('fallo', stage, error.name);
+      trace?.('fallo', stage, error.name);
       retry();
     } finally {
       iceTimers.forEach(clearTimeout);
@@ -446,7 +447,7 @@ function createIpxLobbyVoice(module, toolbar, log, english = false, lobby = null
   }
 
   async function toggleMicrophone() {
-    trace('gesture', 'microphone');
+    trace?.('gesture', 'microphone');
     const current = room;
     if (!navigator.mediaDevices?.getUserMedia)
       return render('Micrófono no disponible. Puedes seguir escuchando.');
@@ -458,11 +459,11 @@ function createIpxLobbyVoice(module, toolbar, log, english = false, lobby = null
     muted = !muted;
     render();
     try {
-      if (!muted) trace('microphone-requested');
+      if (!muted) trace?.('microphone-requested');
       await setMicrophone(current, !muted);
       if (room !== current) { await current.disconnect(true); return; }
       watch(current, window.LivekitClient);
-      trace('microfono', 'muted=' + muted);
+      trace?.('microfono', 'muted=' + muted);
     } catch (error) {
       if (room === current) {
         muted = previouslyMuted;
@@ -474,13 +475,13 @@ function createIpxLobbyVoice(module, toolbar, log, english = false, lobby = null
   }
   mute.onclick = toggleMicrophone;
   function toggleListening() {
-    trace('gesture', 'speaker');
+    trace?.('gesture', 'speaker');
     if (view.state === 'outside' || view.state === 'unavailable' || view.state === 'off') return;
     listenMuted = !listenMuted;
     for (const [track, entry] of tracks) applyPlayback(track, entry);
     if (!listenMuted && room?.state === 'connected' && (playbackBlocked || !room.canPlaybackAudio))
       void play.onclick();
-    trace('escucha-local', 'muted=' + listenMuted);
+    trace?.('escucha-local', 'muted=' + listenMuted);
     render();
   }
   if (speaker) speaker.onclick = toggleListening;
@@ -540,7 +541,7 @@ function createIpxLobbyVoice(module, toolbar, log, english = false, lobby = null
     else if (next.state === 'transition') render('Cambiando de canal');
     else render();
     if (changed && voiceState().available) void connect();
-    trace('estado', next.state, next.phase, next.mode, next.revision, 'editable=' + next.editable);
+    trace?.('estado', next.state, next.phase, next.mode, next.revision, 'editable=' + next.editable);
   }
 
   return {
@@ -559,7 +560,7 @@ function createIpxLobbyVoice(module, toolbar, log, english = false, lobby = null
             pendingSetting = undefined;
             if (next.result === 'confirmed') confirmed();
           }
-          if (next.result !== 'confirmed') trace('modo-rechazado', next.result);
+          if (next.result !== 'confirmed') trace?.('modo-rechazado', next.result);
         } else if (next.id) {
           if (pending?.id === next.id) pending.reply(next);
         } else if (next.state === 'outside' ||
@@ -567,7 +568,7 @@ function createIpxLobbyVoice(module, toolbar, log, english = false, lobby = null
           receiveView(next);
         }
       } catch {
-        trace('respuesta-invalida');
+        trace?.('respuesta-invalida');
       }
       return true;
     },

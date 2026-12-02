@@ -92,9 +92,8 @@ python3 -B tests/test_retired_glyph_batches.py
 
 ### Cliente táctil y prueba de voz en la red local
 
-La compilación normal usa el perfil persistente de Glide3 para el juego y
-las salas. La build de las salas de `./build.sh --preview` usa MEMFS. Para
-probar IDBFS en un origen aislado, añade
+La principal usa el perfil persistente de Glide3. Las salas IPX del paquete normal y
+de la preview usan MEMFS. Para probar IDBFS de la principal en un origen aislado, añade
 `?storageTestRoot=/nfs3-storage-test-r16-integration` y espera a **Saved locally**
 antes de cerrar. Abre la misma URL y el mismo perfil del navegador para
 comprobar la restauración del nombre.
@@ -108,10 +107,6 @@ ejemplo para los archivos proporcionados por el operador
 ```json
 {
   "address": "192.168.1.10",
-  "httpsPort": 8083,
-  "turnPort": 7948,
-  "relayStart": 7952,
-  "relayEnd": 7967,
   "certificate": "/path/to/certificate.pem",
   "key": "/path/to/private-key.pem"
 }
@@ -122,6 +117,13 @@ NFS_VOICE_LAN_CONFIG=/path/to/lan.json ./service start
 ./service status
 ./service stop
 ```
+
+HTTPS, TURN y su rango UDP se definen en `lanVoice` de
+`production-ports.json` y se incorporan al paquete al compilar. El JSON de
+arranque selecciona la IP privada y los certificados. Consulta
+[la configuración de distribución](production-build.md) para los valores
+predeterminados y el perfil de diagnóstico.
+
 
 Abre la URL `lanRooms` impresa por el servicio. La señalización WebRTC se
 publica por el mismo HTTPS de las salas. LiveKit conserva su API de gestión

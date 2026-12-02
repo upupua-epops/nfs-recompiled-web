@@ -1,3 +1,4 @@
+#include <lib/diagnostic_logging.h>
 #include "guest.h"
 #ifdef NFS_NETIPX18B_NATIVE_LOBBY
 #include "lobby_room_options.h"
@@ -361,10 +362,11 @@ bool validAddress(WinApplication* app, U address, int length, bool allowBroadcas
     return localNetwork || wildcardBroadcast;
 }
 void trace(const char* operation, const Packet& packet, const x86::CPU& cpu) {
+    if constexpr (!NFS_DIAGNOSTICS) return;
     if (traces.fetch_add(1) < 36)
-        std::printf("[netipx1] %s srcPort=%04x dstPort=%04x size=%u broadcast=%u fs=%x\n",
+        NFS_DIAGNOSTIC(std::printf("[netipx1] %s srcPort=%04x dstPort=%04x size=%u broadcast=%u fs=%x\n",
                     operation, portAt(packet.bytes.data()+6), portAt(packet.bytes.data()+8),
-                    packet.size-header, packet.bytes[10], unsigned(cpu.efs));
+                    packet.size-header, packet.bytes[10], unsigned(cpu.efs)));
 }
 
 bool joinPacket(const Packet& packet) {
@@ -373,16 +375,17 @@ bool joinPacket(const Packet& packet) {
 
 void traceJoinPacket(const char* operation, const Packet& packet, const Node& local,
                      bool egress, U handle, U fs, int result, int error) {
+    if constexpr (!NFS_DIAGNOSTICS) return;
     if (!joinPacket(packet) || joinPacketTraces.fetch_add(1, std::memory_order_relaxed) >= 64) return;
     const Node remote = nodeAt(packet.bytes.data());
     const Node& src = egress ? local : remote;
     const Node& dst = egress ? remote : local;
     U id = 2166136261u;
     for (unsigned i = header; i < packet.size; ++i) id = (id ^ packet.bytes[i]) * 16777619u;
-    std::printf("[netipx2] Join packet %s src=%02x%02x%02x%02x%02x%02x:%04x dst=%02x%02x%02x%02x%02x%02x:%04x size=%u id=%08x socket=%x fs=%x result=%d wsa=%d ms=%.3f\n",
+    NFS_DIAGNOSTIC(std::printf("[netipx2] Join packet %s src=%02x%02x%02x%02x%02x%02x:%04x dst=%02x%02x%02x%02x%02x%02x:%04x size=%u id=%08x socket=%x fs=%x result=%d wsa=%d ms=%.3f\n",
                 operation, src[0], src[1], src[2], src[3], src[4], src[5], portAt(packet.bytes.data()+6),
                 dst[0], dst[1], dst[2], dst[3], dst[4], dst[5], portAt(packet.bytes.data()+8),
-                packet.size-header, id, handle, fs, result, error, emscripten_get_now());
+                packet.size-header, id, handle, fs, result, error, emscripten_get_now()));
 }
 
 bool portUsed(uint16_t port) {
@@ -473,7 +476,7 @@ int openSocket(WinApplication*, x86::CPU&, int family, int type, int protocol) {
     const auto handle = nextSocket++;
     sockets.try_emplace(handle);
     lock.unlock();
-    if (traces.fetch_add(1) < 36) std::printf("[netipx1] native AF_IPX socket=%x\n", handle);
+    if (traces.fetch_add(1) < 36) NFS_DIAGNOSTIC(std::printf("[netipx1] native AF_IPX socket=%x\n", handle));
     return int(handle);
 }
 int closeSocket(WinApplication*, x86::CPU&, U handle) {
@@ -605,9 +608,9 @@ bool wait(WinApplication* app, x86::CPU& cpu, std::unique_lock<std::mutex>& lock
         if (receiverTiming) ++receiverTiming->denied;
 #endif
         if (blockingWaitTraces.fetch_add(1, std::memory_order_relaxed) < 12)
-            std::printf("[netipx1] socket wait denied fs=%x ip=%x esp=%x held=%u sampled=%u owner=%x depth=%u waiting=%u ms=%.3f\n",
+            NFS_DIAGNOSTIC(std::printf("[netipx1] socket wait denied fs=%x ip=%x esp=%x held=%u sampled=%u owner=%x depth=%u waiting=%u ms=%.3f\n",
                         unsigned(cpu.efs), unsigned(cpu.ip), unsigned(cpu.esp), held, sampled,
-                        meta.ownerEntry, meta.depth, meta.waiting, emscripten_get_now());
+                        meta.ownerEntry, meta.depth, meta.waiting, emscripten_get_now()));
         lock.lock();
         return false;
     }
@@ -736,7 +739,7 @@ void metrics(WinApplication* app, x86::CPU& cpu) {
 }
 void receiver(WinApplication* app, x86::CPU& cpu) {
     webperf::OwnerScope work(webperf::OwnerWork::IpxReceive);
-    if (traces.fetch_add(1) < 36) std::printf("[netipx1] native RX entry=4f5b10 fs=%x\n", unsigned(cpu.efs));
+    if (traces.fetch_add(1) < 36) NFS_DIAGNOSTIC(std::printf("[netipx1] native RX entry=4f5b10 fs=%x\n", unsigned(cpu.efs)));
     ReceiverDispatch dispatch{app, &cpu, U(cpu.efs)};
     auto* priorDispatch = std::exchange(receiverDispatch, &dispatch);
 #ifdef NFS_WEB_PERFORMANCE
@@ -833,7 +836,7 @@ void dispatchReceivedPacket(WinApplication* app, x86::CPU& cpu) {
     app->dynamic_call(cpu.ip, cpu);
 }
 
-void receiverCheckpoint(WinApplication* app, const x86::CPU& cpu, unsigned stage) {
+void receiverCheckpoint([[maybe_unused]] WinApplication* app, [[maybe_unused]] const x86::CPU& cpu, unsigned stage) {
     if (stage == 0 && receiverDispatch) receiverDispatch->originalInputBuffer = 0;
 #ifdef NFS_WEB_PERFORMANCE
     auto* audit = receiverTiming;
@@ -862,10 +865,10 @@ void receiverCheckpoint(WinApplication* app, const x86::CPU& cpu, unsigned stage
         if (n < 0 || size_t(n) >= sizeof(detail) - used) break;
         used += n;
     }
-    std::printf("[ipx-drain] fs=%x from=%.2f until=%.2f enq=%u pop=%u fion=%u readable=%u select=%u ready=%u wait=%u denied=%u socketWait=%.2f socketVM=%.2f%s\n",
+    NFS_DIAGNOSTIC(std::printf("[ipx-drain] fs=%x from=%.2f until=%.2f enq=%u pop=%u fion=%u readable=%u select=%u ready=%u wait=%u denied=%u socketWait=%.2f socketVM=%.2f%s\n",
         unsigned(cpu.efs), audit->window, now, drainCounters.enqueued.exchange(0), drainCounters.popped.exchange(0),
         drainCounters.fionread.exchange(0), drainCounters.readable.exchange(0), drainCounters.polls.exchange(0),
-        drainCounters.ready.exchange(0), audit->waits, audit->denied, audit->socketWait, audit->socketVM, detail);
+        drainCounters.ready.exchange(0), audit->waits, audit->denied, audit->socketWait, audit->socketVM, detail));
     used = 0;
     detail[0] = 0;
     for (const auto& lock : std::exchange(audit->locks, {})) {
@@ -875,9 +878,9 @@ void receiverCheckpoint(WinApplication* app, const x86::CPU& cpu, unsigned stage
         if (n < 0 || size_t(n) >= sizeof(detail) - used) break;
         used += n;
     }
-    std::printf("[ipx-drain-cs] fs=%x until=%.2f callback=%x retained=%u fastEnters=%u ageCount=%u maxAge=%.2f%s\n",
+    NFS_DIAGNOSTIC(std::printf("[ipx-drain-cs] fs=%x until=%.2f callback=%x retained=%u fastEnters=%u ageCount=%u maxAge=%.2f%s\n",
         unsigned(cpu.efs), now, audit->callback, std::exchange(audit->retained,0),
-        std::exchange(audit->fastEnters,0), std::exchange(audit->ages,0), std::exchange(audit->maxAge,0.), detail);
+        std::exchange(audit->fastEnters,0), std::exchange(audit->ages,0), std::exchange(audit->maxAge,0.), detail));
     audit->waits = audit->denied = 0;
     audit->socketWait = audit->socketVM = 0;
     audit->window = now;
@@ -921,11 +924,11 @@ extern "C" EMSCRIPTEN_KEEPALIVE void nfs_ipx_input(unsigned size) {
     }
 #if defined(NFS_NETIPX18B_NATIVE_LOBBY) && defined(NFS_NETIPX17B) && !defined(SERVER_IPX17A_ROLE_PROBE)
     if (announced)
-        std::printf("[ipx-create-refresh] announced node=%012llx ms=%.3f\n",
-                    static_cast<unsigned long long>(announced), emscripten_get_now());
+        NFS_DIAGNOSTIC(std::printf("[ipx-create-refresh] announced node=%012llx ms=%.3f\n",
+                    static_cast<unsigned long long>(announced), emscripten_get_now()));
 #endif
-    if (trace) std::printf("[netipx2] IPX arrival srcPort=%04x dstPort=%04x size=%u queued=%d\n",
-                           source, destination, size-header, queued != 0);
+    if (trace) NFS_DIAGNOSTIC(std::printf("[netipx2] IPX arrival srcPort=%04x dstPort=%04x size=%u queued=%d\n",
+                           source, destination, size-header, queued != 0));
     if (traceJoin)
         traceJoinPacket("queue", browserBuffer, local, false, queued, 0, queued != 0, 0);
 }
@@ -1229,8 +1232,8 @@ bool useRoomDirectory(WinApplication* app, const x86::CPU& cpu) {
     if (request) {
         MAIN_THREAD_ASYNC_EM_ASM({ Module.readRoomDirectory($0); }, request);
     } else if (published) {
-        std::printf("[ipx-directory] native-list count=%u failed=%d ms=%.3f\n",
-                    snapshot.count, snapshot.failed, emscripten_get_now());
+        NFS_DIAGNOSTIC(std::printf("[ipx-directory] native-list count=%u failed=%d ms=%.3f\n",
+                    snapshot.count, snapshot.failed, emscripten_get_now()));
     }
     return true;
 }
@@ -1340,8 +1343,8 @@ void createdRoomSearchEntered(WinApplication* app, const x86::CPU& cpu) {
         if (!createdRoomReady) node = createdRoomRefresh.startSearch();
     }
     if (node)
-        std::printf("[ipx-create-refresh] search node=%012llx ms=%.3f\n",
-                    static_cast<unsigned long long>(node), emscripten_get_now());
+        NFS_DIAGNOSTIC(std::printf("[ipx-create-refresh] search node=%012llx ms=%.3f\n",
+                    static_cast<unsigned long long>(node), emscripten_get_now()));
 }
 
 void leaveCreatedRoomMenu() { nfs_ipx17d_cancel_created_room(0); }
@@ -1364,7 +1367,7 @@ bool requestRoomChoice(WinApplication* app, const x86::CPU& cpu) {
         const auto node = namedRoomNode(app, list.rows + row * NamedRoomList::stride);
         if (!node || verifyDirectoryJoin(node)) return true;
         leaveCreatedRoomMenu();
-        std::printf("[ipx18b-native-room-join] selected=%u count=%u\n", row, list.count);
+        NFS_DIAGNOSTIC(std::printf("[ipx18b-native-room-join] selected=%u count=%u\n", row, list.count));
         return false;
     }
 #endif
@@ -1414,10 +1417,10 @@ bool selectNamedRoom(WinApplication* app, const x86::CPU& cpu) {
         // The generated CALL enters 43fdd0 immediately. That entry consumes
         // this marker before calling the original Join or yielding the VM.
         resolvedRoomJoin = &cpu;
-        std::printf("[%s] row=%u count=%u node=%012llx ms=%.3f source=%s\n",
+        NFS_DIAGNOSTIC(std::printf("[%s] row=%u count=%u node=%012llx ms=%.3f source=%s\n",
                     directoryJoin ? "ipx-directory-native-join" : "ipx17d-auto-join",
                     index, list.count, static_cast<unsigned long long>(target), emscripten_get_now(),
-                    directCreate ? "service" : directoryJoin ? "directory" : "ipx");
+                    directCreate ? "service" : directoryJoin ? "directory" : "ipx"));
         return true;
     }
     return false;
@@ -1486,8 +1489,8 @@ bool confirmNativeRoomName(WinApplication* app, const x86::CPU& cpu) {
 
 void traceNativeRoomName(WinApplication* app, const x86::CPU& cpu) {
     if ((cpu.eax == 1 || cpu.eax == 3) && namedRoomMenu(app, cpu))
-        std::printf("[ipx18b-name] action=%u selection=%u\n", unsigned(cpu.eax),
-                    unsigned(app->getMemory<U>(0x558b3c)));
+        NFS_DIAGNOSTIC(std::printf("[ipx18b-name] action=%u selection=%u\n", unsigned(cpu.eax),
+                    unsigned(app->getMemory<U>(0x558b3c))));
 }
 
 void traceNativeRoomMenu(WinApplication* app, const x86::CPU& cpu, U pc) {
@@ -1495,11 +1498,11 @@ void traceNativeRoomMenu(WinApplication* app, const x86::CPU& cpu, U pc) {
     if (!remaining || !namedRoomFrontend.load(std::memory_order_relaxed) ||
         !app->executionContextHeld(cpu)) return;
     --remaining;
-    std::printf("[ipx18b-menu] pc=%x eax=%x phase=%u mode=%u dialog=%u ui=%x child=%u,%u\n",
+    NFS_DIAGNOSTIC(std::printf("[ipx18b-menu] pc=%x eax=%x phase=%u mode=%u dialog=%u ui=%x child=%u,%u\n",
         pc, unsigned(cpu.eax), unsigned(app->getMemory<U>(0x7a22e0)),
         unsigned(app->getMemory<U>(0x6fd3b0)), unsigned(app->getMemory<uint8_t>(0x558b10)),
         unsigned(app->getMemory<U>(0x559230)), unsigned(app->getMemory<U>(0x558a70)),
-        unsigned(app->getMemory<U>(0x558a74)));
+        unsigned(app->getMemory<U>(0x558a74))));
 }
 
 extern "C" EMSCRIPTEN_KEEPALIVE void nfs_ipx18b_lobby_status(unsigned status) {
@@ -1769,8 +1772,8 @@ void refreshNativeRoomVoiceValue(WinApplication* app, const x86::CPU& cpu, U wid
     auto text = app->getMemory<U>(widget + 0x3c);
     if (text != label) {
         text = label;
-        std::printf("[ipx-voice-native-label] mode=%u editable=%u\n", voice & 3,
-                    unsigned((voice & voiceEditable) && nativeRoomOwner()));
+        NFS_DIAGNOSTIC(std::printf("[ipx-voice-native-label] mode=%u editable=%u\n", voice & 3,
+                    unsigned((voice & voiceEditable) && nativeRoomOwner())));
     }
     voiceLobbyFlags(app, widget, voice);
 }
@@ -1861,9 +1864,9 @@ void traceNativeRoomControl(WinApplication* app, const x86::CPU& cpu, U widget, 
     if (!remaining || !key || !namedRoomLobby(app, cpu)) return;
     if (const char* name = roomControlName(app, widget, nameOffset)) {
         --remaining;
-        std::printf("[ipx18b-native-control] widget=%s key=%x flags=%x status=%u\n", name, key,
+        NFS_DIAGNOSTIC(std::printf("[ipx18b-native-control] widget=%s key=%x flags=%x status=%u\n", name, key,
                     unsigned(app->getMemory<uint8_t>(widget + 4)),
-                    nativeRoomStatus.load(std::memory_order_relaxed));
+                    nativeRoomStatus.load(std::memory_order_relaxed)));
     }
 }
 
@@ -2014,26 +2017,26 @@ void discoveryCheckpoint(WinApplication* app, const x86::CPU& cpu, unsigned pc) 
     Mutex::AdmissionSnapshot vm;
     const Mutex* vmMutex = app->getMemory<Mutex*>(cpu.efs + 8);
     const bool observed = vmMutex && vmMutex->tryAdmissionSnapshot(vm);
-    std::printf("[netipx2] discovery pc=%x fs=%x eax=%x esp=%x ip=%x terminate=%d vmAvailable=%d ownerEntry=%x depth=%u waiting=%u holdMs=%.1f ms=%.3f\n",
+    NFS_DIAGNOSTIC(std::printf("[netipx2] discovery pc=%x fs=%x eax=%x esp=%x ip=%x terminate=%d vmAvailable=%d ownerEntry=%x depth=%u waiting=%u holdMs=%.1f ms=%.3f\n",
                 pc, unsigned(cpu.efs), unsigned(cpu.eax), unsigned(cpu.esp), unsigned(cpu.ip),
                 cpu.terminate, observed, vm.ownerEntry,
-                vm.depth, vm.waiting, vm.holdMs, emscripten_get_now());
+                vm.depth, vm.waiting, vm.holdMs, emscripten_get_now()));
     // The callback and the consumer both use EDX as an offset into the
     // original word array. The packet and mailbox remain owned by EA.
     if ((pc == 0x4a6c8b || pc == 0x4a6b60) && !(cpu.edx & 1) && range(0x7a2276, 2)) {
         const U peer = U(cpu.edx) / 2;
         if (peer && peer < app->getMemory<uint16_t>(0x7a2276))
-            std::printf("[netipx4] native ACK %s phase=%u peer=%u ms=%.3f\n",
+            NFS_DIAGNOSTIC(std::printf("[netipx4] native ACK %s phase=%u peer=%u ms=%.3f\n",
                         pc == 0x4a6c8b ? "published" : "consumed", U(cpu.eax) & 0xffff, peer,
-                        emscripten_get_now());
+                        emscripten_get_now()));
     }
     if ((pc == 0x4a6ab0 || pc == 0x4a6b87) && cpu.ebp >= 4 && range(cpu.ebp - 4, 4) &&
         range(0x7a2276, 4)) {
         const bool host = pc == 0x4a6ab0;
-        std::printf("[netipx2] native barrier poll pc=%x phase=%u local=%u machines=%u peer=%u\n",
+        NFS_DIAGNOSTIC(std::printf("[netipx2] native barrier poll pc=%x phase=%u local=%u machines=%u peer=%u\n",
                     pc, U(app->getMemory<U>(cpu.ebp - 4)),
                     unsigned(app->getMemory<uint16_t>(0x7a2278)),
-                    unsigned(app->getMemory<uint16_t>(0x7a2276)), host ? unsigned(cpu.esi) : 0);
+                    unsigned(app->getMemory<uint16_t>(0x7a2276)), host ? unsigned(cpu.esi) : 0));
     }
 }
 
@@ -2077,8 +2080,8 @@ void lobbyJoinCheckpoint(WinApplication* app, const x86::CPU& cpu) {
     app->unlockContext(cpu);
     app->lockContext(cpu);
     if (lobbyJoinHandoffTraces.fetch_add(1, std::memory_order_relaxed) < 12)
-        std::printf("[netipx2] lobby Join recovered pc=49e929 fs=%x waiting=%u ms=%.3f\n",
-                    unsigned(cpu.efs), vm.waiting, emscripten_get_now());
+        NFS_DIAGNOSTIC(std::printf("[netipx2] lobby Join recovered pc=49e929 fs=%x waiting=%u ms=%.3f\n",
+                    unsigned(cpu.efs), vm.waiting, emscripten_get_now()));
 }
 
 static thread_local const x86::CPU* dedicatedRestartCpu = nullptr;
@@ -2258,8 +2261,8 @@ void barrierCheckpoint(WinApplication* app, const x86::CPU& cpu, unsigned pc) {
     app->unlockContext(cpu);
     app->lockContext(cpu);
     if (barrierHandoffTraces[barrierCall.phase][peer].fetch_add(1, std::memory_order_relaxed) < 4)
-        std::printf("[netipx2] Barrier recovered site=%x host=%u pc=%x phase=%u local=%u peer=%u waiting=%u ms=%.3f\n",
-                    barrierCall.site, host, pc, barrierCall.phase, local, peer, vm.waiting, emscripten_get_now());
+        NFS_DIAGNOSTIC(std::printf("[netipx2] Barrier recovered site=%x host=%u pc=%x phase=%u local=%u peer=%u waiting=%u ms=%.3f\n",
+                    barrierCall.site, host, pc, barrierCall.phase, local, peer, vm.waiting, emscripten_get_now()));
 }
 
 void discoveryWaitCheckpoint(WinApplication* app, const x86::CPU& cpu, unsigned pc) {
@@ -2275,15 +2278,15 @@ void discoveryWaitCheckpoint(WinApplication* app, const x86::CPU& cpu, unsigned 
             iteration == 65536 || iteration == 1048576;
         auto& traceBudget = setup ? setupWaitTraces : connect ? joinWaitTraces : discoveryWaitTraces;
         if (sample && traceBudget.fetch_add(1, std::memory_order_relaxed) < 32) {
-            std::printf("[netipx2] %s tick wait iteration=%u tick=%u deadline=%u\n",
+            NFS_DIAGNOSTIC(std::printf("[netipx2] %s tick wait iteration=%u tick=%u deadline=%u\n",
                         setup ? "IPX provider setup" : connect ? "IPX connect" : "discovery",
-                        iteration, tick, deadline);
+                        iteration, tick, deadline));
             discoveryCheckpoint(app, cpu, pc);
             if (setup && range(cpu.esi, 0x28)) {
-                std::printf("[netipx2] IPX provider setup record=%x descriptor=%x callback=%x status=%x ebp=%x\n",
+                NFS_DIAGNOSTIC(std::printf("[netipx2] IPX provider setup record=%x descriptor=%x callback=%x status=%x ebp=%x\n",
                             unsigned(cpu.esi), U(app->getMemory<U>(cpu.esi + 4)),
                             U(app->getMemory<U>(cpu.esi + 0x18)),
-                            U(app->getMemory<U>(cpu.esi + 0x24)), unsigned(cpu.ebp));
+                            U(app->getMemory<U>(cpu.esi + 0x24)), unsigned(cpu.ebp)));
             }
         }
     }
@@ -2304,14 +2307,14 @@ void discoveryWaitCheckpoint(WinApplication* app, const x86::CPU& cpu, unsigned 
     if (setup) {
         const U slot = (discoveryWait.setupRecord - peerArena) / peerRecordSize;
         if (setupRecordTraces[slot].fetch_add(1, std::memory_order_relaxed) == 0)
-            std::printf("[netipx4] native peer setup handoff site=51d63f record=%x tick=%u deadline=%u waiting=%u ms=%.3f\n",
-                        discoveryWait.setupRecord, tick, deadline, vm.waiting, emscripten_get_now());
+            NFS_DIAGNOSTIC(std::printf("[netipx4] native peer setup handoff site=51d63f record=%x tick=%u deadline=%u waiting=%u ms=%.3f\n",
+                        discoveryWait.setupRecord, tick, deadline, vm.waiting, emscripten_get_now()));
     }
-    if (trace) std::printf("[netipx2] %s wait handoff tick=%u deadline=%u waiting=%u\n", waitName, tick, deadline, vm.waiting);
+    if (trace) NFS_DIAGNOSTIC(std::printf("[netipx2] %s wait handoff tick=%u deadline=%u waiting=%u\n", waitName, tick, deadline, vm.waiting));
     // The audited send has left its critical section. Keep the native CPU and
     // timer state intact, and reacquire through the existing FIFO.
     app->unlockContext(cpu);
     app->lockContext(cpu);
-    if (trace) std::printf("[netipx2] %s wait recovered tick=%u\n", waitName, U(app->getMemory<U>(0x79c1a4)));
+    if (trace) NFS_DIAGNOSTIC(std::printf("[netipx2] %s wait recovered tick=%u\n", waitName, U(app->getMemory<U>(0x79c1a4))));
 }
 }

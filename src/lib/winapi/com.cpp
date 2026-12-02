@@ -1,3 +1,4 @@
+#include <lib/diagnostic_logging.h>
 #include <winapi/com.h>
 #include <winapi/wrapper.h>
 #include <winapi/ddraw/idirectdraw2.h>
@@ -69,7 +70,8 @@ bool InitialiseComMemory(WinApplication* app)
         *reinterpret_cast<x86::reg32*>(block) = s_memory->getBlockStart() + blockOffset + blockSize;
     }
 
-    std::fprintf(stderr,"[com-pool] initialized base=0x%x bytes=%u firstObject=0x%x; independent of graphics driver\n",s_memory->getBlockStart(),s_memory->getBlockSize(),s_firstFreeBlock);
+    NFS_DIAGNOSTIC(std::fprintf(stderr,"[com-pool] initialized base=0x%x bytes=%u firstObject=0x%x; independent of graphics driver\n",
+                               s_memory->getBlockStart(),s_memory->getBlockSize(),s_firstFreeBlock));
     return true;
 }
 

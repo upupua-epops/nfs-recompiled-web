@@ -7,13 +7,17 @@ root="$PWD"
 die() { printf 'Build error: %s\nSee README.md for the setup commands.\n' "$*" >&2; exit 1; }
 
 preview=()
-case "${1:-}" in
-    '') ;;
-    --preview) preview=(--preview) ;;
-    -h|--help) printf 'Usage: ./build.sh [--preview]\nInputs: inputs/NFS3.iso and inputs/nfs3_modern_patch_v1.6.1.7z\nOptional cars and vehicle or track replacements: inputs/addons/ (see README.md)\n'; exit 0 ;;
-    *) die "Unknown option: $1" ;;
-esac
-[[ $# -le 1 ]] || die 'Usage: ./build.sh [--preview]'
+profile=production
+diagnostics=()
+export NFS_DIAGNOSTICS=OFF
+for arg in "$@"; do
+    case "$arg" in
+        --preview) preview=(--preview); profile=preview ;;
+        --diagnostics) diagnostics=(--diagnostics); export NFS_DIAGNOSTICS=ON ;;
+        -h|--help) printf 'Usage: ./build.sh [--preview] [--diagnostics]\nPorts: production-ports.json\nInputs: inputs/NFS3.iso and inputs/nfs3_modern_patch_v1.6.1.7z\nOptional cars and vehicle or track replacements: inputs/addons/ (see README.md)\n'; exit 0 ;;
+        *) die "Unknown option: $arg" ;;
+    esac
+done
 for input in NFS3.iso nfs3_modern_patch_v1.6.1.7z; do
     [[ -f "inputs/$input" ]] || die "Missing inputs/$input. Place the original file there."
 done
@@ -50,6 +54,12 @@ work="$NFS_VOICE_PREPARED"
 mkdir -p local build
 mkdir "$work"
 trap 'printf "Build stopped. Work and logs are in %s\n" "$work" >&2' ERR
+export NFS_PACKAGE_SETTINGS="$work/package-settings.json"
+"$NET_IPX_BUILD_PYTHON" -B scripts/production_settings.py \
+    --file "${NFS_PORTS_FILE:-$root/production-ports.json}" --profile "$profile" \
+    ${diagnostics[@]+"${diagnostics[@]}"} > "$NFS_PACKAGE_SETTINGS"
+export NET_IPX_DEDICATED_PORT
+NET_IPX_DEDICATED_PORT=$("$NET_IPX_BUILD_PYTHON" -c 'import json,sys; print(json.load(sys.stdin)["roomsPort"])' < "$NFS_PACKAGE_SETTINGS")
 "$NET_IPX_BUILD_PYTHON" -B scripts/prepare-disc-release.py --inputs "$root/inputs" --work "$work" --extractor "$extractor"
 "$NET_IPX_BUILD_PYTHON" -B scripts/fetch-release-runtime.py "$target" \
     --downloads "$root/.build-tools/downloads" --runtime "$work/runtime"
@@ -59,6 +69,6 @@ bash scripts/build-dedicated-voice.sh
 package="$root/build/$NFS_VOICE_BUILD_TAG/nfs3-$target"
 mkdir "$(dirname "$package")"
 "$NET_IPX_BUILD_PYTHON" -B scripts/package-dedicated-voice.py "$target" "$package" \
-    --build-tag "$NFS_VOICE_BUILD_TAG" --resources "$work/assets" --runtime "$work/runtime" ${preview[@]+"${preview[@]}"}
+    --build-tag "$NFS_VOICE_BUILD_TAG" --settings "$NFS_PACKAGE_SETTINGS" --resources "$work/assets" --runtime "$work/runtime" ${preview[@]+"${preview[@]}"}
 "$package/service" verify
 printf '\nServer package: %s\nRun ./service start and ./service stop inside that directory.\n' "$package"

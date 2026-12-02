@@ -3,6 +3,7 @@
 import argparse
 from hashlib import file_digest
 import json
+import os
 from pathlib import Path
 import re
 import runpy
@@ -930,7 +931,9 @@ def main():
     if not any(obj.name == "nfs3hp.5.cpp.o" for obj in objects):
         raise ValueError("original loader object unavailable")
     (output / "inputs.sha256").write_text("".join(f"{sha256(p)}  {p}\n" for p in [args.pe, core, *objects]))
-    options = ["-std=c++17", "-O2", "-g2", "-pthread", "-msimd128", "-msse2", "-sUSE_SDL=3"]
+    diagnostics = os.environ.get('NFS_DIAGNOSTICS') != 'OFF'
+    options = ["-std=c++17", "-O2", "-pthread", "-msimd128", "-msse2", "-sUSE_SDL=3"]
+    options.extend(["-g2"] if diagnostics else ["-DNFS_DIAGNOSTICS=0"])
     if args.driving_tape:
         subprocess.run([sys.executable,"-B",str(Path(__file__).resolve().parent.parent/
                         "server-2e/prepare_drive_tape.py"),str(args.driving_tape),str(output)],check=True)
@@ -1387,7 +1390,9 @@ def main():
                "-sSTACK_SIZE=4194304", "-sDEFAULT_PTHREAD_STACK_SIZE=4194304",
                "-sMIN_WEBGL_VERSION=2", "-sMAX_WEBGL_VERSION=2", "-sGL_ENABLE_GET_PROC_ADDRESS=1",
                "-sOFFSCREEN_FRAMEBUFFER=1", "-sEXPORTED_RUNTIME_METHODS=callMain,FS,HEAPU8",
-               "-Wl,--wrap=emscripten_wait_for_call_v", "-Wl,--wrap=emscripten_async_run_in_main_thread",
+               *([] if diagnostics else ["--pre-js", Path(__file__).with_name("production-logging.js")]),
+               *(["-Wl,--wrap=emscripten_wait_for_call_v",
+                  "-Wl,--wrap=emscripten_async_run_in_main_thread"] if diagnostics else []),
                "-o", output / "simhts_probe.js"]
     if args.world_thread_maps:
         command[-2:-2] = [

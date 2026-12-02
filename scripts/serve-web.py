@@ -3,11 +3,15 @@
 import argparse
 import hashlib
 import json
+import os
 import re
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
+
+
+from production_settings import DEFAULT_FILE, settings
 
 
 GAME_FILES = ('nfs3hp.html', 'nfs3hp.js', 'nfs3hp.wasm', 'nfs3hp.data')
@@ -102,12 +106,15 @@ def verify_main_build(root, legacy_root):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--port", type=int, choices=[8001], default=8001)
+    default_port = settings(Path(os.environ.get('NFS_PORTS_FILE', DEFAULT_FILE)), 'production', False)['mainPort']
+    parser.add_argument("--port", type=int, default=default_port)
     parser.add_argument("--directory", type=Path, default=Path(__file__).resolve().parents[1] / "build/web-modern-perf")
     parser.add_argument("--main-build", type=Path, help="Route nfs3hp.html to this verified FullHD + IPX build")
     parser.add_argument("--main-only", action="store_true",
                         help="Keep the asset directory available when its legacy game build has been retired")
     args = parser.parse_args()
+    if not 1024 <= args.port <= 65535:
+        parser.error("--port must be from 1024 to 65535")
     root = args.directory.resolve()
     if args.main_only and (not args.main_build or any((root / name).exists() for name in GAME_FILES)):
         parser.error("--main-only requires --main-build and an asset directory without legacy game files")

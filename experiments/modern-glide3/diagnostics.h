@@ -1,5 +1,6 @@
 #pragma once
 #include <atomic>
+#include <lib/diagnostic_logging.h>
 #include <array>
 #include <algorithm>
 #include <sstream>
@@ -23,7 +24,7 @@ static_assert(sizeof(timerNames)/sizeof(*timerNames)==TimerCount);
 inline std::array<std::atomic<uint64_t>,CounterCount> counters{};
 inline std::array<std::atomic<bool>,CounterCount> reported{};
 inline std::array<std::atomic<bool>,3> reportedTMU{};
-inline bool reportTMU(unsigned kind){counters[TMUQueries].fetch_add(1,std::memory_order_relaxed);return verbose || !reportedTMU[kind].exchange(true);}
+inline bool reportTMU(unsigned kind){if constexpr(!NFS_DIAGNOSTICS)return false;counters[TMUQueries].fetch_add(1,std::memory_order_relaxed);return verbose || !reportedTMU[kind].exchange(true);}
 inline std::array<std::atomic<uint64_t>,TimerCount> counts{},micros{},maximum{};
 // Dispatch keeps its existing independent duration policy. Counts remain exact;
 // raw full/sample banks handle a detail-mode change even inside a live scope.
@@ -64,6 +65,7 @@ inline std::atomic<uint64_t> raceGeneration{0},raceConfiguration{0},raceSession{
 inline std::atomic<unsigned> raceReason{1};
 // Only serialized guest execution writes these tags. Readers never wait.
 inline void tagRace(unsigned reason,uint64_t configuration,uint64_t session){
+    if constexpr(!NFS_DIAGNOSTICS)return;
     if(raceReason.load()==reason && raceConfiguration.load()==configuration && raceSession.load()==session)return;
     raceGeneration.fetch_add(1,std::memory_order_acq_rel);
     raceReason.store(reason,std::memory_order_relaxed);raceConfiguration.store(configuration,std::memory_order_relaxed);raceSession.store(session,std::memory_order_relaxed);
@@ -71,17 +73,19 @@ inline void tagRace(unsigned reason,uint64_t configuration,uint64_t session){
 }
 inline std::array<std::atomic<uint64_t>,9> frameHistogram{};
 inline constexpr double frameLimits[]={4,8,16,33,66,128,500,2000};
-inline uint64_t add(Counter c){return counters[c].fetch_add(1,std::memory_order_relaxed);}
-inline void add(Counter c,uint64_t n){counters[c].fetch_add(n,std::memory_order_relaxed);}
-inline bool report(Counter c){const auto previous=add(c);return verbose.load(std::memory_order_relaxed)||(previous==0 && !reported[c].exchange(true,std::memory_order_relaxed));}
+inline uint64_t add(Counter c){if constexpr(!NFS_DIAGNOSTICS)return 0;return counters[c].fetch_add(1,std::memory_order_relaxed);}
+inline void add(Counter c,uint64_t n){if constexpr(!NFS_DIAGNOSTICS)return;counters[c].fetch_add(n,std::memory_order_relaxed);}
+inline bool report(Counter c){if constexpr(!NFS_DIAGNOSTICS)return false;const auto previous=add(c);return verbose.load(std::memory_order_relaxed)||(previous==0 && !reported[c].exchange(true,std::memory_order_relaxed));}
 struct Scope {
     Timer timer;bool sampled=false,measured=true;double start=0;
     explicit Scope(Timer t,bool forceDrawFull=false):timer(t){
+        if constexpr(!NFS_DIAGNOSTICS)return;
         if(t==Dispatch){sampled=dispatchSampling.load(std::memory_order_relaxed) && !verbose.load(std::memory_order_relaxed);measured=!sampled || sampleDispatch();}
         else if(t==Draw){sampled=!forceDrawFull && drawSampling.load(std::memory_order_relaxed) && !verbose.load(std::memory_order_relaxed);measured=!sampled || sampleDraw();}
         if(measured)start=emscripten_get_now();
     }
     ~Scope(){
+        if constexpr(!NFS_DIAGNOSTICS)return;
         if(!measured){counts[timer].fetch_add(1,std::memory_order_relaxed);return;} // no clock or duration accounting
         const double elapsed=std::max(0.0,emscripten_get_now()-start);
         counts[timer].fetch_add(1,std::memory_order_relaxed);
@@ -105,6 +109,7 @@ struct Scope {
     }
 };
 inline void presented(){
+    if constexpr(!NFS_DIAGNOSTICS)return;
     add(Presents);const uint64_t now=uint64_t(emscripten_get_now()*1000),prior=lastPresentUs.exchange(now);
     if(!prior)return;unsigned i=0;const double ms=double(now-prior)/1000;while(i<8 && ms>frameLimits[i])++i;frameHistogram[i].fetch_add(1,std::memory_order_relaxed);
 }

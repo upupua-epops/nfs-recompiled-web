@@ -1,3 +1,4 @@
+#include <lib/diagnostic_logging.h>
 #include <lib/webperformance.h>
 #include <lib/memmap.h>
 #include <SDL3/SDL.h>
@@ -76,13 +77,13 @@ static void protect(void* mem, x86::reg32 size, bool read, bool write)
     x86::reg32 alignedSize = ((addr - alignedAddr) + size + 4095) & ~4095u;
     webperf::add(webperf::MemoryProtectCalls);
     int ret = mprotect(reinterpret_cast<void*>(alignedAddr), alignedSize, protection);
-#ifdef __EMSCRIPTEN__
+#if defined(__EMSCRIPTEN__) && NFS_DIAGNOSTICS
     static std::atomic<bool> described{false};
     if(!described.exchange(true))std::fprintf(stderr,
         "[memory-host-protection] caller=MemMap::protect SDK-mprotect address=%p bytes=%u requested=0x%x return=%d; installed SDK syscall stub does NOT enforce host permissions; allocation lifetime is tracked separately; Win32 VirtualProtect remains an explicit unsupported contract\n",
         reinterpret_cast<void*>(alignedAddr),unsigned(alignedSize),protection,ret);
 #endif
-#if defined(__EMSCRIPTEN__) && defined(NFS_WEB_DIAGNOSTICS)
+#if defined(__EMSCRIPTEN__) && defined(NFS_WEB_DIAGNOSTICS) && NFS_DIAGNOSTICS
     const int resultErrno = errno;
     static std::atomic<unsigned> reports{0};
     if (reports.fetch_add(1, std::memory_order_relaxed) < 16 || ret != 0)
@@ -252,7 +253,7 @@ uint32_t MemMap::containsRanges(const x86::reg32* addresses, unsigned count, x86
 x86::reg8* MemMap::init(x86::reg32 baseAddress, const std::vector<Section>& sections)
 {
 #ifdef NFS_MODERN_ADDON_MEMORY
-    SDL_Log("[vehicle-addon-memory] dynamicMappingBytes=%u pageBytes=4096", unsigned(s_simulatedMemory));
+    NFS_DIAGNOSTIC(SDL_Log("[vehicle-addon-memory] dynamicMappingBytes=%u pageBytes=4096", unsigned(s_simulatedMemory)));
 #endif
     s_blockCount = s_simulatedMemory / 4096;
     s_blockSize = (s_blockCount + 4095) & ~4095u;

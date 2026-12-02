@@ -1,0 +1,26 @@
+{
+  "production": {
+    "mainPort": 8001,
+    "roomsPort": 8074,
+    "livekitHttpPort": 7920,
+    "livekitUdpPort": 7922
+  },
+  "preview": {
+    "mainPort": 8016,
+    "roomsPort": 8081,
+    "livekitHttpPort": 7934,
+    "livekitUdpPort": 7936
+  },
+  "archivePreview": {
+    "mainPort": 8014,
+    "roomsPort": 8079,
+    "livekitHttpPort": 7920,
+    "livekitUdpPort": 7922
+  },
+  "lanVoice": {
+    "httpsPort": 8083,
+    "turnPort": 7948,
+    "relayStart": 7952,
+    "relayEnd": 7967
+  }
+}

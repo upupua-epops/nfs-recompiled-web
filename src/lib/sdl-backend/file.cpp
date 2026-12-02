@@ -1,3 +1,4 @@
+#include <lib/diagnostic_logging.h>
 #include <lib/webperformance.h>
 #include <lib/file.h>
 #include <sys/types.h>
@@ -317,7 +318,7 @@ File::File(const File& other)
     :   m_file(_open(other.m_filename.c_str(), O_RDONLY|O_BINARY, 0664))
     ,   m_filename(other.m_filename)
 {
-    SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "opening file %s for Map", m_filename.c_str());
+    NFS_DIAGNOSTIC(SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "opening file %s for Map", m_filename.c_str()));
 }
 
 File::File(const char* path, x86::reg32 mode, x86::reg32 flags, x86::reg32 creationFlags)
@@ -364,13 +365,17 @@ File::File(const char* path, x86::reg32 mode, x86::reg32 flags, x86::reg32 creat
     m_file = _open(m_filename.c_str(), openFlags, 0664);
     if (m_file == -1)
     {
+        const int openError = errno;
         webperf::add(webperf::FileErrors);
-        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "unable to open file %s", m_filename.c_str());
+        // EA probes optional files through the same call used for required assets.
+        // The guest still receives the original invalid handle on open failure.
+        if (NFS_DIAGNOSTICS || openError != ENOENT || (mode & GENERIC_WRITE))
+            SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "unable to open file %s", m_filename.c_str());
         if (mode & GENERIC_WRITE) notifyUserFile(m_filename, true);
     }
     else
     {
-        SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "opening file %s", m_filename.c_str());
+        NFS_DIAGNOSTIC(SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "opening file %s", m_filename.c_str()));
         m_changed = (mode & GENERIC_WRITE) && (openFlags & O_TRUNC);
     }
 }
@@ -380,7 +385,7 @@ File::~File()
     if (m_file != -1)
     {
         const bool closed = _close(m_file) == 0;
-        SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "closing file %s", m_filename.c_str());
+        NFS_DIAGNOSTIC(SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "closing file %s", m_filename.c_str()));
         if (m_changed || m_writeFailed)
             notifyUserFile(m_filename, m_writeFailed || !closed);
     }

@@ -21,10 +21,11 @@ const maxEndpoints = Number(process.env.NFS_IPX_TEST_CAPACITY ?? 2);
 if (!Number.isInteger(port) || port < 1024 || port > 65535)
   throw Error('Expected an unprivileged test port');
 const origin = `http://127.0.0.1:${port}`;
-const lan = readLanVoice(process.env.NFS_VOICE_LAN_CONFIG);
+const lan = readLanVoice(process.env.NFS_VOICE_LAN_CONFIG, JSON.parse(process.env.NFS_VOICE_LAN_PORTS ?? 'null'));
 const allowNode = process.env.NFS_IPX_TEST_ALLOW_NODE === '1';
 const manualPreview = process.env.NFS_IPX_TEST_MANUAL_PREVIEW === '1';
-const creditTrace = process.env.NFS_IPX_TEST_CREDIT_TRACE === '1';
+const diagnostics = process.env.NET_IPX_DIAGNOSTICS !== '0';
+const creditTrace = diagnostics && process.env.NFS_IPX_TEST_CREDIT_TRACE === '1';
 if (creditTrace && profile !== 'control') throw Error('Credit trace requires control routing');
 const id = process.env.NFS_IPX_TEST_ID ?? 'nfs3-glide3-fullhd-ipx-host-range-phase-20261122T011211Z';
 if (!/^[a-z0-9-]+\d{8}T\d{6}Z$/.test(id))
@@ -39,7 +40,12 @@ const expandedIpx = manifest.netIpx1.dedicatedProfile === 'ipx17b';
 // loopback URL changes. The 8074 build manifest on disk remains intact.
 const releasePreview = [8077, 8078, 8079, 8081, 8088].includes(port) && manifest.netIpx1.nativeRoomJoin === true &&
   manifest.netIpx1.url === 'ws://127.0.0.1:8074/netipx1/ipx17b';
-const manifestPort = releasePreview ? 8074 : port;
+const packaged = manifest.deployment === 'dedicated' && process.env.NFS_IPX_PACKAGED_RELEASE === '1';
+const builtEndpoint = new URL(manifest.netIpx1.url);
+const packagedEndpoint = packaged && builtEndpoint.protocol === 'ws:' && builtEndpoint.hostname === '127.0.0.1' &&
+  builtEndpoint.pathname === '/netipx1/ipx17b' && Number(builtEndpoint.port) >= 1024 &&
+  !builtEndpoint.search && !builtEndpoint.hash && !builtEndpoint.username && !builtEndpoint.password;
+const manifestPort = packaged ? Number(builtEndpoint.port) : releasePreview ? 8074 : port;
 const types = {
   'nfs3hp.html': 'text/html; charset=utf-8',
   'nfs3hp.js': 'text/javascript',
@@ -51,9 +57,9 @@ const types = {
     'livekit-client.umd.js': 'text/javascript',
   } : {}),
 };
-const log = event => console.log(JSON.stringify({
+const log = diagnostics ? event => console.log(JSON.stringify({
   at: new Date().toISOString(), monotonicMs: performance.now(), ...event,
-}));
+})) : () => {};
 
 async function main() {
   const persistentRelease = manifest.touchLobbyR16 && expandedIpx &&
@@ -65,7 +71,7 @@ async function main() {
     throw Error('LAN voice requires the packaged dedicated touch profile');
   if (ipxNine && (![8060, 8063, 8065].includes(port) || profile !== 'control' || deferred || !manifest.netIpx1.ninePlayerProfile))
     throw Error('IPX9 requires a dedicated loopback control profile');
-  if (expandedIpx && (!dedicatedIpx || ![8067, 8068, 8069, 8074, 8075, 8076, 8077].includes(manifestPort) || ![10, 11, 13, 17].includes(maxEndpoints) ||
+  if (expandedIpx && (!dedicatedIpx || (packaged ? !packagedEndpoint : ![8067, 8068, 8069, 8074, 8075, 8076, 8077].includes(manifestPort)) || ![10, 11, 13, 17].includes(maxEndpoints) ||
       profile !== 'control' || deferred ||
       ![8067, manifestPort].some(candidate => manifest.netIpx1.url === `ws://127.0.0.1:${candidate}/netipx1/ipx17b`)))
     throw Error('IPX17B requires its dedicated loopback profile');
@@ -89,7 +95,7 @@ async function main() {
   const nativeRoomJoin = manifest.netIpx1.nativeRoomJoin === true;
   // Old 8074 manifests are also valid for rollback. A release with native
   // Join must advertise the complete lobby feature set.
-  const expectedFeatures = {
+  const expectedFeatures = packaged ? [true, true, true] : {
     8074: nativeRoomJoin ? [true, true, true] : [false, false, false],
     8075: [true, false, false],
     8076: [true, true, Boolean(manifest.lobbyVoice)],
@@ -118,8 +124,8 @@ async function main() {
   if (hostKey && !dedicatedIpx && !(ipxNine && port === 8065))
     throw Error('Room controls require the isolated dedicated profile');
   const service = roomBuild ? hostService({
-    wasm: path.resolve('build', roomBuild, 'simhts_probe.js'),
-    evidence: path.resolve(roomEvidence), key: hostKey, port, log, maxRooms: namedRooms ? 2 : 1,
+    wasm: path.resolve('build', roomBuild, 'simhts_probe.js'), packaged,
+    evidence: path.resolve(roomEvidence), key: hostKey, port, log, maxRooms: namedRooms ? 2 : 1, diagnostics,
     legacyRoomRoster, traffic, lobbyTraffic, roomRestart, vehicleData,
   }) : null;
   const voice = namedRooms && manifest.lobbyVoice ? createLobbyVoice({ ...configFromFile(process.env.NFS_VOICE_CONFIG),
@@ -149,7 +155,7 @@ async function main() {
   let raw = [], rawCount = 0, rosterCount = 0, barrierCount = 0, configCount = 0;
   const trafficTrace = ['off', 'original'].includes(process.env.NET_IPX_17D_TRAFFIC);
   const rawTrace = process.env.NFS_IPX8D_RAW === '1';
-  const timingTrace = process.env.NET_IPX_17C_TRACE;
+  const timingTrace = diagnostics && process.env.NET_IPX_17C_TRACE;
   if (timingTrace)
     log({event: 'relay-clock-anchor',
          ...require('../experiments/netipx1/server-1b/ipx17c_clock_trace.cjs').clockAnchor()});
@@ -185,8 +191,8 @@ async function main() {
   const origins = [origin];
   if (lan) origins.push(lan.origin);
   if (allowNode) origins.push(undefined);
-  const relay = createLab({ profile, port, deferred, origins, log, maxEndpoints, ipxNine, dedicatedIpx, expandedIpx, roomFrames, vehicleData,
-    observe: creditTrace ? observe : null, trace: event => { if (event.event === 'drop') log(event); } });
+  const relay = createLab({ profile, port, deferred, origins, log, maxEndpoints, ipxNine, dedicatedIpx, expandedIpx, roomFrames, vehicleData, packaged,
+    diagnostics, observe: creditTrace ? observe : null, trace: event => { if (event.event === 'drop') log(event); } });
   manifest.netIpx1.url = `ws://127.0.0.1:${port}/netipx1/${expandedIpx ? 'ipx17b' : dedicatedIpx ? 'ipx17a' : ipxNine ? 'ipx9' : 'ipx2'}`;
   manifest.netIpx1.capacity = maxEndpoints;
   const info = Buffer.from(JSON.stringify(manifest));
@@ -240,16 +246,17 @@ async function main() {
     await relay.close();
     throw error;
   }
+  process.send?.({ type: 'nfs-relay-listening', port });
   log({ event: 'listen', profile, deferred, maxEndpoints, allowNode, creditTrace, pid: process.pid, id, url: origin + '/nfs3hp.html' });
   if (deferred) process.on('SIGUSR2', () => {
     if (!relay.arm()) log({ event: 'arm-rejected', profile });
   });
   const voiceTimer = setInterval(() => voice?.maintain(), 250);
-  const timer = setInterval(() => {
+  const timer = diagnostics ? setInterval(() => {
     drainTrace();
     const snapshot = relay.snapshot();
     if (snapshot.peers.length) log({ event: 'summary', ...snapshot });
-  }, 2000);
+  }, 2000) : null;
   async function stop() {
     clearInterval(timer);
     clearInterval(voiceTimer);
@@ -257,7 +264,8 @@ async function main() {
     await service?.stop();
     await relay.close();
     await gateway?.close();
-    log({ event: 'stopped', ...relay.snapshot() });
+    if (diagnostics) log({ event: 'stopped', ...relay.snapshot() });
+    if (process.connected) process.disconnect();
   }
   process.once('SIGTERM', stop);
   process.once('SIGINT', stop);

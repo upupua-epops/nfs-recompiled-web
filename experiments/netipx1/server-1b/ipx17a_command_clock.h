@@ -1,4 +1,5 @@
 #pragma once
+#include <lib/diagnostic_logging.h>
 
 #include "../ipx17d_traffic_layout.h"
 #include "ipx17a_role_boundary.h"
@@ -87,8 +88,8 @@ inline void initializeHostCommandClock(win32::WinApplication* app, const x86::CP
     // The original prefill loop just initialized every real row. Read its
     // native next ordinal before phase 6 can admit an input callback.
     hostClock = {app, uint32_t(app->getMemory<uint32_t>(ipx16b::slotCursors))};
-    std::printf("[ipx17a-clock-init] pc=4c64ac cursor=%u credit=%u\n", hostClock.cursor,
-                uint32_t(app->getMemory<uint32_t>(0x560104)));
+    NFS_DIAGNOSTIC(std::printf("[ipx17a-clock-init] pc=4c64ac cursor=%u credit=%u\n", hostClock.cursor,
+                uint32_t(app->getMemory<uint32_t>(0x560104))));
 }
 
 struct HostClockWriteScope {
@@ -145,10 +146,10 @@ inline void recordRemoteCommand(win32::WinApplication* app, const x86::CPU& cpu)
     hostClock.receivedRows |= 1u << row;
     if (!firstForRow && hostClock.reportedReceives++ >= 12)
         return;
-    std::printf("[ipx17a-clock-remote] pc=4c6790 machine=%u row=%u ordinal=%u sample=%u\n",
+    NFS_DIAGNOSTIC(std::printf("[ipx17a-clock-remote] pc=4c6790 machine=%u row=%u ordinal=%u sample=%u\n",
                 unsigned(receivedMachine), row,
                 uint32_t(app->getMemory<uint32_t>(ipx16b::slotCursors + 4 * row)),
-                uint32_t(app->getMemory<uint32_t>(0x79c4ac)));
+                uint32_t(app->getMemory<uint32_t>(0x79c4ac))));
 }
 
 inline void recordHostClockCredit(win32::WinApplication* app, const x86::CPU& cpu) {
@@ -160,13 +161,13 @@ inline void recordHostClockCredit(win32::WinApplication* app, const x86::CPU& cp
 #endif
     if (!useHostCommandClock(app, cpu) || hostClock.reportedCredits++ >= 12)
         return;
-    std::printf("[ipx17a-clock-credit] pc=4c613b ordinal=%u credit=%u consumed=%u "
+    NFS_DIAGNOSTIC(std::printf("[ipx17a-clock-credit] pc=4c613b ordinal=%u credit=%u consumed=%u "
                 "slot0Cursor=%u slot1Cursor=%u sample=%u\n",
                 hostClock.cursor - 1, uint32_t(app->getMemory<uint32_t>(0x560104)),
                 uint32_t(app->getMemory<uint32_t>(0x7d5714)),
                 uint32_t(app->getMemory<uint32_t>(ipx16b::slotCursors)),
                 uint32_t(app->getMemory<uint32_t>(ipx16b::slotCursors + 4)),
-                uint32_t(app->getMemory<uint32_t>(0x79c4ac)));
+                uint32_t(app->getMemory<uint32_t>(0x79c4ac))));
 }
 
 inline bool completedClockProbe(win32::WinApplication* app, const x86::CPU& cpu) {
@@ -211,13 +212,13 @@ inline void observeRaceVacancy(win32::WinApplication* app, const x86::CPU& cpu) 
         return;
     else
         hostClock.reportedVacancyDeadline = true;
-    std::printf("[ipx17a-race-vacancy] pc=4c54ae at=%.3f emptyMs=%.3f session=%u connections=%u "
+    NFS_DIAGNOSTIC(std::printf("[ipx17a-race-vacancy] pc=4c54ae at=%.3f emptyMs=%.3f session=%u connections=%u "
                 "cancel=%u paused=%u pauseRequest=%u pauseTarget=%u phaseHold=%u inputStopped=%u tick=%u sample=%u "
                 "credit=%u consumed=%u ended=%u reason=%u\n",
                 now, now - hostClock.vacantAt, word(0x7a22e0), word(0x7a01e0),
                 unsigned(app->getMemory<uint16_t>(0x7a22dc)), word(0x7d36a0), word(0x7d36c0), word(0x7d36c8),
                 word(0x56010c), word(0x560108), word(0x7d3684), word(0x79c4ac),
-                word(0x560104), word(0x7d5714), word(0x7d369c), word(0x7d36b4));
+                word(0x560104), word(0x7d5714), word(0x7d369c), word(0x7d36b4)));
 }
 
 inline bool vacantRoomActionReady(win32::WinApplication* app, const x86::CPU& cpu) {
@@ -233,8 +234,8 @@ inline void dispatchVacantRoomAction(x86::CPU& cpu, bool paused) {
     hostClock.expiryActionDispatched = true;
     hostClock.expiryFromActiveRace = !paused;
     cpu.eax = controlledRaceResult ? 1 : 5;
-    std::printf("[ipx17a-race-expiry] pc=4c4c0c action=%u paused=%u at=%.3f\n",
-                uint32_t(cpu.eax), unsigned(paused), emscripten_get_now());
+    NFS_DIAGNOSTIC(std::printf("[ipx17a-race-expiry] pc=4c4c0c action=%u paused=%u at=%.3f\n",
+                uint32_t(cpu.eax), unsigned(paused), emscripten_get_now()));
 }
 
 inline bool supplyActiveVacantRoomAction(win32::WinApplication* app, x86::CPU& cpu) {
@@ -258,7 +259,7 @@ inline bool skipVacantFinalFrame(win32::WinApplication* app, const x86::CPU& cpu
         return false;
     // The native close action ended the race. No frontend page or capture
     // owns this last frame. Continue at EA's existing post-render boundary.
-    std::puts("[ipx17a-race-expiry] pc=4c5475 final-frame-omitted ended=1 connections=0");
+    NFS_DIAGNOSTIC(std::puts("[ipx17a-race-expiry] pc=4c5475 final-frame-omitted ended=1 connections=0"));
     return true;
 }
 
@@ -279,7 +280,7 @@ inline void reportHotPursuitEligibility(win32::WinApplication* app, const x86::C
     constexpr Group groups[] = {{0x553074, 0x5efd08}, {0x5efd94, 0x5efb88}, {0x553078, 0x5efc08}};
     for (const auto& group : groups) {
         const unsigned count = word(group.count);
-        std::printf("[ipx17a-result-group] array=%x count=%u\n", group.cars, count);
+        NFS_DIAGNOSTIC(std::printf("[ipx17a-result-group] array=%x count=%u\n", group.cars, count));
         if (count > 32 || (count && !win32::MemMap::containsRange(group.cars, 4 * count))) continue;
         for (unsigned i = 0; i < count; ++i) {
             const uint32_t car = word(group.cars + 4 * i);
@@ -294,10 +295,10 @@ inline void reportHotPursuitEligibility(win32::WinApplication* app, const x86::C
                     machine = roster.machineByRow[candidate];
                 }
             }
-            std::printf("[ipx17a-result-car] array=%x entry=%u car=%x index=%u cfg=%x humanRow=%d"
+            NFS_DIAGNOSTIC(std::printf("[ipx17a-result-car] array=%x entry=%u car=%x index=%u cfg=%x humanRow=%d"
                         " machine=%d rawGate=%d mappedGate=%d flags=%x state=%u finishTick=%u\n",
                         group.cars, i, car, index, config, row, machine, gate(index), gate(unsigned(machine)),
-                        unsigned(app->getMemory<uint8_t>(car + 0x200)), word(car + 0x2c4), word(car + 0x228));
+                        unsigned(app->getMemory<uint8_t>(car + 0x200)), word(car + 0x2c4), word(car + 0x228)));
         }
     }
 }
@@ -307,10 +308,10 @@ inline void observeControlledResult(win32::WinApplication* app, const x86::CPU& 
     hostClock.controlledResultPublished = ended != 0;
     const bool first = hostClock.controlledResultPolls++ == 0;
     if (!ended && !first) return;
-    std::printf("[ipx17a-controlled-result] pc=4c4a8d callee=4ceae0 at=%.3f mode=%u tick=%u "
+    NFS_DIAGNOSTIC(std::printf("[ipx17a-controlled-result] pc=4c4a8d callee=4ceae0 at=%.3f mode=%u tick=%u "
                 "before=0 after=%u eax=%u connections=%u\n", emscripten_get_now(),
                 uint32_t(app->getMemory<uint32_t>(0x6fd3b8)), uint32_t(app->getMemory<uint32_t>(0x7d3684)),
-                ended, uint32_t(cpu.eax), uint32_t(app->getMemory<uint32_t>(0x7a01e0)));
+                ended, uint32_t(cpu.eax), uint32_t(app->getMemory<uint32_t>(0x7a01e0))));
     if (!ended && first) reportHotPursuitEligibility(app, cpu);
 }
 
@@ -331,11 +332,11 @@ inline bool observeActiveWorld(win32::WinApplication* app, const x86::CPU& cpu) 
         // Read Hometown's initialized row only in this instrumented sample.
         const int limit = track == 0 ? int(read(0x56ef80)) : -1;
         const int active = registered <= 16 && parked <= registered ? int(registered - parked) : -1;
-        std::printf("[ipx17d-traffic-world] tick=%u option=%u humans=%u opponents=%u other=%u traffic=%u total=%u"
+        NFS_DIAGNOSTIC(std::printf("[ipx17d-traffic-world] tick=%u option=%u humans=%u opponents=%u other=%u traffic=%u total=%u"
                     " track=%u mode=%u flags=%x spawnLimit=%d registered=%u parked=%u active=%d\n",
                     tick, read(0x6fd4e8), read(0x6fd514), read(0x6fd520),
                     read(0x6fd524), read(0x6fd528), read(0x6fd510),
-                    track, read(0x6fd3b8), read(0x6fd4fc), limit, registered, parked, active);
+                    track, read(0x6fd3b8), read(0x6fd4fc), limit, registered, parked, active));
     }
 #ifdef NFS_NETIPX17C_TRACE
     if (first) ipx17c::active.store(true, std::memory_order_release);
@@ -351,36 +352,36 @@ inline bool observeActiveWorld(win32::WinApplication* app, const x86::CPU& cpu) 
     if (changed)
         hostClock.reportedCommands = commands;
     if (first || tick % 128 == 0 || (changed && hostClock.commandChanges++ < 64))
-        std::printf("[ipx17a-active-world] at=%.3f localRow=-1 tick=%u credit=%u consumer=%u a=%08x b=%08x last=%08x players=%u\n",
+        NFS_DIAGNOSTIC(std::printf("[ipx17a-active-world] at=%.3f localRow=-1 tick=%u credit=%u consumer=%u a=%08x b=%08x last=%08x players=%u\n",
                     now, tick, uint32_t(app->getMemory<uint32_t>(0x560104)),
-                    uint32_t(app->getMemory<uint32_t>(0x7d5714)), commands[0], commands[1], commands[2], players);
+                    uint32_t(app->getMemory<uint32_t>(0x7d5714)), commands[0], commands[1], commands[2], players));
 #ifdef NFS_NETIPX17B
     if (first || (changed && hostClock.commandChanges <= 64)) {
-        std::printf("[ipx17b-consumed] tick=%u cursor=%u rows=", tick,
-                    uint32_t(app->getMemory<uint32_t>(0x7d5714)));
+        NFS_DIAGNOSTIC(std::printf("[ipx17b-consumed] tick=%u cursor=%u rows=", tick,
+                    uint32_t(app->getMemory<uint32_t>(0x7d5714))));
         for (unsigned row = 0; row < players; ++row)
-            std::printf("%s%08x", row ? "," : "",
-                        uint32_t(app->getMemory<uint32_t>(ipx16b::activeCommands + 4 * row)));
-        std::puts("");
+            NFS_DIAGNOSTIC(std::printf("%s%08x", row ? "," : "",
+                        uint32_t(app->getMemory<uint32_t>(ipx16b::activeCommands + 4 * row))));
+        NFS_DIAGNOSTIC(std::puts(""));
     }
     if (first) {
         for (unsigned row = 0; row < players; ++row) {
             const auto car = uint32_t(app->getMemory<uint32_t>(ipx17d::liveAllCars + 4 * row));
             if (!win32::MemMap::containsRange(car, 0x224)) continue;
-            std::printf("[ipx17b-car] tick=%u row=%u ptr=%x index=%u rank=%u config=%x\n",
+            NFS_DIAGNOSTIC(std::printf("[ipx17b-car] tick=%u row=%u ptr=%x index=%u rank=%u config=%x\n",
                         tick, row, car, uint32_t(app->getMemory<uint32_t>(car + 0x1f0)),
                         uint32_t(app->getMemory<uint32_t>(car + 0x1fc)),
-                        uint32_t(app->getMemory<uint32_t>(car + 0x220)));
+                        uint32_t(app->getMemory<uint32_t>(car + 0x220))));
         }
     }
 #endif
     if (first || tick % 128 == 0) {
         const auto& [main, mirror, other] = hostClock.sceneCost;
-        std::printf("[ipx17a-scene-cost] pc=41cdc0 at=%.3f tick=%u "
+        NFS_DIAGNOSTIC(std::printf("[ipx17a-scene-cost] pc=41cdc0 at=%.3f tick=%u "
                     "main=%u,%llu,%llu mirror=%u,%llu,%llu other=%u,%llu,%llu\n",
                     now, tick, main.passes, (unsigned long long)main.micros, (unsigned long long)main.maxMicros,
                     mirror.passes, (unsigned long long)mirror.micros, (unsigned long long)mirror.maxMicros,
-                    other.passes, (unsigned long long)other.micros, (unsigned long long)other.maxMicros);
+                    other.passes, (unsigned long long)other.micros, (unsigned long long)other.maxMicros));
     }
     return activeWorldObservationExpired(now - hostClock.goAt, wide || observeLastRaceQuit, expireRaceVacancy);
 }

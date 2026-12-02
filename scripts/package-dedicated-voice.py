@@ -9,6 +9,8 @@ import re
 import shutil
 import subprocess
 
+from production_settings import DEFAULT_FILE, settings
+
 
 ROOT = Path(__file__).resolve().parents[1]
 VOICE = ROOT / 'experiments/netipx1/voice'
@@ -73,15 +75,20 @@ def main():
     parser.add_argument('--runtime', type=Path, required=True,
                         help='Local folder containing bin/ and licenses/ for this target')
     parser.add_argument('--preview', action='store_true')
+    parser.add_argument('--settings', type=Path, help='Validated settings snapshot from build.sh')
     parser.add_argument('--preview-main-port', type=int,
                         help='Alternative isolated principal HTTP port for the preview package')
     parser.add_argument('--build-tag', metavar='disc-YYYYMMDDHHMMSS-PID',
                         help='Package the fresh outputs of build.sh')
     args = parser.parse_args()
-    if args.preview_main_port is not None and (
-            not args.preview or not 1024 <= args.preview_main_port <= 65535 or
-            args.preview_main_port in (8001, 8074, 8079, 8081, 7920, 7922, 7934, 7936)):
-        parser.error('--preview-main-port requires a distinct unprivileged preview port')
+    if args.preview_main_port is not None and (not args.preview or args.settings):
+        parser.error('--preview-main-port requires a preview without a settings snapshot')
+    profile = ('preview' if args.build_tag else 'archivePreview') if args.preview else 'production'
+    try:
+        configuration = (read(args.settings) if args.settings else
+                         settings(DEFAULT_FILE, profile, True, args.preview_main_port))
+    except (ValueError, OSError) as error:
+        parser.error(str(error))
     modified = bool(subprocess.check_output(['git', 'status', '--porcelain'], cwd=ROOT))
     if args.build_tag and not re.fullmatch(r'disc-[0-9]{14}-[0-9]+', args.build_tag):
         parser.error('Invalid disc build tag')
@@ -131,13 +138,12 @@ def main():
         shutil.copytree(args.resources / name, destination / 'assets' / name)
     if (args.resources / 'track-stock').is_dir():
         shutil.copytree(args.resources / 'track-stock', destination / 'assets/track-stock')
-    write(destination / 'settings.json', {
-        'mainPort': (args.preview_main_port or (8016 if args.build_tag else 8014)) if args.preview else 8001,
-        'roomsPort': (8081 if args.build_tag else 8079) if args.preview else 8074,
-        'livekitHttpPort': 7934 if args.preview and args.build_tag else 7920,
-        'livekitUdpPort': 7936 if args.preview and args.build_tag else 7922,
-        'voiceStartupMs': 12000,
-    })
+    client = read(destination / 'build/ipx17b-client-release/build-info.json')
+    if 'diagnostics' in client:
+        if args.settings and configuration['diagnostics'] != client['diagnostics']:
+            raise ValueError('Package diagnostics differ from the compiled client')
+        configuration['diagnostics'] = client['diagnostics']
+    write(destination / 'settings.json', configuration)
     check_room_files(destination, contract)
     write(destination / 'release.json', {
         'target': args.target, 'revision': revision, 'sourceModified': modified,

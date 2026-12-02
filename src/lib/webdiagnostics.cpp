@@ -1,4 +1,5 @@
 #include <lib/webdiagnostics.h>
+#include <lib/diagnostic_logging.h>
 
 #ifdef __EMSCRIPTEN__
 #include <cpu.h>
@@ -22,6 +23,7 @@ static std::atomic<double> s_textTraceDeadline{0};
 
 extern "C" EMSCRIPTEN_KEEPALIVE void nfs_web_trace_text_input()
 {
+    if constexpr (!NFS_DIAGNOSTICS) return;
     s_textTraceDeadline.store(emscripten_get_now() + 10000);
     s_textTraceBudget.store(16);
     SDL_Window* focus = SDL_GetKeyboardFocus();
@@ -34,6 +36,7 @@ namespace win32
 {
 void traceWebTextMessage(unsigned type, unsigned message, unsigned character)
 {
+    if constexpr (!NFS_DIAGNOSTICS) return;
     unsigned budget = s_textTraceBudget.load();
     if (!budget) return;
     if (emscripten_get_now() > s_textTraceDeadline.load())
@@ -51,6 +54,7 @@ void traceWebTextMessage(unsigned type, unsigned message, unsigned character)
 void traceWebGraphics(const char* operation, const void* window, const void* context,
                       bool success, const char* error)
 {
+    if (!NFS_DIAGNOSTICS && success) return;
     static thread_local unsigned successes = 0;
     if (success && successes++ >= 24) return;
     std::fprintf(stderr,
@@ -73,6 +77,7 @@ void traceWebGraphics(const char* operation, const void* window, const void* con
 
 void traceWebCanvas(const char* stage)
 {
+    if constexpr (!NFS_DIAGNOSTICS) return;
     EM_ASM({
         const canvas = Module['canvas'];
         err('[canvas caller] ' + UTF8ToString($0) + '; worker=' + ENVIRONMENT_IS_PTHREAD +

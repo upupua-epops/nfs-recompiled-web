@@ -1,4 +1,5 @@
 #pragma once
+#include <lib/diagnostic_logging.h>
 
 #include "ipx17a_race_roster.h"
 #include "ipx17b_wire.h"
@@ -125,7 +126,7 @@ inline void publishGridDraw(win32::WinApplication* app, const x86::CPU& cpu) {
         std::mt19937 engine(entropy());
         std::shuffle(draw.slots.begin(), draw.slots.begin() + count, engine);
         draw.pending = false;
-        std::printf("[ipx18a-grid-draw] players=%u\n", count);
+        NFS_DIAGNOSTIC(std::printf("[ipx18a-grid-draw] players=%u\n", count));
     }
     for (unsigned row = 0; row < count; ++row)
         app->getMemory<uint32_t>(order + 4 * row) = draw.slots[row];
@@ -147,29 +148,29 @@ inline void observePlacement(win32::WinApplication* app, const x86::CPU& cpu) {
             std::fputs("[ipx18a-grid-stop] invalid grid slot\n", stderr);
             std::abort();
         }
-        std::printf("[ipx18a-placement] machine=%u row=%u slot=%u segment=%u lateral=%d forward=%d "
+        NFS_DIAGNOSTIC(std::printf("[ipx18a-placement] machine=%u row=%u slot=%u segment=%u lateral=%d forward=%d "
                     "x=%.6f y=%.6f z=%.6f\n", unsigned(app->getMemory<uint16_t>(0x7a2278)), row,
                     slot, word(app, car + 8), int32_t(word(app, cpu.ebp - 0x2c)),
                     int32_t(word(app, cpu.ebp - 0x24)), double(app->getMemory<float>(car + 0x98)),
-                    double(app->getMemory<float>(car + 0x9c)), double(app->getMemory<float>(car + 0xa0)));
+                    double(app->getMemory<float>(car + 0x9c)), double(app->getMemory<float>(car + 0xa0))));
     }
     if (mode == 3) {
         const uint32_t config = word(app, car + 0x220);
         if (!win32::MemMap::containsRange(config, 0x20))
             return;
-        std::printf("[ipx18a-pursuit-placement] machine=%u localRow=%d row=%u worldIndex=%u model=%u "
+        NFS_DIAGNOSTIC(std::printf("[ipx18a-pursuit-placement] machine=%u localRow=%d row=%u worldIndex=%u model=%u "
                     "configFlags=%x worldFlags=%x segment=%u policeHumans=%u x=%.6f y=%.6f z=%.6f\n",
                     unsigned(app->getMemory<uint16_t>(0x7a2278)), int32_t(word(app, 0x6fd4f4)),
                     row, word(app, car + 0x1f0), word(app, config + 0x14), word(app, config + 0x18),
                     word(app, car + 0x200), word(app, car + 8), word(app, 0x6fd51c),
                     double(app->getMemory<float>(car + 0x98)), double(app->getMemory<float>(car + 0x9c)),
-                    double(app->getMemory<float>(car + 0xa0)));
+                    double(app->getMemory<float>(car + 0xa0))));
         const unsigned racers = ipx17b::pursuitGridRows(app);
         if (racers && row < racers && !(word(app, car + 0x200) & 0x20))
-            std::printf("[pursuit-grid] machine=%u racers=%u row=%u slot=%u segment=%u lateral=%d forward=%d\n",
+            NFS_DIAGNOSTIC(std::printf("[pursuit-grid] machine=%u racers=%u row=%u slot=%u segment=%u lateral=%d forward=%d\n",
                         unsigned(app->getMemory<uint16_t>(0x7a2278)), racers, row,
                         word(app, order + row * 4), word(app, car + 8),
-                        int32_t(word(app, cpu.ebp - 0x2c)), int32_t(word(app, cpu.ebp - 0x24)));
+                        int32_t(word(app, cpu.ebp - 0x2c)), int32_t(word(app, cpu.ebp - 0x24))));
     }
 }
 

@@ -16,12 +16,12 @@ async function checkIpxVehicleData(module, expected, log) {
   for (const path of data.files) files[path] = await hash(module.FS.readFile('/game/' + path));
   const digest = await hash(new TextEncoder().encode(JSON.stringify(files)));
   if (digest !== expected) throw mismatch();
-  log('[ipx-vehicle-data] client MEMFS sha256=' + digest + ' files=' + data.files.length +
+  log?.('[ipx-vehicle-data] client MEMFS sha256=' + digest + ' files=' + data.files.length +
     ' trackFiles=' + data.files.filter(file => file.startsWith('gamedata/tracks/')).length);
   return digest;
 }
 
-function connectNetIpx(module, url, log, room = null, legacyRoomRoster = false, touchPreview = false) {
+function connectNetIpx(module, url, log, room = null, legacyRoomRoster = false, touchPreview = false, packagedOrigin = null) {
   return new Promise((resolve, reject) => {
     const endpoint = new URL(url);
     const ipxNine = endpoint.pathname === '/netipx1/ipx9';
@@ -31,6 +31,9 @@ function connectNetIpx(module, url, log, room = null, legacyRoomRoster = false, 
       endpoint.host === location.host && endpoint.protocol === (location.protocol === 'https:' ? 'wss:' : 'ws:') &&
       (endpoint.protocol === 'wss:' || (endpoint.hostname === '127.0.0.1' &&
         ['8096', '8099', '8100'].includes(endpoint.port)));
+    const packagedLobby = expandedLobby && endpoint.origin === packagedOrigin &&
+      (endpoint.protocol === 'wss:' || endpoint.protocol === 'ws:' && endpoint.hostname === '127.0.0.1') &&
+      !endpoint.username && !endpoint.password && !endpoint.hash;
     const loopbackLobby = endpoint.protocol === 'ws:' && endpoint.hostname === '127.0.0.1' &&
       (expandedLobby ? ['8067', '8068', '8069', '8074', '8075', '8076', '8077', '8078', '8079', '8081', '8088'].includes(endpoint.port) : endpoint.port === '8064');
     if (room && !dedicatedLobby && !(ipxNine && endpoint.port === '8065')) {
@@ -44,7 +47,7 @@ function connectNetIpx(module, url, log, room = null, legacyRoomRoster = false, 
       return;
     }
     const enableLobby = legacyRoomRoster ? module._nfs_ipx16b_enable : module._nfs_ipx17a_lobby_capacity_enable;
-    if (dedicatedLobby && (!(loopbackLobby || touchEndpoint) ||
+    if (dedicatedLobby && (!(loopbackLobby || touchEndpoint || packagedLobby) ||
         (legacyRoomRoster && (!expandedLobby || !room)) ||
         typeof enableLobby !== 'function' || !enableLobby())) {
       reject(new Error('Dedicated IPX requires the matching preview endpoint'));
@@ -56,7 +59,7 @@ function connectNetIpx(module, url, log, room = null, legacyRoomRoster = false, 
     let ready = false;
     let localNode = '', joinTraces = 0;
     const netIpx2 = endpoint.pathname.endsWith('/ipx2') || ipxNine || dedicatedLobby;
-    const traceJoin = (edge, bytes, egress) => {
+    const traceJoin = log && ((edge, bytes, egress) => {
       const size = bytes.length - 11;
       if (!netIpx2 || (size !== 140 && size !== 36 && size !== 14) || joinTraces++ >= 48) return;
       const remote = formatNode(bytes.subarray(0, 6));
@@ -67,7 +70,7 @@ function connectNetIpx(module, url, log, room = null, legacyRoomRoster = false, 
       log('[netipx2] Join packet', edge, 'src=' + (egress ? localNode : remote) + ':' + srcPort,
         'dst=' + (egress ? remote : localNode) + ':' + dstPort, 'size=' + size,
         'id=' + (id >>> 0).toString(16).padStart(8, '0'), 'ms=' + performance.now().toFixed(3));
-    };
+    });
     const deadline = setTimeout(() => socket.close(), 8000); // Connection setup only.
     module.netIpxDrain = () => {
       for (let size; (size = module._nfs_ipx_pop());) {
@@ -80,7 +83,7 @@ function connectNetIpx(module, url, log, room = null, legacyRoomRoster = false, 
         const bytes = module.HEAPU8.slice(buffer, buffer + size);
         module.netIpxObserveSend?.(bytes);
         socket.send(bytes);
-        traceJoin('ws-sent', bytes, true);
+        traceJoin?.('ws-sent', bytes, true);
       }
     };
     socket.onmessage = (event) => {
@@ -92,14 +95,14 @@ function connectNetIpx(module, url, log, room = null, legacyRoomRoster = false, 
       }
       if ((!ready && (bytes.length !== 6 || bytes[0] !== 2 || bytes[1] !== 0)) ||
           (ready && (bytes.length < 11 || bytes.length > 1477))) { socket.close(); return; }
-      if (ready) traceJoin('ws-received', bytes, false);
+      if (ready) traceJoin?.('ws-received', bytes, false);
       module.HEAPU8.set(bytes, buffer);
       module._nfs_ipx_input(bytes.length);
       if (!ready) {
         clearTimeout(deadline);
         ready = true;
-        localNode = formatNode(bytes);
-        log('[netipx1] ready', new URL(url).pathname, 'node=' + localNode);
+        if (log) localNode = formatNode(bytes);
+        log?.('[netipx1] ready', new URL(url).pathname, 'node=' + localNode);
         room?.open(packet => {
           if (socket.readyState !== WebSocket.OPEN || socket.bufferedAmount > 128 * 1024) return false;
           socket.send(packet);
@@ -113,7 +116,7 @@ function connectNetIpx(module, url, log, room = null, legacyRoomRoster = false, 
       clearTimeout(deadline);
       module._nfs_ipx_offline();
       room?.close?.();
-      log('[netipx1] relay closed');
+      log?.('[netipx1] relay closed');
       if (!ready) reject(new Error('Connect the NET-IPX-1 relay before starting'));
     };
   });
@@ -202,7 +205,7 @@ function createIpxRoomControls(module, toolbar, log, playerCreatesRoom = false, 
       const selected = choices[list.selectedIndex];
       if (!selected) return;
       module._nfs_ipx17d_select_room(selected.first, selected.last);
-      log('[room-join-selected]', selected.name);
+      log?.('[room-join-selected]', selected.name);
       joinDialog.close();
     };
   }
@@ -263,7 +266,7 @@ function createIpxRoomControls(module, toolbar, log, playerCreatesRoom = false, 
       }
       const id = request(5, 0, Array.from(name, c => c.charCodeAt(0)));
       if (id) {
-        log('[room-create-name]', attempt, id, JSON.stringify(name));
+        log?.('[room-create-name]', attempt, id, JSON.stringify(name));
         create.disabled = true;
         if (attempt) pendingCreate = {attempt, id, name};
       } else if (attempt) module._nfs_ipx17d_cancel_created_room(attempt);
@@ -342,7 +345,7 @@ function createIpxRoomControls(module, toolbar, log, playerCreatesRoom = false, 
       if (lobbyTraffic && !racing && bytes.length === 5) {
         if (bytes[2] === trafficState && bytes[3] === 0 && bytes[4] < 5) {
           module._nfs_ipx18b_lobby_traffic(bytes[4]);
-          if (trafficLevel !== bytes[4]) log('[ipx-lobby-traffic]', 'level=' + bytes[4]);
+          if (trafficLevel !== bytes[4]) log?.('[ipx-lobby-traffic]', 'level=' + bytes[4]);
           trafficLevel = bytes[4];
           return;
         }
@@ -356,7 +359,7 @@ function createIpxRoomControls(module, toolbar, log, playerCreatesRoom = false, 
             : bytes[4] === 1 ? 'Only the room creator can change traffic.'
             : bytes[4] === 2 ? 'Waiting for the dedicated host to confirm traffic.'
             : 'That traffic setting is unavailable.';
-          log('[ipx-lobby-traffic-result]', 'result=' + bytes[4]);
+          log?.('[ipx-lobby-traffic-result]', 'result=' + bytes[4]);
           return;
         }
       }
@@ -393,7 +396,7 @@ function createIpxRoomControls(module, toolbar, log, playerCreatesRoom = false, 
           };
         } else module._nfs_ipx17d_select_room(first, last);
         status.textContent = 'Joining the created room.';
-        log('[room-create-ready]', formatNode(node));
+        log?.('[room-create-ready]', formatNode(node));
         return;
       }
       if (namedRooms && bytes.length === 27 && bytes[2] === 27) {
@@ -407,13 +410,13 @@ function createIpxRoomControls(module, toolbar, log, playerCreatesRoom = false, 
         room.set(new TextEncoder().encode(assigned.name), 22);
         module.HEAPU8.set(room, module._nfs_ipx_created_room_buffer());
         const accepted = module._nfs_ipx_created_room_ready(assigned.attempt, assigned.first, assigned.last);
-        log('[ipx-create-direct] service', 'id=' + assigned.roomId, 'node=' + assigned.node,
+        log?.('[ipx-create-direct] service', 'id=' + assigned.roomId, 'node=' + assigned.node,
           'accepted=' + accepted, 'ms=' + (performance.timeOrigin + performance.now()).toFixed(3));
         return;
       }
       if (roomRestart && bytes.length === 5 && bytes[2] === 24 && racing) {
         status.textContent = bytes[4] === 5 ? 'Restarting the race.' : 'Restart is unavailable.';
-        log('[ipx18b-room-restart]', 'result=' + bytes[4]);
+        log?.('[ipx18b-room-restart]', 'result=' + bytes[4]);
         return;
       }
       if (playerCreatesRoom && endRequest && bytes.length === 5 &&
@@ -505,7 +508,7 @@ function createIpxRoomControls(module, toolbar, log, playerCreatesRoom = false, 
       }
       const setting = bytes[2] === 18 ? 'mode' : 'track';
       status.textContent = `Race ${setting} accepted.`;
-      log('[ipx17a-room-result]', `op=${bytes[2] - 16} id=${bytes[3]} selected=${result & 0x7f}`);
+      log?.('[ipx17a-room-result]', `op=${bytes[2] - 16} id=${bytes[3]} selected=${result & 0x7f}`);
     },
   close() {
     choices?.close();

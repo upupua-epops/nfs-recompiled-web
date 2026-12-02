@@ -1,3 +1,4 @@
+#include <lib/diagnostic_logging.h>
 #include <lib/nativewaitaudit.h>
 #include <lib/webperformance.h>
 #include <lib/pauseaudit.h>
@@ -191,7 +192,7 @@ bool WinApplication::bindLibraryPath(const char* path, const char* translatedLib
     if (filename.size()<2 || filename[1]!=':')
         filename="C:" + (filename.empty() || filename[0]!='\\' ? std::string("\\") : std::string()) + filename;
     m_libraryFileNames[resolved]=filename;
-    SDL_Log("[modules] Bound verified staged path=%s to translated library=%s", path, translatedLibrary);
+    NFS_DIAGNOSTIC(SDL_Log("[modules] Bound verified staged path=%s to translated library=%s", path, translatedLibrary));
     return true;
 }
 

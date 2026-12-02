@@ -18,10 +18,11 @@ const profiles = {
 
 function createLab({ profile = 'control', port = 0, deferred = false, origins = [undefined], log = () => {},
                      trace = () => {}, observe = null, maxEndpoints = 2, ipxNine = false,
-                     dedicatedIpx = false, expandedIpx = false, roomFrames = null, vehicleData = null } = {}) {
+                     dedicatedIpx = false, expandedIpx = false, roomFrames = null, vehicleData = null, packaged = false, diagnostics = true } = {}) {
   if (!Object.hasOwn(profiles, profile)) throw Error('Unknown IPX test profile');
   if (dedicatedIpx && (ipxNine || profile !== 'control' || deferred))
     throw Error('Dedicated IPX requires the loopback control profile');
+  const instrumentTraffic = diagnostics || profile !== 'control' || Boolean(observe);
   const peers = new Map();
   const links = new Map();
   let assigned = 0;
@@ -33,13 +34,17 @@ function createLab({ profile = 'control', port = 0, deferred = false, origins = 
         const id = packet.toString('hex');
         peers.set(destination, { id, slot: ++assigned, received: 0, unroutable: 0 });
         output(destination, packet);
-        log({ event: 'node', id, slot: assigned });
+        if (diagnostics) log({ event: 'node', id, slot: assigned });
         return;
       }
       const sender = peers.get(source);
       const receiver = peers.get(destination);
       if (roomFrames?.allowNative && !roomFrames.allowNative(source, destination, packet))
         return;
+      if (!instrumentTraffic) {
+        output(destination, packet);
+        return;
+      }
       routes++;
       const key = sender.id + '>' + receiver.id;
       let link = links.get(key);
@@ -100,9 +105,11 @@ function createLab({ profile = 'control', port = 0, deferred = false, origins = 
         routes = 0;
         try {
           session.message(client, packet);
-          const peer = peers.get(client);
-          peer.received++;
-          if (!routes) peer.unroutable++;
+          if (instrumentTraffic) {
+            const peer = peers.get(client);
+            peer.received++;
+            if (!routes) peer.unroutable++;
+          }
         } finally {
           source = undefined;
         }
@@ -120,7 +127,7 @@ function createLab({ profile = 'control', port = 0, deferred = false, origins = 
           log({ event: 'link-close', key, ...linkStats(link) });
           links.delete(key);
         }
-        log({ event: 'close', ...peer });
+        if (diagnostics) log({ event: 'close', ...peer });
         if (!peers.size) {
           assigned = 0;
           armed = !deferred;
@@ -139,7 +146,7 @@ function createLab({ profile = 'control', port = 0, deferred = false, origins = 
   entry.exports = { ...nativeIpx, createSession: instrument };
   let relay;
   try {
-    relay = createRelay({ port, origins, maxEndpoints, experimental: true, ipxNine, vehicleData,
+    relay = createRelay({ port, origins, maxEndpoints, experimental: true, ipxNine, vehicleData, packaged,
                           ipxSession: expandedIpx ? 'ipx17b' : dedicatedIpx ? 'ipx17a' : ipxNine ? 'ipx9' : 'ipx2',
                           log: error => log({ event: 'error', error }) });
   } finally {

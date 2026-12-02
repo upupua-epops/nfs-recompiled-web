@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const {createHash} = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
+const diagnosticLog = process.env.NET_IPX_DIAGNOSTICS === '0' ? null : console.log;
 
 const [modulePath, resourcePath, iniPath, colPath, ccmPath, frdPath, qfsPath, mode,
     sfxPath, horizonPath, skyPath, capturePath, catalogRoot] = process.argv.slice(2);
@@ -86,7 +87,7 @@ if (sessionInit) {
     assert.equal(sha256(modeLog), '0d71e87063557cef75acd00bd1e38e40a0d15f016f22898e4fd336bb84b57060');
     const [preparedMode] = modeLog.toString().match(/NET4E2-PREPARATION tcp=\d+ mode=(\d+)/).slice(1);
     capturedSession = {map: session.subarray(98, 118), players, config, mode: Number(preparedMode)};
-    console.log('[session-capture]', JSON.stringify({sha256: digest, mode: capturedSession.mode,
+    diagnosticLog?.('[session-capture]', JSON.stringify({sha256: digest, mode: capturedSession.mode,
         machines: host.state.machineCount, local: host.state.localMachine, roster: host.state.slotToMachine,
         names: host.state.players.slice(0, players.length).map(entry => entry.name)}));
 }
@@ -148,7 +149,7 @@ if (loadingFrontend) {
         inputs.set('/game/' + name, bytes);
     }
 }
-console.log('[simhts-runtime]', JSON.stringify({
+diagnosticLog?.('[simhts-runtime]', JSON.stringify({
     platform: process.platform, arch: process.arch, node: process.version, v8: process.versions.v8,
     fs: 'private MEMFS', resources: [...inputs].map(([file, data]) => [file, data.length, sha256(data)]),
 }));
@@ -252,11 +253,11 @@ runtime.onRuntimeInitialized = async () => {
                 const fogCapability = /^FogSupport=1(?=\r?$)/gm;
                 assert.equal([...profile.matchAll(fogCapability)].length, 1, 'invalid archived fog capability');
                 staged = Buffer.from(profile.replace(fogCapability, 'FogSupport=0'), 'ascii');
-                console.log('[native-lobby-cpu-profile]', file, 'FogSupport=0', 'archived', digest,
+                diagnosticLog?.('[native-lobby-cpu-profile]', file, 'FogSupport=0', 'archived', digest,
                     'MEMFS', sha256(staged));
             }
             memfs.writeFile('/game/' + file, staged, {mode: 0o444});
-            console.log('[native-lobby-bootstrap-file]', file, staged.length, sha256(staged));
+            diagnosticLog?.('[native-lobby-bootstrap-file]', file, staged.length, sha256(staged));
         }
         for (const directory of ['gamedata/audio/speech/english', 'gamedata/audio/pc',
             'gamedata/audio/sfx', 'gamedata/carmodel', 'gamedata/render/pc', 'gamedata/dashhud',
@@ -267,7 +268,7 @@ runtime.onRuntimeInitialized = async () => {
         if (mode === '--live-ipx-native-cpu-thrash') {
             const stageResources = require('../../net4d1b/resources.cjs');
             const manifest = stageResources(memfs, data);
-            console.log('[native-lobby-catalog]', JSON.stringify(manifest));
+            diagnosticLog?.('[native-lobby-catalog]', JSON.stringify(manifest));
             const addonManifest = path.join(data, 'vehicle-addons.json');
             const trackManifest = path.join(data, 'track-addons.json');
             const originalTextures = new Set(fs.existsSync(trackManifest)
@@ -305,7 +306,7 @@ runtime.onRuntimeInitialized = async () => {
                 assert.equal(sha256(bytes), digest, file);
                 memfs.mkdirTree(path.posix.dirname('/game/' + file));
                 memfs.writeFile('/game/' + file, bytes, {mode: 0o444});
-                console.log('[native-lobby-bootstrap-file]', file, bytes.length, digest);
+                diagnosticLog?.('[native-lobby-bootstrap-file]', file, bytes.length, digest);
             }
             if (runtime.nativeStart || runtime.ipx17aTestLoadWorld) {
                 // Read the original assets for the selected probe catalog.
@@ -372,7 +373,7 @@ runtime.onRuntimeInitialized = async () => {
                 runtime.nativeRaceSkyMatches = (address, length, track = 0) => matches(skies.get(track), address, length);
                 runtime.nativeRaceSkyWord = offset => sky.readUInt32LE(offset);
                 runtime.nativeRaceSkyLength = track => skies.get(track)?.length ?? 0;
-                console.log('[native-race-assets]', JSON.stringify(files));
+                diagnosticLog?.('[native-race-assets]', JSON.stringify(files));
             }
             if (fs.existsSync(addonManifest) || process.env.NET_IPX_VEHICLE_DATA) {
                 const { sha256: expected, files } = JSON.parse(fs.readFileSync(addonManifest));
@@ -383,7 +384,7 @@ runtime.onRuntimeInitialized = async () => {
                 assert(digest === expected && digest === process.env.NET_IPX_VEHICLE_DATA,
                     'Vehicle or track simulation data mismatch between HOST MEMFS and configured IPX build');
                 runtime.ipxVehicleData = digest;
-                console.log('[ipx-vehicle-data] HOST MEMFS sha256=' + digest, 'files=' + entries.length,
+                diagnosticLog?.('[ipx-vehicle-data] HOST MEMFS sha256=' + digest, 'files=' + entries.length,
                     'trackFiles=' + files.filter(file => file.startsWith('gamedata/tracks/')).length);
             }
         }
@@ -394,7 +395,7 @@ runtime.onRuntimeInitialized = async () => {
         const stageResources = require('../../net4d1b/resources.cjs');
         const manifest = stageResources(memfs, catalogRoot, false);
         for (const {path: name, bytes} of manifest.records) optionalCatalog.set('/game/' + name, bytes);
-        console.log('[session-catalog-resources]', JSON.stringify(manifest));
+        diagnosticLog?.('[session-catalog-resources]', JSON.stringify(manifest));
         assert(Buffer.from(memfs.readFile('/game/nfs3.ini')).equals(ini));
         memfs.chmod('/game/nfs3.ini', 0o444);
         runtime.stageCapturedRoster = (mapAddress, playersAddress, configAddress, configCount) => {
@@ -418,7 +419,7 @@ runtime.onRuntimeInitialized = async () => {
         assert(runtime.authorityOffline && runtime.nativeStart && !runtime.directNativeLobby);
         const packBootstrap = require('../server-3a/pack_bootstrap.cjs');
         const packed = packBootstrap(memfs,process.env.NET_SERVER_3A_PACK_BOOTSTRAP);
-        console.log('[server-3a-bootstrap-package]',JSON.stringify(packed));
+        diagnosticLog?.('[server-3a-bootstrap-package]',JSON.stringify(packed));
         return;
     }
 
@@ -426,7 +427,7 @@ runtime.onRuntimeInitialized = async () => {
     function record(entry) {
         operations.push(entry);
         assert(operations.length <= (sessionInit ? 4096 : worldInit ? 224 : frd ? 192 : 64), 'unexpected file activity');
-        console.log('[simhts-fs]', JSON.stringify(entry));
+        diagnosticLog?.('[simhts-fs]', JSON.stringify(entry));
     }
     memfs.open = function (...args) {
         const stream = open.apply(this, args);
@@ -484,7 +485,7 @@ runtime.onRuntimeInitialized = async () => {
             const output = Buffer.from(actual), reference = Buffer.from(expected);
             const distinct = new Set(Array.from({length: reference.length / 4}, (_, i) => reference.readUInt32LE(4 * i)));
             assert(distinct.size > 2, 'oracle did not sample enough distinct colors');
-            console.log('[loading-tile-oracle]', JSON.stringify({regions, regionSize: 12, pixels: output.length / 4,
+            diagnosticLog?.('[loading-tile-oracle]', JSON.stringify({regions, regionSize: 12, pixels: output.length / 4,
                 distinct: distinct.size, textureSha256: sha256(heap.subarray(texture, texture + 131072)),
                 expected: sha256(reference), actual: sha256(output), matches: output.equals(reference)}));
             assert.deepEqual(output, reference, 'Loading tile RGBA or rectangle coverage');
@@ -495,7 +496,7 @@ runtime.onRuntimeInitialized = async () => {
         assert.equal(length, original.length);
         const actual = Buffer.from(runtime.HEAPU8.subarray(address, address + length));
         compared = actual.equals(original);
-        console.log('[simhts-compare]', JSON.stringify({bytes: actual.length, sha256: sha256(actual), compared}));
+        diagnosticLog?.('[simhts-compare]', JSON.stringify({bytes: actual.length, sha256: sha256(actual), compared}));
         return +compared;
     };
     if (collision) {
@@ -510,7 +511,7 @@ runtime.onRuntimeInitialized = async () => {
                 sourceCcm: ccm, ccm: copy(ccmAddress, ccm.length),
                 originalHeights: original, heights: copy(heightsAddress, original.length), sha256,
             });
-            console.log('[col-structure]', JSON.stringify(result));
+            diagnosticLog?.('[col-structure]', JSON.stringify(result));
             colStructure = result;
             compared = true;
         };
@@ -522,7 +523,7 @@ runtime.onRuntimeInitialized = async () => {
                 assert.equal(phase, 'load');
                 const actual = Buffer.from(runtime.HEAPU8.subarray(address, address + length));
                 const matches = actual.equals(sky);
-                console.log('[world-sky-compare]', JSON.stringify({bytes: length, sha256: sha256(actual), matches}));
+                diagnosticLog?.('[world-sky-compare]', JSON.stringify({bytes: length, sha256: sha256(actual), matches}));
                 return +matches;
             };
             runtime.worldSkyWord = offset => sky.readUInt32LE(offset);
@@ -531,7 +532,7 @@ runtime.onRuntimeInitialized = async () => {
             assert(sfx && phase === 'load');
             const archive = Buffer.from(runtime.HEAPU8.subarray(address, address + length));
             const matches = archive.equals(sfx);
-            console.log('[frd-sfx-compare]', JSON.stringify({bytes: archive.length, sha256: sha256(archive), matches}));
+            diagnosticLog?.('[frd-sfx-compare]', JSON.stringify({bytes: archive.length, sha256: sha256(archive), matches}));
             return +matches;
         };
         runtime.frdSfxPixels = (index, address, length) => {
@@ -563,7 +564,7 @@ runtime.onRuntimeInitialized = async () => {
                 alpha.add(argb >>> 12);
             }
             const matches = pixels.equals(expected);
-            console.log('[frd-sfx-pixels]', JSON.stringify({
+            diagnosticLog?.('[frd-sfx-pixels]', JSON.stringify({
                 name, width, height, pitch: width * 2, bytes: length, alpha: [...alpha].sort((a, b) => a - b),
                 sha256: sha256(pixels), expected: sha256(expected), matches,
             }));
@@ -581,13 +582,13 @@ runtime.onRuntimeInitialized = async () => {
                 assert.equal(actual.readUInt16LE(member + 6), 64);
                 firstTexture = actual.subarray(member + 16, member + 16 + 8192);
             }
-            console.log('[frd-shpi-compare]', JSON.stringify({bytes: actual.length, sha256: digest, matches}));
+            diagnosticLog?.('[frd-shpi-compare]', JSON.stringify({bytes: actual.length, sha256: digest, matches}));
             return +matches;
         };
         runtime.frdFirstTexture = (address, length) => {
             const pixels = Buffer.from(runtime.HEAPU8.subarray(address, address + length));
             const matches = pixels.equals(firstTexture);
-            console.log('[frd-first-texture]', JSON.stringify({bytes: length, sha256: sha256(pixels), matches}));
+            diagnosticLog?.('[frd-first-texture]', JSON.stringify({bytes: length, sha256: sha256(pixels), matches}));
             assert(matches, 'CPU texture does not retain the first SHPI payload');
         };
         runtime.frdObserveLink = (sample, blockAddress) => {
@@ -611,9 +612,9 @@ runtime.onRuntimeInitialized = async () => {
                     assert(block < count && link.blockAddress === guestBase + block * stride);
                     Object.assign(link, {block, centre: centres[block], vertices: vertices[block]});
                 }
-                console.log('[frd-native-links]', JSON.stringify(links));
+                diagnosticLog?.('[frd-native-links]', JSON.stringify(links));
             }
-            console.log('[frd-native-blocks]', JSON.stringify({centres, vertices}));
+            diagnosticLog?.('[frd-native-blocks]', JSON.stringify({centres, vertices}));
             frdObserved = true;
         };
     }
@@ -638,7 +639,10 @@ runtime.onRuntimeInitialized = async () => {
         const url = new URL(process.env.NET_SERVER_1B_IPX_URL);
         const ipx17a = process.env.NET_IPX_17A === '1';
         const wideLobby = ipx17a && process.env.NET_IPX_17A_WIDE_LOBBY === '1';
-        const expandedEndpoint = (['8067', '8068', '8069', '8074'].includes(url.port) ||
+        const packagedPort = Number(process.env.NET_IPX_PACKAGED_ROOM_PORT);
+        const packagedOrigin = Number.isInteger(packagedPort) && packagedPort >= 1024 && packagedPort <= 65535
+            ? 'ws://127.0.0.1:' + packagedPort : null;
+        const expandedEndpoint = (url.origin === packagedOrigin || ['8067', '8068', '8069', '8074'].includes(url.port) ||
             (runtime.ipx18bLobbyTraffic && url.port === '8075') ||
             (runtime.ipx18bRoomRestart && ['8076', '8077', '8078', '8079', '8081', '8088'].includes(url.port))) && url.pathname === '/netipx1/ipx17b';
         const legacyRoomRoster = ipx17a && !wideLobby && !!runtime.ipx17dRoomName &&
@@ -678,14 +682,14 @@ runtime.onRuntimeInitialized = async () => {
         }
         if (process.env.NET_IPX_17C_TRACE)
             runtime.netIpxObserveSend = require('./ipx17c_clock_trace.cjs').open(runtime, process.env.NET_IPX_17C_TRACE);
-        const closeBridge = await connect(runtime, url.href, console.log, room, legacyRoomRoster);
+        const closeBridge = await connect(runtime, url.href, diagnosticLog, room, legacyRoomRoster, false, packagedOrigin);
         if (managedDedicatedExit) {
             runtime.closeDedicatedIpxBridge = () => {
-                console.log('[ipx17a-room-exit] closing isolated IPX bridge after native release');
+                diagnosticLog?.('[ipx17a-room-exit] closing isolated IPX bridge after native release');
                 closeBridge();
             };
             runtime.finishDedicatedIpxHost = code => {
-                console.log('[ipx17a-room-exit] application returned to the runtime with status', code);
+                diagnosticLog?.('[ipx17a-room-exit] application returned to the runtime with status', code);
                 setImmediate(() => {
                     try {
                         runtime._nfs_ipx17a_exit_runtime(code);
@@ -728,7 +732,7 @@ runtime.onRuntimeInitialized = async () => {
                             slot0: at(22), slot1: at(23)};
                         const commands = sample.slot0 + ':' + sample.slot1;
                         if (commands !== previous || sample.tick % 32 === 0)
-                            console.log('[server-1b-active-tick]', JSON.stringify(sample));
+                            diagnosticLog?.('[server-1b-active-tick]', JSON.stringify(sample));
                         previous = commands;
                     }
                 };
@@ -748,7 +752,7 @@ runtime.onRuntimeInitialized = async () => {
                             Buffer.from(runtime.HEAPU8.subarray(pointer, pointer + count * stride)),
                             {flag: 'wx'});
                     }
-                    console.log('[server-1c-capture]', count);
+                    diagnosticLog?.('[server-1c-capture]', count);
                 } else if (line === 'stop') {
                     runtime._nfs_live_ipx_finish();
                     input.close();
@@ -788,7 +792,7 @@ runtime.onExit = code => {
         process.exitCode = code;
         if (managedDedicatedExit) {
             dedicatedRuntimeExit = code;
-            console.log('[ipx17a-room-exit] runtime exited with status', code);
+            diagnosticLog?.('[ipx17a-room-exit] runtime exited with status', code);
         }
         return;
     }
@@ -832,10 +836,10 @@ runtime.onExit = code => {
         assert.equal(covered, data.length, file);
     }
     if (worldBlockedAfterCleanup) {
-        console.log('SESSION-CARS-RETURNED: original registration and resource cleanup with full file coverage; world blocked');
+        diagnosticLog?.('SESSION-CARS-RETURNED: original registration and resource cleanup with full file coverage; world blocked');
         process.exitCode = code;
-    } else if (texturesOnly) console.log('CPU-THRASH-TRACK-COMPONENT-PASS: original SHPI consumers and resource teardown');
-    else if (frd) console.log('FRD-NATIVE-RETURNED: compare block fields against the offline report');
-    else if (collision) console.log('COL-STRUCTURAL-PASS: original load and release, file coverage and bounded references');
-    else console.log('SIMHTS-PASS: native load and release, full file coverage and byte equality');
+    } else if (texturesOnly) diagnosticLog?.('CPU-THRASH-TRACK-COMPONENT-PASS: original SHPI consumers and resource teardown');
+    else if (frd) diagnosticLog?.('FRD-NATIVE-RETURNED: compare block fields against the offline report');
+    else if (collision) diagnosticLog?.('COL-STRUCTURAL-PASS: original load and release, file coverage and bounded references');
+    else diagnosticLog?.('SIMHTS-PASS: native load and release, full file coverage and byte equality');
 };

@@ -1,3 +1,4 @@
+#include <lib/diagnostic_logging.h>
 #include "../ipx17d_traffic_layout.h"
 #include <cmath>
 #ifdef NFS_NETIPX18B_ROOM_OPTIONS
@@ -124,14 +125,14 @@ void requireHeadless(win32::WinApplication* app, x86::CPU& cpu)
     SDL_free(list);
     const auto videoAudio = SDL_WasInit(SDL_INIT_VIDEO | SDL_INIT_AUDIO);
     const auto context = SDL_GL_GetCurrentContext();
-    std::printf("[simhts-services] sdlVideoAudio=%u windows=%d glContext=%p\n", videoAudio, windows, context);
+    NFS_DIAGNOSTIC(std::printf("[simhts-services] sdlVideoAudio=%u windows=%d glContext=%p\n", videoAudio, windows, context));
     if (videoAudio || windows || context) blocked(app, cpu, "unexpected video or audio service");
 }
 
 uint32_t call(win32::WinApplication* app, x86::CPU& cpu, uint32_t entry, bool trace = true)
 {
     if (trace) {
-        std::printf("[simhts-call] entry=0x%x\n", entry);
+        NFS_DIAGNOSTIC(std::printf("[simhts-call] entry=0x%x\n", entry));
         std::fflush(stdout);
     }
     const auto saved = cpu;
@@ -141,7 +142,7 @@ uint32_t call(win32::WinApplication* app, x86::CPU& cpu, uint32_t entry, bool tr
     const uint32_t result = cpu.eax;
     if (cpu.terminate || cpu.esp != saved.esp || cpu.efs != saved.efs)
         blocked(app, cpu, "native return, stack or FS contract");
-    if (trace) std::printf("[simhts-return] entry=0x%x eax=0x%x\n", entry, result);
+    if (trace) NFS_DIAGNOSTIC(std::printf("[simhts-return] entry=0x%x eax=0x%x\n", entry, result));
     cpu = saved;
     return result;
 }
@@ -166,8 +167,8 @@ void observeNativeStartup(win32::WinApplication* app, x86::CPU& cpu)
     const auto gl = SDL_GL_GetCurrentContext();
     const char* audio = SDL_GetCurrentAudioDriver();
     const bool dummyAudio = liveIpxMode == nativeCpuThrashMode;
-    std::printf("[native-lobby-services] video=%s windows=%d glContext=%p audio=%s\n",
-                video ? video : "none", windows, gl, audio ? audio : "none");
+    NFS_DIAGNOSTIC(std::printf("[native-lobby-services] video=%s windows=%d glContext=%p audio=%s\n",
+                video ? video : "none", windows, gl, audio ? audio : "none"));
     if (windows || gl || (video && std::strcmp(video, "dummy")) ||
         (dummyAudio ? !audio || std::strcmp(audio, "dummy") : audio != nullptr))
         blocked(app, cpu, "unexpected physical display, graphics context or audio driver at native entry");
@@ -179,8 +180,8 @@ void stopAtNativeThrashExport(win32::WinApplication* app, x86::CPU& cpu, const c
 {
     const auto hwnd = uint32_t(app->getMemory<uint32_t>(frdprobe::logical::gameWindow));
     const auto module = uint32_t(app->getMemory<uint32_t>(0x564a6c));
-    std::printf("[cpu-thrash-native-boundary] ip=0x%x contract=%s hwnd=0x%x module=0x%x\n",
-                uint32_t(cpu.ip), reason, hwnd, module);
+    NFS_DIAGNOSTIC(std::printf("[cpu-thrash-native-boundary] ip=0x%x contract=%s hwnd=0x%x module=0x%x\n",
+                uint32_t(cpu.ip), reason, hwnd, module));
 #ifdef SERVER_2A_AUTHORITY
     const uint32_t page = app->getMemory<uint32_t>(0x559230);
     const uint32_t name = win32::MemMap::containsRange(page, 0x18)
@@ -189,9 +190,9 @@ void stopAtNativeThrashExport(win32::WinApplication* app, x86::CPU& cpu, const c
     if (win32::MemMap::containsRange(name, sizeof(menu)-1))
         for (unsigned i = 0; i < sizeof(menu)-1 && (i == 0 || menu[i-1]); ++i)
             menu[i] = app->getMemory<char>(name+i);
-    std::printf("[server-2a-boundary] page=%x menu=%s frontend=%d tick=%u\n", page, menu,
+    NFS_DIAGNOSTIC(std::printf("[server-2a-boundary] page=%x menu=%s frontend=%d tick=%u\n", page, menu,
                 int(frdprobe::renderingOriginalFrontend),
-                uint32_t(app->getMemory<uint32_t>(0x7d3684)));
+                uint32_t(app->getMemory<uint32_t>(0x7d3684))));
 #endif
     if (!frdprobe::logical::lookup(app, hwnd) || !app->getResource(module))
         blocked(app, cpu, "native THRASH boundary lacks a live HWND or module");
@@ -207,13 +208,13 @@ void stopAtNativeThrashExport(win32::WinApplication* app, x86::CPU& cpu, const c
         const auto word = [&](uint32_t address) { return uint32_t(app->getMemory<uint32_t>(address)); };
         for (const uint32_t bitmap : {0x56502cu, 0x565064u}) {
             const auto pixels = word(bitmap + 0x20);
-            std::printf("[native-lfb-ea-bitmap] bitmap=0x%x tag=0x%x size=%ux%u bpp=%u pitch=%u"
+            NFS_DIAGNOSTIC(std::printf("[native-lfb-ea-bitmap] bitmap=0x%x tag=0x%x size=%ux%u bpp=%u pitch=%u"
                         " pixels=0x%x stillMapped=%u\n", bitmap, word(bitmap), word(bitmap + 4), word(bitmap + 8),
                         unsigned(app->getMemory<uint8_t>(bitmap + 0x1c)), word(bitmap + 0x28), pixels,
-                        unsigned(win32::MemMap::containsRange(pixels, 2)));
+                        unsigned(win32::MemMap::containsRange(pixels, 2))));
         }
-        std::printf("[native-clip-boundary] rect=%u,%u,%u,%u\n", word(cpu.esp + 4),
-                    word(cpu.esp + 8), word(cpu.esp + 12), word(cpu.esp + 16));
+        NFS_DIAGNOSTIC(std::printf("[native-clip-boundary] rect=%u,%u,%u,%u\n", word(cpu.esp + 4),
+                    word(cpu.esp + 8), word(cpu.esp + 12), word(cpu.esp + 16)));
     }
     retireNativeFrontend(app, cpu, hwnd, module);
     blocked(app, cpu, reason);
@@ -236,8 +237,8 @@ void retireNativeFrontend(win32::WinApplication* app, x86::CPU& cpu, uint32_t hw
         call(app, cpu, 0x4e75e0);
     }
     if (registered()) blocked(app, cpu, "native THRASH idle callback remains registered");
-    std::printf("[cpu-thrash-native-idle] callback=0x%x wasRegistered=%u active=0\n",
-                idleCallback, unsigned(wasRegistered));
+    NFS_DIAGNOSTIC(std::printf("[cpu-thrash-native-idle] callback=0x%x wasRegistered=%u active=0\n",
+                idleCallback, unsigned(wasRegistered)));
     static_cast<frdprobe::CpuTextureApp*>(app)->verifyAndRetireNativeDisplay(cpu);
     call(app, cpu, 0x4cdaa0);
     call(app, cpu, 0x4f8514);
@@ -245,7 +246,7 @@ void retireNativeFrontend(win32::WinApplication* app, x86::CPU& cpu, uint32_t hw
         app->getMemory<uint32_t>(frdprobe::logical::gameWindow) ||
         app->getMemory<uint32_t>(0x564a6c) || app->getMemory<uint32_t>(0x9ef978))
         blocked(app, cpu, "native THRASH probe teardown did not retire HWND, module or import");
-    std::printf("[cpu-thrash-native-teardown] hwnd=0x%x module=0x%x retired=1\n", hwnd, module);
+    NFS_DIAGNOSTIC(std::printf("[cpu-thrash-native-teardown] hwnd=0x%x module=0x%x retired=1\n", hwnd, module));
     observeNativeStartup(app, cpu);
 }
 
@@ -253,7 +254,7 @@ void nativeDesktopCaps(win32::WinApplication* app, x86::CPU& cpu)
 {
     using Caps = decltype(&win32::gdi32::GetDeviceCaps);
     win32::Wrapper<Caps, &win32::gdi32::GetDeviceCaps>::stdcall(app, cpu);
-    std::printf("[native-lobby-desktop-caps] bpp=%u\n", uint32_t(cpu.eax));
+    NFS_DIAGNOSTIC(std::printf("[native-lobby-desktop-caps] bpp=%u\n", uint32_t(cpu.eax)));
     if (!cpu.eax) blocked(app, cpu, "SDL dummy display did not provide usable GDI capabilities");
 }
 
@@ -273,7 +274,7 @@ void observeNativeLibraryLoad(win32::WinApplication* app, x86::CPU& cpu)
     const auto stack = cpu.esp, fs = cpu.efs;
     using LoadLibrary = decltype(&win32::kernel32::LoadLibraryA);
     win32::Wrapper<LoadLibrary, &win32::kernel32::LoadLibraryA>::stdcall(app, cpu);
-    std::printf("[native-lobby-load-library] path=%s handle=0x%x\n", name.data(), uint32_t(cpu.eax));
+    NFS_DIAGNOSTIC(std::printf("[native-lobby-load-library] path=%s handle=0x%x\n", name.data(), uint32_t(cpu.eax)));
     if (std::strstr(name.data(), "voodoo2a.dll")) {
         observeNativeStartup(app, cpu);
         if (liveIpxMode == nativeCpuThrashMode) {
@@ -281,8 +282,8 @@ void observeNativeLibraryLoad(win32::WinApplication* app, x86::CPU& cpu)
             if (!handle || handle->getLibrary() != win32::Library::findLibrary(nativeCpuThrashLibrary) ||
                 handle->path() != name.data() || cpu.esp != stack + 8 || cpu.efs != fs)
                 blocked(app, cpu, "native CPU THRASH module handle, path or LoadLibraryA ABI");
-            std::printf("[cpu-thrash-native-handle] handle=0x%x registry=%s stdcall=4\n",
-                        uint32_t(cpu.eax), nativeCpuThrashLibrary);
+            NFS_DIAGNOSTIC(std::printf("[cpu-thrash-native-handle] handle=0x%x registry=%s stdcall=4\n",
+                        uint32_t(cpu.eax), nativeCpuThrashLibrary));
         }
     }
 }
@@ -301,8 +302,8 @@ void observeNativeGetProc(win32::WinApplication* app, x86::CPU& cpu)
         const auto symbol = (*library)[name.data()];
         if (!symbol.first || !symbol.second || cpu.eax != symbol.first || cpu.esp != stack + 12 || cpu.efs != fs)
             blocked(app, cpu, "native CPU THRASH export or GetProcAddress ABI");
-        std::printf("[cpu-thrash-native-export] handle=0x%x name=%s pc=0x%x\n",
-                    id, name.data(), uint32_t(cpu.eax));
+        NFS_DIAGNOSTIC(std::printf("[cpu-thrash-native-export] handle=0x%x name=%s pc=0x%x\n",
+                    id, name.data(), uint32_t(cpu.eax)));
     }
 }
 
@@ -320,7 +321,7 @@ void observeLobby(win32::WinApplication* app)
             std::memcpy(output, &app->getMemory<uint8_t>(address), length);
             return true;
         }, state)) {
-        std::printf("[live-ipx-lobby] %s\n", net1::lobby::json(state).c_str());
+        NFS_DIAGNOSTIC(std::printf("[live-ipx-lobby] %s\n", net1::lobby::json(state).c_str()));
     }
 }
 
@@ -333,7 +334,7 @@ void probeNativeCreate(win32::WinApplication* app, x86::CPU& cpu)
 
     cpu.eax = 1;
     const auto available = call(app, cpu, 0x49e360);
-    std::printf("[live-ipx-provider] available=%u\n", available);
+    NFS_DIAGNOSTIC(std::printf("[live-ipx-provider] available=%u\n", available));
     if (!available) {
         call(app, cpu, 0x48ef50);
         blocked(app, cpu, "EA IPX provider registration failed");
@@ -351,11 +352,11 @@ void probeNativeCreate(win32::WinApplication* app, x86::CPU& cpu)
         std::memcpy(&app->getMemory<char>(cpu.eax), name, sizeof(name));
     }
     const auto created = call(app, cpu, 0x49e5f0);
-    std::printf("[live-ipx-create] result=%u session=%u host=%u machines=%u topology=%u\n",
+    NFS_DIAGNOSTIC(std::printf("[live-ipx-create] result=%u session=%u host=%u machines=%u topology=%u\n",
                 created, uint32_t(app->getMemory<uint32_t>(0x7a22e0)),
                 uint16_t(app->getMemory<uint16_t>(0x7a22da)),
                 uint16_t(app->getMemory<uint16_t>(0x7a2276)),
-                uint32_t(app->getMemory<uint32_t>(0x7a22e4)));
+                uint32_t(app->getMemory<uint32_t>(0x7a22e4))));
     if (created) {
         observeLobby(app);
         if (liveIpxMode == 2) {
@@ -391,7 +392,7 @@ void probeNativeCreate(win32::WinApplication* app, x86::CPU& cpu)
     call(app, cpu, 0x48ef50);
     requireHeadless(app, cpu);
     if (!created) blocked(app, cpu, "EA Create rejected IPX session");
-    std::puts("[live-ipx-probe-end] native session closed");
+    NFS_DIAGNOSTIC(std::puts("[live-ipx-probe-end] native session closed"));
 }
 
 #ifdef SERVER_IPX17A_ROLE_PROBE
@@ -403,10 +404,10 @@ void exitDedicatedFrontend(win32::WinApplication* app, x86::CPU& cpu)
         blocked(app, cpu, "native Close left the dedicated room active");
     retireNativeFrontend(app, cpu, app->getMemory<uint32_t>(frdprobe::logical::gameWindow),
                          app->getMemory<uint32_t>(0x564a6c));
-    std::puts("[ipx17a-room] closed nativeSession=0 nativeConnections=0");
+    NFS_DIAGNOSTIC(std::puts("[ipx17a-room] closed nativeSession=0 nativeConnections=0"));
     dedicatedRoomClosing = true;
     win32::kernel32::ExitProcess(app, cpu, 0);
-    std::puts("[ipx17a-room-exit] request-returned");
+    NFS_DIAGNOSTIC(std::puts("[ipx17a-room-exit] request-returned"));
 }
 bool creatorControl = false;
 bool creatorRestartEnabled = false;
@@ -437,9 +438,9 @@ void replyRoomRequest(const RoomRequest& request, unsigned status)
     MAIN_THREAD_ASYNC_EM_ASM({ Module['replyDedicatedRoom']($0, $1, $2, $3, $4, $5, $6, $7, $8); },
         request.op, request.serial, status, n[0], n[1], n[2], n[3], n[4], n[5]);
     if (request.op != 1 && request.op != 40)
-        std::printf("[ipx17a-room-control] node=%02x%02x%02x%02x%02x%02x op=%u id=%u requested=%u result=%u\n",
+        NFS_DIAGNOSTIC(std::printf("[ipx17a-room-control] node=%02x%02x%02x%02x%02x%02x op=%u id=%u requested=%u result=%u\n",
                     unsigned(n[0]), unsigned(n[1]), unsigned(n[2]), unsigned(n[3]), unsigned(n[4]), unsigned(n[5]),
-                    request.op, request.serial, request.value, status);
+                    request.op, request.serial, request.value, status));
 }
 
 #ifdef NFS_NETIPX18B_ROOM_OPTIONS
@@ -504,8 +505,8 @@ std::optional<bool> lobbyPlayerIsInterceptor(win32::WinApplication* app, x86::CP
             return std::nullopt;
         const bool interceptor = (app->getMemory<uint32_t>(descriptor + 0x380) & 0x10) != 0;
         if (report)
-            std::printf("[ipx18a-interceptor] machine=%u slot=%u model=%u police=%d\n",
-                        machine, slot, model, int(interceptor));
+            NFS_DIAGNOSTIC(std::printf("[ipx18a-interceptor] machine=%u slot=%u model=%u police=%d\n",
+                        machine, slot, model, int(interceptor)));
         return interceptor;
     }
     return std::nullopt;
@@ -529,9 +530,9 @@ bool canStartExpandedPursuit(win32::WinApplication* app, x86::CPU& cpu, bool rep
     }
     const auto plan = netipx1::hot_pursuit::population(roster.players - interceptors, interceptors, traffic);
     if (report && plan) {
-        std::printf("[pursuit-start] runners=%u interceptors=%u aiRunners=%u aiPolice=%u total=%u traffic=%u\n",
+        NFS_DIAGNOSTIC(std::printf("[pursuit-start] runners=%u interceptors=%u aiRunners=%u aiPolice=%u total=%u traffic=%u\n",
                     plan->runners, plan->interceptors, plan->aiRunners, plan->aiPolice, plan->vehicles() + traffic,
-                    traffic);
+                    traffic));
     }
     return plan.has_value();
 }
@@ -668,8 +669,8 @@ bool pollCreatorControl(win32::WinApplication* app, x86::CPU& cpu,
         creator = live[firstMachine - 1];
         requestedRoomOwner = creator;
         const auto next = voicePeer(*creator);
-        std::printf("[lobby-owner-migrated] previous=%08x%04x node=%08x%04x machine=%u row=0\n",
-                    old.high, old.low, next.high, next.low, firstMachine);
+        NFS_DIAGNOSTIC(std::printf("[lobby-owner-migrated] previous=%08x%04x node=%08x%04x machine=%u row=0\n",
+                    old.high, old.low, next.high, next.low, firstMachine));
     }
     if (!creator && !ambiguousFirstJoin && population && *population) {
         if (*population == 1) {
@@ -677,7 +678,7 @@ bool pollCreatorControl(win32::WinApplication* app, x86::CPU& cpu,
             ipx17a::observePublishedLobbyAddresses(app, *population);
         } else {
             ambiguousFirstJoin = true;
-            std::puts("[ipx17a-room-control] first admission order unavailable");
+            NFS_DIAGNOSTIC(std::puts("[ipx17a-room-control] first admission order unavailable"));
         }
     }
     std::deque<RoomRequest> pending;
@@ -822,9 +823,9 @@ bool pollCreatorControl(win32::WinApplication* app, x86::CPU& cpu,
                     // to eight minus the verified human rows at 0x473cf3.
                     if (!normalPlan.rivals)
                         app->getMemory<uint32_t>(netipx1::lobby_options::opponentCountOption) = 0;
-                    std::printf("[touch-room-race-plan] humans=%u rivals=%u traffic=%u opponent=%u\n",
+                    NFS_DIAGNOSTIC(std::printf("[touch-room-race-plan] humans=%u rivals=%u traffic=%u opponent=%u\n",
                         population.value_or(0), normalPlan.rivals, ipx17d::configuredTrafficPool.load(std::memory_order_relaxed),
-                        uint32_t(app->getMemory<uint32_t>(netipx1::lobby_options::opponentAddress)));
+                        uint32_t(app->getMemory<uint32_t>(netipx1::lobby_options::opponentAddress))));
                 }
 #endif
 #ifdef NFS_NETIPX18A_GRID
@@ -871,10 +872,10 @@ void observeCreatorEndClose(win32::WinApplication* app, const char* stage)
         nativeMembers += word(record + 36) != 0;
     }
     const auto get16 = [&](uint32_t address) { return unsigned(app->getMemory<uint16_t>(address)); };
-    std::printf("[ipx17d-room-close] stage=%s session=%u connections=%u machines=%u hostWord=%u"
+    NFS_DIAGNOSTIC(std::printf("[ipx17d-room-close] stage=%s session=%u connections=%u machines=%u hostWord=%u"
                 " closeEligible=%u members=%u pending=%u providerState=%u topology=%u\n",
                 stage, word(0x7a22e0), word(0x7a01e0), get16(0x7a2276), get16(0x7a22da),
-                disconnectable, nativeMembers, word(0x7a01ec), word(0x55e860), word(0x7a22e4));
+                disconnectable, nativeMembers, word(0x7a01ec), word(0x55e860), word(0x7a22e4)));
 }
 
 void disconnectCreatorRoomPeers(win32::WinApplication* app, x86::CPU& cpu)
@@ -916,7 +917,7 @@ void disconnectCreatorRoomPeers(win32::WinApplication* app, x86::CPU& cpu)
         if (!app->executionContextHeld(cpu) || attached(record) ||
             app->getMemory<uint32_t>(connections) != remaining)
             blocked(app, cpu, "creator End per-peer native disconnect did not retire one connection");
-        std::printf("[ipx17d-room-disconnect] row=%u remaining=%u\n", row, remaining);
+        NFS_DIAGNOSTIC(std::printf("[ipx17d-room-disconnect] row=%u remaining=%u\n", row, remaining));
     }
     if (remaining) blocked(app, cpu, "creator End left native peers attached");
     cpu = saved;
@@ -958,18 +959,18 @@ bool supplyCreatorPauseAction(win32::WinApplication* app, x86::CPU& cpu)
         if (accept && asksRestart) {
             restart = true;
             cpu.eax = 2;
-            std::printf("[ipx18b-native-room-restart] pc=4c4c0c action=2 tick=%u connections=%u\n",
+            NFS_DIAGNOSTIC(std::printf("[ipx18b-native-room-restart] pc=4c4c0c action=2 tick=%u connections=%u\n",
                         uint32_t(app->getMemory<uint32_t>(0x7d3684)),
-                        uint32_t(app->getMemory<uint32_t>(0x7a01e0)));
+                        uint32_t(app->getMemory<uint32_t>(0x7a01e0))));
         } else if (accept && asksReturn) {
             voiceResultsProbeRequested = true;
             frdprobe::resultsRoomPopulation = voiceRaceCount;
             cpu.eax = 3;
-            std::printf("[voice-results-probe] pc=4c4c0c action=3 age=%.3f\n", age);
+            NFS_DIAGNOSTIC(std::printf("[voice-results-probe] pc=4c4c0c action=3 age=%.3f\n", age));
         } else if (accept) {
             creatorEndDispatched = true;
             cpu.eax = 4;
-            std::printf("[ipx17d-native-room-end] pc=4c4c0c action=4 age=%.3f\n", age);
+            NFS_DIAGNOSTIC(std::printf("[ipx17d-native-room-end] pc=4c4c0c action=4 age=%.3f\n", age));
             observeCreatorEndClose(app, "native-action");
         }
     }
@@ -990,8 +991,8 @@ void observeDedicatedThreadCreate(win32::WinApplication* app, x86::CPU& cpu)
     win32::Wrapper<Create, &win32::kernel32::CreateThread>::stdcall(app, cpu);
     static unsigned reports = 0;
     if (reports++ < 32)
-        std::printf("[ipx17a-thread-create] entry=%06x callback=%06x flags=%x handle=%x\n",
-                    entry, callback, flags, uint32_t(cpu.eax));
+        NFS_DIAGNOSTIC(std::printf("[ipx17a-thread-create] entry=%06x callback=%06x flags=%x handle=%x\n",
+                    entry, callback, flags, uint32_t(cpu.eax)));
     // EA's 4f5e01 creation path passes its receiver as the parameter of
     // 4df730, which invokes it. Remember Win32 handles only for this factory.
     if (entry == 0x4df730 && callback == 0x4f5b10 && cpu.eax) {
@@ -1010,9 +1011,9 @@ void joinDedicatedReceivers(win32::WinApplication& app)
         auto* thread = dynamic_cast<win32::Thread*>(app.getResource(receiver.handle));
         if (!thread || uint32_t(thread->threadId()) != receiver.threadId || !thread->m_thread)
             continue;
-        std::printf("[ipx17a-room-exit] joining-receiver handle=%x thread=%u\n", receiver.handle, receiver.threadId);
+        NFS_DIAGNOSTIC(std::printf("[ipx17a-room-exit] joining-receiver handle=%x thread=%u\n", receiver.handle, receiver.threadId));
         thread->terminate();
-        std::printf("[ipx17a-room-exit] receiver-joined handle=%x\n", receiver.handle);
+        NFS_DIAGNOSTIC(std::printf("[ipx17a-room-exit] receiver-joined handle=%x\n", receiver.handle));
     }
     dedicatedReceivers.clear();
 }
@@ -1031,8 +1032,8 @@ void directNativeLobby(win32::WinApplication* app, x86::CPU& cpu)
     if (!tickBefore || app->getMemory<uint32_t>(0x7a22e0) != 0)
         blocked(app, cpu, "native lobby has no initialized timer or already has a session");
     observeNativeStartup(app, cpu);
-    std::printf("[direct-native-lobby-entry] site=0x4a3ec6 owner=0x%x fs=0x%x depth=%u timer=%u\n",
-                vm.ownerEntry, uint32_t(cpu.efs), vm.depth, tickBefore);
+    NFS_DIAGNOSTIC(std::printf("[direct-native-lobby-entry] site=0x4a3ec6 owner=0x%x fs=0x%x depth=%u timer=%u\n",
+                vm.ownerEntry, uint32_t(cpu.efs), vm.depth, tickBefore));
     bool selectNativeIpxMode = nativeStartEnabled;
 #ifdef SERVER_IPX17A_ROLE_PROBE
     selectNativeIpxMode |= ipx17a::testStartBoundary || ipx17a::lobbyEmptyGrace;
@@ -1046,7 +1047,7 @@ void directNativeLobby(win32::WinApplication* app, x86::CPU& cpu)
             app->getMemory<uint32_t>(0x6fd3b0) != 4)
             blocked(app, cpu, "native IPX frontend did not select multiplayer mode");
         cpu = beforeSelection;
-        std::puts("[native-start-profile] choice=ipx mode=4 selected by 0x4407c1");
+        NFS_DIAGNOSTIC(std::puts("[native-start-profile] choice=ipx mode=4 selected by 0x4407c1"));
     }
     cpu.eax = 1;
     if (!call(app, cpu, 0x49e360)) blocked(app, cpu, "native frontend IPX provider unavailable");
@@ -1073,8 +1074,8 @@ void directNativeLobby(win32::WinApplication* app, x86::CPU& cpu)
     const auto profileName = nativeImportText(app, 0x6fd2fc);
     if (nextMenu != 5 || accepted != 1 || std::strcmp(profileName.data(), hostName) != 0)
         blocked(app, cpu, "native frontend name callback did not accept Player1");
-    std::printf("[direct-native-lobby-name] accepted=%u next=%u nativeName=%s\n",
-                accepted, nextMenu, profileName.data());
+    NFS_DIAGNOSTIC(std::printf("[direct-native-lobby-name] accepted=%u next=%u nativeName=%s\n",
+                accepted, nextMenu, profileName.data()));
     cpu.eax = name;
     const auto beforeCreate = cpu;
     const char* advertisedName = hostName;
@@ -1091,14 +1092,14 @@ void directNativeLobby(win32::WinApplication* app, x86::CPU& cpu)
 #endif
     const auto created = call(app, cpu, 0x49e5f0);
     cpu = beforeCreate;
-    std::printf("[direct-native-lobby-create] result=%u name=%s machines=%u timer=%u\n", created, advertisedName,
-                unsigned(app->getMemory<uint16_t>(0x7a2276)), uint32_t(app->getMemory<uint32_t>(frontTimerCounter)));
+    NFS_DIAGNOSTIC(std::printf("[direct-native-lobby-create] result=%u name=%s machines=%u timer=%u\n", created, advertisedName,
+                unsigned(app->getMemory<uint16_t>(0x7a2276)), uint32_t(app->getMemory<uint32_t>(frontTimerCounter))));
     if (!created) blocked(app, cpu, "native frontend Create rejected");
 #ifdef SERVER_IPX17A_ROLE_PROBE
     const auto slotFree = ipx17a::observeHostedParkingPoint(app);
     if (ipx17a::requireSlotFreeGate) {
         observeNativeStartup(app, cpu);
-        std::printf("[ipx17a-gate] slotFree=%u\n", unsigned(slotFree));
+        NFS_DIAGNOSTIC(std::printf("[ipx17a-gate] slotFree=%u\n", unsigned(slotFree)));
         const bool wideStart = ipx16b::dedicatedLobbyCapacity(app) && ipx17a::testStartBoundary;
 #ifdef NFS_NETIPX17D_TRAFFIC_STORAGE
         const bool originalTwo = requestedRoomOwner && ipx17d::storageLive &&
@@ -1117,7 +1118,7 @@ void directNativeLobby(win32::WinApplication* app, x86::CPU& cpu)
             if (lobbyTrafficEnabled && app->getMemory<uint32_t>(0x6fd3b8) == 0)
                 app->getMemory<uint32_t>(netipx1::lobby_options::opponentAddress) = 0;
 #endif
-            std::puts("[ipx17a-start-fixture] track=Hometown opponentCar=none");
+            NFS_DIAGNOSTIC(std::puts("[ipx17a-start-fixture] track=Hometown opponentCar=none"));
         }
         bool setTrafficOption = originalTwo || (wideStart && (testTrafficOption == 0 || testTrafficOption == 1));
 #ifdef NFS_NETIPX18A_GRID
@@ -1127,7 +1128,7 @@ void directNativeLobby(win32::WinApplication* app, x86::CPU& cpu)
             // Let the original lobby publish the selected preference in type 2.
             const uint32_t previous = app->getMemory<uint32_t>(0x6fd4e8);
             app->getMemory<uint32_t>(0x6fd4e8) = unsigned(testTrafficOption);
-            std::printf("[ipx17d-traffic-option] nativeBefore=%u requested=%d\n", previous, testTrafficOption);
+            NFS_DIAGNOSTIC(std::printf("[ipx17d-traffic-option] nativeBefore=%u requested=%d\n", previous, testTrafficOption));
         }
         if (!slotFree || !ipx17a::observeFirstJoin) {
             call(app, cpu, 0x4a65e0);
@@ -1136,7 +1137,7 @@ void directNativeLobby(win32::WinApplication* app, x86::CPU& cpu)
                 "17A original Create allocated a player slot to its local machine");
             std::abort();
         }
-        std::printf("[ipx17a-await-first-join] startBoundaryProbe=%u\n", unsigned(ipx17a::testStartBoundary));
+        NFS_DIAGNOSTIC(std::printf("[ipx17a-await-first-join] startBoundaryProbe=%u\n", unsigned(ipx17a::testStartBoundary)));
     }
 #endif
     runNativeLobbyPoll(app, cpu);
@@ -1193,11 +1194,11 @@ void runNativeLobbyPoll(win32::WinApplication* app, x86::CPU& cpu)
                 const auto local = app->getMemory<uint16_t>(0x7a2278);
                 const auto slotZero = app->getMemory<uint16_t>(0x7a227a);
                 const auto slotOne = app->getMemory<uint16_t>(0x7a227c);
-                std::printf("[ipx17a-first-join] machineCount=%u rosterType=%u localMachine=%u "
+                NFS_DIAGNOSTIC(std::printf("[ipx17a-first-join] machineCount=%u rosterType=%u localMachine=%u "
                             "slot0Machine=%u slot1Machine=%u localPlayerRestored=%u\n",
                             unsigned(app->getMemory<uint16_t>(0x7a2276)), unsigned(app->getMemory<uint8_t>(0x7a2214)),
                             unsigned(local), unsigned(slotZero), unsigned(slotOne),
-                            unsigned(local == slotZero || local == slotOne));
+                            unsigned(local == slotZero || local == slotOne)));
                 reportedJoin = true;
             }
             if (ipx17a::dedicatedLobby && !reportedAllReady &&
@@ -1207,15 +1208,15 @@ void runNativeLobbyPoll(win32::WinApplication* app, x86::CPU& cpu)
                 cpu.eax = 0;
                 const int localSlot = int16_t(call(app, cpu, 0x4a6690));
                 cpu = eligibilityCpu;
-                std::printf("[ipx17a-native-ready] pc=49ab60 eligible=%u hostMachine=0 hostSlot=%d\n",
-                            eligible, localSlot);
+                NFS_DIAGNOSTIC(std::printf("[ipx17a-native-ready] pc=49ab60 eligible=%u hostMachine=0 hostSlot=%d\n",
+                            eligible, localSlot));
                 if (eligible != 1 || localSlot != -1)
                     blocked(app, cpu, "dedicated lobby disagrees with native readiness or HOST slot lookup");
                 reportedAllReady = true;
             }
             if (requestedRoomOwner && !hadPlayer && !reportedJoin && emscripten_get_now() >= ownerJoinDeadline &&
                 app->getMemory<uint32_t>(0x7a01e0) == 0) {
-                std::puts("[ipx17a-room] creator join deadline expired");
+                NFS_DIAGNOSTIC(std::puts("[ipx17a-room] creator join deadline expired"));
                 expired = true;
                 break;
             }
@@ -1224,7 +1225,7 @@ void runNativeLobbyPoll(win32::WinApplication* app, x86::CPU& cpu)
                 const double now = emscripten_get_now();
                 if (population && *population != 0) {
                     if (vacantSince || !hadPlayer)
-                        std::printf("[ipx17a-room] occupied players=%u at=%.3f\n", *population, now);
+                        NFS_DIAGNOSTIC(std::printf("[ipx17a-room] occupied players=%u at=%.3f\n", *population, now));
                     if (*population != previousPopulation && membershipWitnesses++ < 12)
                         ipx17a::observePublishedLobbyAddresses(app, *population);
                     hadPlayer = true;
@@ -1234,21 +1235,21 @@ void runNativeLobbyPoll(win32::WinApplication* app, x86::CPU& cpu)
                         unsigned live = 0;
                         for (unsigned row = 0; row < ipx16b::remoteCapacity; ++row)
                             live += app->getMemory<uint32_t>(ipx16b::peerRecords + row * ipx16b::peerRecordSize + 36) != 0;
-                        std::printf("[ipx17a-room] pending-native-membership at=%.3f connections=%u live=%u"
+                        NFS_DIAGNOSTIC(std::printf("[ipx17a-room] pending-native-membership at=%.3f connections=%u live=%u"
                                     " machines=%u mode=%u phase=%u dirty=%u slot0=%u\n", now,
                                     uint32_t(app->getMemory<uint32_t>(0x7a01e0)), live,
                                     unsigned(app->getMemory<uint16_t>(ipx17a::machineCountAddress)),
                                     uint32_t(app->getMemory<uint32_t>(0x6fd3b0)),
                                     uint32_t(app->getMemory<uint32_t>(0x7a22e0)),
                                     unsigned(app->getMemory<uint16_t>(0x7a2296)),
-                                    unsigned(app->getMemory<uint16_t>(ipx17a::slotMapAddress(app))));
+                                    unsigned(app->getMemory<uint16_t>(ipx17a::slotMapAddress(app)))));
                     }
                     vacantSince.reset();
                 } else if (hadPlayer && !vacantSince) {
                     vacantSince = now;
-                    std::printf("[ipx17a-room] vacant at=%.3f graceMs=%.0f\n", now, ipx17a::reconnectGraceMs);
+                    NFS_DIAGNOSTIC(std::printf("[ipx17a-room] vacant at=%.3f graceMs=%.0f\n", now, ipx17a::reconnectGraceMs));
                 } else if (vacantSince && now - *vacantSince >= ipx17a::reconnectGraceMs) {
-                    std::printf("[ipx17a-room] expired at=%.3f emptyMs=%.3f\n", now, now - *vacantSince);
+                    NFS_DIAGNOSTIC(std::printf("[ipx17a-room] expired at=%.3f emptyMs=%.3f\n", now, now - *vacantSince));
                     expired = true;
                     break;
                 }
@@ -1266,8 +1267,8 @@ void runNativeLobbyPoll(win32::WinApplication* app, x86::CPU& cpu)
                     return true;
                 }, current) && (!previous || !(current == *previous))) {
                 previous = current;
-                if (++reports <= 24) std::printf("[direct-native-lobby-state] timer=%u %s\n",
-                                                tick, net1::lobby::json(current).c_str());
+                if (++reports <= 24) NFS_DIAGNOSTIC(std::printf("[direct-native-lobby-state] timer=%u %s\n",
+                                                tick, net1::lobby::json(current).c_str()));
             }
 #ifdef SERVER_IPX17A_ROLE_PROBE
             const bool wantsStart = creatorControl ? pollCreatorControl(app, cpu, roomCreator, ambiguousFirstJoin, creatorAdmitted)
@@ -1278,7 +1279,7 @@ void runNativeLobbyPoll(win32::WinApplication* app, x86::CPU& cpu)
                 if (!supportedStartRoster(app, cpu))
                     blocked(app, cpu, "dedicated Start requires a complete supported native roster");
                 const auto baseline = call(app, cpu, 0x49abd0);
-                std::printf("[ipx17a-start-control] pc=49abd0 result=%u\n", baseline);
+                NFS_DIAGNOSTIC(std::printf("[ipx17a-start-control] pc=49abd0 result=%u\n", baseline));
                 if (baseline || !requestRaceStart(app, cpu))
                     blocked(app, cpu, "original readiness control or native Start action disagreed");
                 unsigned started;
@@ -1286,9 +1287,9 @@ void runNativeLobbyPoll(win32::WinApplication* app, x86::CPU& cpu)
                     ipx17a::StartBoundaryScope scope(cpu);
                     started = call(app, cpu, 0x49abd0);
                 }
-                std::printf("[ipx17a-start-result] pc=49abd0 result=%u phase=%u cancel=%u\n", started,
+                NFS_DIAGNOSTIC(std::printf("[ipx17a-start-result] pc=49abd0 result=%u phase=%u cancel=%u\n", started,
                             uint32_t(app->getMemory<uint32_t>(0x7a22e0)),
-                            unsigned(app->getMemory<uint16_t>(0x7a22dc)));
+                            unsigned(app->getMemory<uint16_t>(0x7a22dc))));
                 if (started) {
                     publishVoiceStart();
                     prepareRaceStart(app, cpu);
@@ -1305,14 +1306,14 @@ void runNativeLobbyPoll(win32::WinApplication* app, x86::CPU& cpu)
                         const uint32_t config = ipx17d::liveConfig + ipx17d::configStride * row;
                         for (unsigned ch = 0; ch < 11; ++ch)
                             name[ch] = app->getMemory<char>(config + 0x34 + ch);
-                        std::printf("[ipx17a-world-input] row=%u name=%s car=%u\n", row, name,
-                                    uint32_t(app->getMemory<uint32_t>(config + 0x14)));
+                        NFS_DIAGNOSTIC(std::printf("[ipx17a-world-input] row=%u name=%s car=%u\n", row, name,
+                                    uint32_t(app->getMemory<uint32_t>(config + 0x14))));
                     }
                     if (ipx17a::testLoadWorld) {
                         if (!ipx17a::raceRoster(app, cpu).players)
                             blocked(app, cpu, "dedicated race configuration roster rejected");
-                            std::printf("[ipx17a-start-dispatch] next=6 native Loading via 0x4a3690 track=%u mode=%u\n",
-                                uint32_t(app->getMemory<uint32_t>(trackIndex)), uint32_t(app->getMemory<uint32_t>(0x6fd3b8)));
+                            NFS_DIAGNOSTIC(std::printf("[ipx17a-start-dispatch] next=6 native Loading via 0x4a3690 track=%u mode=%u\n",
+                                uint32_t(app->getMemory<uint32_t>(trackIndex)), uint32_t(app->getMemory<uint32_t>(0x6fd3b8))));
                         return;
                     }
                     if (ipx17a::testRaceConfiguration) {
@@ -1329,7 +1330,7 @@ void runNativeLobbyPoll(win32::WinApplication* app, x86::CPU& cpu)
                         if (ipx16b::dedicatedLobbyCapacity(app) &&
                             app->getMemory<uint32_t>(0x6fd510) != roster.players)
                             blocked(app, cpu, "native nine-player fixture produced a different car count");
-                        std::puts("[ipx17a-config-boundary] native race configured before Loading");
+                        NFS_DIAGNOSTIC(std::puts("[ipx17a-config-boundary] native race configured before Loading"));
                         const double collectUntil = emscripten_get_now() + 18000;
                         while (!lobbyStop.load() && emscripten_get_now() < collectUntil) {
                             app->unlockContext(cpu);
@@ -1339,7 +1340,7 @@ void runNativeLobbyPoll(win32::WinApplication* app, x86::CPU& cpu)
                     }
                 }
                 // This experiment does not dispatch Loading or the race loop.
-                std::puts("[ipx17a-start-boundary] no HOST Loading dispatch");
+                NFS_DIAGNOSTIC(std::puts("[ipx17a-start-boundary] no HOST Loading dispatch"));
                 break;
             }
 #endif
@@ -1352,15 +1353,15 @@ void runNativeLobbyPoll(win32::WinApplication* app, x86::CPU& cpu)
                     app->getMemory<uint16_t>(0x7a22dc) != 0)
                     blocked(app, cpu, "Start requires an active two-player EA Client-Server lobby");
                 startRequested = requestRaceStart(app, cpu);
-                std::printf("[native-start-action] timer=%u accepted=%u\n", tick, unsigned(startRequested));
+                NFS_DIAGNOSTIC(std::printf("[native-start-action] timer=%u accepted=%u\n", tick, unsigned(startRequested)));
             }
             if (startRequested && call(app, cpu, 0x49abd0)) {
-                std::printf("[native-start-prepared] timer=%u, entering 0x49acd0\n",
-                            uint32_t(app->getMemory<uint32_t>(frontTimerCounter)));
+                NFS_DIAGNOSTIC(std::printf("[native-start-prepared] timer=%u, entering 0x49acd0\n",
+                            uint32_t(app->getMemory<uint32_t>(frontTimerCounter))));
                 prepareRaceStart(app, cpu);
                 if (cpu.terminate || cpu.eax != 6)
                     blocked(app, cpu, "EA Start did not produce original next screen");
-                std::printf("[native-start-dispatch] next=%u, native Loading via 0x4a3690\n", uint32_t(cpu.eax));
+                NFS_DIAGNOSTIC(std::printf("[native-start-dispatch] next=%u, native Loading via 0x4a3690\n", uint32_t(cpu.eax)));
                 return;
             }
         }
@@ -1399,9 +1400,9 @@ void observeTimeSetEvent(win32::WinApplication* app, x86::CPU& cpu)
     using Register = decltype(&win32::winmm::timeSetEvent);
     win32::Wrapper<Register, &win32::winmm::timeSetEvent>::stdcall(app, cpu);
     if (++setEvents <= 10 || !cpu.eax)
-        std::printf("[loading-timer-register] nth=%u beginMs=%.3f endMs=%.3f delay=%u resolution=%u callback=0x%x user=%u flags=%u handle=0x%x thread=%llu\n",
+        NFS_DIAGNOSTIC(std::printf("[loading-timer-register] nth=%u beginMs=%.3f endMs=%.3f delay=%u resolution=%u callback=0x%x user=%u flags=%u handle=0x%x thread=%llu\n",
                     setEvents, before, emscripten_get_now(), delay, resolution, callback, user, flags, uint32_t(cpu.eax),
-                    static_cast<unsigned long long>(SDL_GetCurrentThreadID()));
+                    static_cast<unsigned long long>(SDL_GetCurrentThreadID())));
 }
 
 void observeTimeKillEvent(win32::WinApplication* app, x86::CPU& cpu)
@@ -1411,8 +1412,8 @@ void observeTimeKillEvent(win32::WinApplication* app, x86::CPU& cpu)
     const bool wasLive = dynamic_cast<win32::Timer*>(app->getResource(handle)) != nullptr;
     using Cancel = decltype(&win32::winmm::timeKillEvent);
     win32::Wrapper<Cancel, &win32::winmm::timeKillEvent>::stdcall(app, cpu);
-    std::printf("[loading-timer-cancel] atMs=%.3f handle=0x%x wasLive=%u retired=%u result=%u\n",
-                emscripten_get_now(), handle, wasLive, app->getResource(handle) == nullptr, uint32_t(cpu.eax));
+    NFS_DIAGNOSTIC(std::printf("[loading-timer-cancel] atMs=%.3f handle=0x%x wasLive=%u retired=%u result=%u\n",
+                emscripten_get_now(), handle, wasLive, app->getResource(handle) == nullptr, uint32_t(cpu.eax)));
 }
 
 void releaseLoadingBitmap(win32::WinApplication* app, x86::CPU& cpu, unsigned index)
@@ -1425,23 +1426,23 @@ void releaseLoadingBitmap(win32::WinApplication* app, x86::CPU& cpu, unsigned in
     call(app, cpu, 0x4eff00);
     if (!win32::MemMap::containsRange(address, 4) || app->getMemory<uint32_t>(address) == liveBitmapTag)
         blocked(app, cpu, "EA bitmap destructor did not retire its allocation");
-    std::printf("[loading-bitmap-released] index=%u address=0x%x\n", index, address);
+    NFS_DIAGNOSTIC(std::printf("[loading-bitmap-released] index=%u address=0x%x\n", index, address));
 }
 
 [[noreturn]] void stopLogicalLoading(win32::WinApplication* app, x86::CPU& cpu, const char* reason)
 {
     const auto stopped = cpu;
     const auto hwnd = uint32_t(app->getMemory<uint32_t>(frdprobe::logical::gameWindow));
-    std::printf("[loading-window-frontier] reason=%s hwnd=0x%x mode=%u frontend=%u cancel=%u\n", reason, hwnd,
+    NFS_DIAGNOSTIC(std::printf("[loading-window-frontier] reason=%s hwnd=0x%x mode=%u frontend=%u cancel=%u\n", reason, hwnd,
                 uint32_t(app->getMemory<uint32_t>(0x55fec0)), uint32_t(app->getMemory<uint32_t>(0x79f288)),
-                uint32_t(app->getMemory<uint32_t>(0x55e88c)));
+                uint32_t(app->getMemory<uint32_t>(0x55e88c))));
     frdprobe::observeWorldInit(app, "logical-loading-frontier");
     if (loadingTimerTrace.load()) {
         call(app, cpu, 0x48ef50);
         const auto read = [&](uint32_t slot) { return uint32_t(app->getMemory<uint32_t>(slot)); };
         if (read(nativeTimerRate) || read(0x79c19c) || read(0x79c194) || read(0x79c17c))
             blocked(app, cpu, "EA frontend timer or notifier still live after cancellation");
-        std::printf("[loading-timer-retired] current=%u rate=0 event=0 mmHandle=0 frontendThread=0\n", read(frontTimerCounter));
+        NFS_DIAGNOSTIC(std::printf("[loading-timer-retired] current=%u rate=0 event=0 mmHandle=0 frontendThread=0\n", read(frontTimerCounter)));
         loadingTimerTrace.store(false);
     }
     auto& textureApp = *static_cast<frdprobe::CpuTextureApp*>(app);
@@ -1456,13 +1457,13 @@ void releaseLoadingBitmap(win32::WinApplication* app, x86::CPU& cpu, unsigned in
     if (app->getMemory<uint32_t>(0x568380)) {
         call(app, cpu, 0x509a00);
         if (app->getMemory<uint32_t>(0x568380)) blocked(app, cpu, "EA row table was not released");
-        std::puts("[loading-row-table-released] slot=0x568380 value=0");
+        NFS_DIAGNOSTIC(std::puts("[loading-row-table-released] slot=0x568380 value=0"));
     }
     if (hwnd && frdprobe::logical::lookup(app, hwnd)) {
         call(app, cpu, 0x4cdaa0);
         if (frdprobe::logical::lookup(app, hwnd) || app->getMemory<uint32_t>(frdprobe::logical::gameWindow))
             blocked(app, cpu, "original EA window teardown did not retire logical HWND");
-        std::printf("[logical-window-retired] hwnd=0x%x slot=0 live=0\n", hwnd);
+        NFS_DIAGNOSTIC(std::printf("[logical-window-retired] hwnd=0x%x slot=0 live=0\n", hwnd));
         for (const auto invalid : {0u, hwnd}) {
             const auto saved = cpu;
             cpu.esp -= 12;
@@ -1474,7 +1475,7 @@ void releaseLoadingBitmap(win32::WinApplication* app, x86::CPU& cpu, unsigned in
                 win32::kernel32::GetLastError(app, cpu) != 1400)
                 blocked(app, cpu, "logical GetWindowLongA accepted null or retired HWND");
             cpu = saved;
-            std::printf("[logical-window-invalid] hwnd=0x%x result=0 error=1400\n", invalid);
+            NFS_DIAGNOSTIC(std::printf("[logical-window-invalid] hwnd=0x%x result=0 error=1400\n", invalid));
         }
     }
     requireHeadless(app, cpu);
@@ -1531,8 +1532,8 @@ void initializeCapturedScene(win32::WinApplication* app, x86::CPU& cpu)
         if (!identifier || !win32::MemMap::containsRange(identifier, 16) ||
             std::memcmp(&app->getMemory<uint8_t>(identifier), &app->getMemory<uint8_t>(players + 96 * i + 25), 16))
             blocked(app, cpu, "native car ordinal identifies a different model than the capture");
-        std::printf("[session-roster-conversion] site=0x49ad6e catalog=%u slot=%u ordinal=%u\n",
-                    catalogCount, i, unsigned(cpu.eax));
+        NFS_DIAGNOSTIC(std::printf("[session-roster-conversion] site=0x49ad6e catalog=%u slot=%u ordinal=%u\n",
+                    catalogCount, i, unsigned(cpu.eax)));
     }
     frdprobe::observeWorldInit(app, "before-slot-selector");
     prepareCapturedScene(app, cpu);
@@ -1598,22 +1599,22 @@ void loadResource(win32::WinApplication* app, x86::CPU& cpu)
             read(0xa18334) != frdprobe::LoadingSurface::width || read(0xa18338) != frdprobe::LoadingSurface::height ||
             read(0xa1833c) != 16)
             blocked(app, cpu, "native graphics enumeration did not select the only backed Loading mode");
-        std::puts("[loading-ea-mode-row] nativeId=1 modes=1 size=1920x1080x16");
+        NFS_DIAGNOSTIC(std::puts("[loading-ea-mode-row] nativeId=1 modes=1 size=1920x1080x16"));
         loadingThread = SDL_GetCurrentThreadID();
         loadingTimerTrace.store(true);
         cpu.eax = 128; // Original 0x4b5cca → 0x4b5ccf, before Loading.
         call(app, cpu, 0x48eff0);
         if (read(nativeTimerRate) != 128 || read(0x79c170) != 512000 || !read(0x79c194) || !read(frontTimerCounter))
             stopLogicalLoading(app, cpu, "EA frontend timer did not start");
-        std::printf("[loading-timer-started] atMs=%.3f rate=%u period16_16=%u current=%u mmHandle=0x%x event=0x%x\n",
-                    emscripten_get_now(), read(nativeTimerRate), read(0x79c170), read(frontTimerCounter), read(0x79c194), read(0x79c17c));
+        NFS_DIAGNOSTIC(std::printf("[loading-timer-started] atMs=%.3f rate=%u period16_16=%u current=%u mmHandle=0x%x event=0x%x\n",
+                    emscripten_get_now(), read(nativeTimerRate), read(0x79c170), read(frontTimerCounter), read(0x79c194), read(0x79c17c)));
         probeLoadingMode(app, cpu);
         stopLogicalLoading(app, cpu, "Loading configuration coordinator returned without reaching the phase 3 guard");
     }
     const auto* renderRoot = &app->getMemory<char>(0x7a2934);
     if (!win32::MemMap::containsRange(0x7a2934, 128) || !renderRoot[0] || !std::memchr(renderRoot, 0, 128))
         blocked(app, cpu, "original EA render directory");
-    std::printf("[frd-sfx-root] path=%s alternate5Before=0x%x\n", renderRoot, read(0x8b41b4));
+    NFS_DIAGNOSTIC(std::printf("[frd-sfx-root] path=%s alternate5Before=0x%x\n", renderRoot, read(0x8b41b4)));
     // 4a34a5 calls this resource initializer before the track load at 4a34c2.
     call(app, cpu, 0x4d56f0);
     if (!read(0x8b41b4)) blocked(app, cpu, "original SFX initializer did not populate lin5");
@@ -1621,7 +1622,7 @@ void loadResource(win32::WinApplication* app, x86::CPU& cpu)
 #endif
     // 4dbbe3 opens the track archive. The descriptor table and FRD arena are
     // created at 41d99e and 41da06 before collision loading in 41d960.
-    std::printf("[frd-input] modeFlags=0x%x trackVariant=%u\n", read(0x7a3a58), read(0x6fd4c4));
+    NFS_DIAGNOSTIC(std::printf("[frd-input] modeFlags=0x%x trackVariant=%u\n", read(0x7a3a58), read(0x6fd4c4)));
     call(app, cpu, 0x41dbc0);
 #ifdef SERVER_1B_FRD_SFX
     if (worldInit) {
@@ -1630,8 +1631,8 @@ void loadResource(win32::WinApplication* app, x86::CPU& cpu)
         cpu.eax = read(trackIndex);
         call(app, cpu, 0x478340);
         const auto red = read(0x55d148), green = read(0x55d14c), blue = read(0x55d150);
-        std::printf("[world-horizon] ambientPercent=%u,%u,%u night=%u weather=%u\n",
-                    red, green, blue, read(0x6fd4c8), read(0x6fd4cc));
+        NFS_DIAGNOSTIC(std::printf("[world-horizon] ambientPercent=%u,%u,%u night=%u weather=%u\n",
+                    red, green, blue, read(0x6fd4c8), read(0x6fd4cc)));
         if (red != 100 || green != 100 || blue != 100)
             blocked(app, cpu, "Hometown ambient light was not loaded from the original horizon");
     }
@@ -1648,23 +1649,23 @@ void loadResource(win32::WinApplication* app, x86::CPU& cpu)
         blocked(app, cpu, "native FRD prerequisites missing");
     const auto archiveBytes = read(archive + 4);
     const auto entries = read(archive + 8);
-    std::printf("[frd-archive-header] word0=0x%x word1=0x%x word2=0x%x\n", read(archive), archiveBytes, entries);
+    NFS_DIAGNOSTIC(std::printf("[frd-archive-header] word0=0x%x word1=0x%x word2=0x%x\n", read(archive), archiveBytes, entries));
     if (read(archive) != 0x49504853 || archiveBytes != 1056304 || entries != 176 ||
         !win32::MemMap::containsRange(archive, archiveBytes))
         blocked(app, cpu, "decoded QFS archive or native SHPI directory");
     const bool sameArchive = EM_ASM_INT({ return Module['frdShpiCompare']($0, $1); },
                                       &app->getMemory<uint8_t>(archive), archiveBytes);
     if (!sameArchive) blocked(app, cpu, "decoded QFS bytes differ from the original archive");
-    std::printf("[frd-shpi] bytes=%u entries=%u nativeTransform=0x%x\n", archiveBytes, entries, read(0x567868));
-    std::printf("[frd-prepared] qfs=0x%x descriptorBase=0x%x descriptorCapacity=2048 frdArena=0x%x arenaBytes=%u\n",
-                archive, descriptors, arena, 0x310000u);
+    NFS_DIAGNOSTIC(std::printf("[frd-shpi] bytes=%u entries=%u nativeTransform=0x%x\n", archiveBytes, entries, read(0x567868)));
+    NFS_DIAGNOSTIC(std::printf("[frd-prepared] qfs=0x%x descriptorBase=0x%x descriptorCapacity=2048 frdArena=0x%x arenaBytes=%u\n",
+                archive, descriptors, arena, 0x310000u));
 #endif
 
     // EAX and the path builder are the original 41da0b..41da15 callsite inputs.
     cpu.eax = 0x536d14;
     cpu.eax = call(app, cpu, 0x41d8a0);
     if (!win32::MemMap::containsRange(cpu.eax, 80)) blocked(app, cpu, "COL pathname mapping");
-    std::printf("[col-path] guest=0x%x path=%.80s\n", cpu.eax, &app->getMemory<char>(cpu.eax));
+    NFS_DIAGNOSTIC(std::printf("[col-path] guest=0x%x path=%.80s\n", cpu.eax, &app->getMemory<char>(cpu.eax)));
     call(app, cpu, 0x41dcc0);
     EM_ASM({ Module['simhtsPhase']('inspect'); });
     if (read(0x55e88c) || read(0x5eff18)) blocked(app, cpu, "COL load cancelled or file still open");
@@ -1679,8 +1680,8 @@ void loadResource(win32::WinApplication* app, x86::CPU& cpu)
         const auto* mapping = win32::MemMap::findBlock(base);
         if (!mapping) blocked(app, cpu, "collision resource has no live MemMap");
         const auto mappingBase = mapping->getBlockStart();
-        std::printf("[col-live] owner=0x%x range=[0x%x,0x%x) heap=[0x%x,0x%x) tag=0x424d\n",
-                    owner, base, base + length, mappingBase, mappingBase + mapping->getBlockSize());
+        NFS_DIAGNOSTIC(std::printf("[col-live] owner=0x%x range=[0x%x,0x%x) heap=[0x%x,0x%x) tag=0x424d\n",
+                    owner, base, base + length, mappingBase, mappingBase + mapping->getBlockSize()));
         bases[i] = base;
         const auto heapIndex = uint16_t(app->getMemory<uint16_t>(base - 14)) & 0xf;
         heaps[i] = read(heapTable + 4 * heapIndex);
@@ -1738,8 +1739,8 @@ void loadResource(win32::WinApplication* app, x86::CPU& cpu)
                     frdprobe::observeWorldInit(app, "after-world-initialization");
                 } else {
                     // The original caller would retry without a Loading frontend.
-                    std::printf("[session-world-boundary] site=0x4a3529 progress=%u loadingFrontend=0x%x cancel=%u\n",
-                                cpu.eax, read(0x79f288), read(0x55e88c));
+                    NFS_DIAGNOSTIC(std::printf("[session-world-boundary] site=0x4a3529 progress=%u loadingFrontend=0x%x cancel=%u\n",
+                                cpu.eax, read(0x79f288), read(0x55e88c)));
                     worldInitBlocked = true;
                 }
                 cpu = saved;
@@ -1772,8 +1773,8 @@ void loadResource(win32::WinApplication* app, x86::CPU& cpu)
     for (size_t i = 0; i < bases.size(); ++i) {
         const auto [owner, length] = resources[i];
         const auto block = coveringFreeBlock(*app, heaps[i], bases[i], length);
-        std::printf("[col-freed] owner=0x%x slot=%u freeHeader=0x%x capacity=%u\n",
-                    owner, read(owner), block, block ? read(block + 4) : 0);
+        NFS_DIAGNOSTIC(std::printf("[col-freed] owner=0x%x slot=%u freeHeader=0x%x capacity=%u\n",
+                    owner, read(owner), block, block ? read(block + 4) : 0));
         if (read(owner) || !block)
             blocked(app, cpu, "original collision cleanup did not retire allocation");
     }
@@ -1796,8 +1797,8 @@ void loadResource(win32::WinApplication* app, x86::CPU& cpu)
     const uint16_t allocated = app->getMemory<uint16_t>(header);
     auto* data = &app->getMemory<uint8_t>(payload);
     const int equal = EM_ASM_INT({ return Module['simhtsCompare']($0, $1); }, data, bytes);
-    std::printf("[simhts-live] slot=0x%x payload=[0x%x,0x%x) bytes=%u mapping=[0x%x,0x%x) heapTag=0x%x equal=%d\n",
-                payloadSlot, payload, payload + bytes, bytes, mappingBase, mappingBase + mappingSize, allocated, equal);
+    NFS_DIAGNOSTIC(std::printf("[simhts-live] slot=0x%x payload=[0x%x,0x%x) bytes=%u mapping=[0x%x,0x%x) heapTag=0x%x equal=%d\n",
+                payloadSlot, payload, payload + bytes, bytes, mappingBase, mappingBase + mappingSize, allocated, equal));
     if (allocated != 0x424d || !equal) blocked(app, cpu, "EA heap header or payload bytes");
 
     EM_ASM({ Module['simhtsPhase']('free'); });
@@ -1805,7 +1806,7 @@ void loadResource(win32::WinApplication* app, x86::CPU& cpu)
     const bool heapMapped = win32::MemMap::containsRange(header, 16);
     const uint16_t freeTag = heapMapped ? uint16_t(app->getMemory<uint16_t>(header)) : 0;
     const uint32_t slot = app->getMemory<uint32_t>(payloadSlot);
-    std::printf("[simhts-freed] slot=0x%x heapStillMapped=%d oldHeaderTag=0x%x\n", slot, heapMapped, freeTag);
+    NFS_DIAGNOSTIC(std::printf("[simhts-freed] slot=0x%x heapStillMapped=%d oldHeaderTag=0x%x\n", slot, heapMapped, freeTag));
     if (slot || (heapMapped && freeTag != 0x4246)) blocked(app, cpu, "EA release did not retire the allocation");
 }
 #endif
@@ -1814,7 +1815,7 @@ void run(win32::WinApplication* app, x86::CPU& cpu)
 {
     const auto harness = cpu;
     requireHeadless(app, cpu);
-    std::puts("[simhts-crt] 5158a0..5158e4 original initializer prefix, frame held until component returns");
+    NFS_DIAGNOSTIC(std::puts("[simhts-crt] 5158a0..5158e4 original initializer prefix, frame held until component returns"));
     std::fflush(stdout);
     enterSimhtsCrt(app, cpu);
     if (cpu.terminate || !uint32_t(app->getMemory<uint32_t>(0x9f642c)))
@@ -1852,8 +1853,8 @@ void run(win32::WinApplication* app, x86::CPU& cpu)
             app->getMemory<uint32_t>(rowTable + 4) ||
             app->getMemory<uint32_t>(0xa0a810) != rowTable + rowCapacity * 4)
             blocked(app, cpu, "EA initrow did not produce a valid row table");
-        std::printf("[loading-row-table] site=0x5099f3 capacity=%u range=[0x%x,0x%x)\n",
-                    rowCapacity, rowTable, rowTable + rowCapacity * 4);
+        NFS_DIAGNOSTIC(std::printf("[loading-row-table] site=0x5099f3 capacity=%u range=[0x%x,0x%x)\n",
+                    rowCapacity, rowTable, rowTable + rowCapacity * 4));
         cpu.eax = 640;
         cpu.edx = 480;
         cpu.ebx = 1;
@@ -1868,8 +1869,8 @@ void run(win32::WinApplication* app, x86::CPU& cpu)
 #endif
         // Recovered from the reference's start.dat route, built from the same index.
         app->getMemory<uint32_t>(trackIndex) = 0;
-    std::printf("[simhts-input] trackIndex=%u trackRoot=%.80s\n", uint32_t(app->getMemory<uint32_t>(trackIndex)),
-                &app->getMemory<char>(trackPath));
+    NFS_DIAGNOSTIC(std::printf("[simhts-input] trackIndex=%u trackRoot=%.80s\n", uint32_t(app->getMemory<uint32_t>(trackIndex)),
+                &app->getMemory<char>(trackPath)));
     loadResource(app, cpu);
     requireHeadless(app, cpu);
     EM_ASM({ Module['simhtsPhase']('done'); });
@@ -1888,7 +1889,7 @@ void queryLoadingDesktopMetrics(win32::WinApplication* app, x86::CPU& cpu)
     if (index > 1) blocked(app, cpu, "GetSystemMetrics outside the verified desktop extent");
     using Metrics = decltype(&win32::user32::GetSystemMetrics);
     win32::Wrapper<Metrics, &win32::user32::GetSystemMetrics>::stdcall(app, cpu);
-    std::printf("[loading-desktop-metrics] index=%u value=%u\n", index, uint32_t(cpu.eax));
+    NFS_DIAGNOSTIC(std::printf("[loading-desktop-metrics] index=%u value=%u\n", index, uint32_t(cpu.eax)));
 }
 }
 void frdprobe::observeLoadingBitmaps(win32::WinApplication* app, const x86::CPU& cpu)
@@ -1904,10 +1905,10 @@ void frdprobe::observeLoadingBitmaps(win32::WinApplication* app, const x86::CPU&
     loadingSlideTile = true;
     if (loadingBitmaps == bitmaps) return;
     loadingBitmaps = bitmaps;
-    std::printf("[loading-bitmaps] site=0x494e73 tile=0x%x %ux%ux%u pitch=%u slide=0x%x %ux%ux%u pitch=%u\n",
+    NFS_DIAGNOSTIC(std::printf("[loading-bitmaps] site=0x494e73 tile=0x%x %ux%ux%u pitch=%u slide=0x%x %ux%ux%u pitch=%u\n",
                 bitmaps[0], read(bitmaps[0]+4), read(bitmaps[0]+8), unsigned(app->getMemory<uint8_t>(bitmaps[0]+0x1c)),
                 read(bitmaps[0]+0x28), bitmaps[1], read(bitmaps[1]+4), read(bitmaps[1]+8),
-                unsigned(app->getMemory<uint8_t>(bitmaps[1]+0x1c)), read(bitmaps[1]+0x28));
+                unsigned(app->getMemory<uint8_t>(bitmaps[1]+0x1c)), read(bitmaps[1]+0x28)));
 }
 
 void frdprobe::finishLoadingSlideTile()
@@ -1918,7 +1919,7 @@ void frdprobe::finishLoadingSlideTile()
 void frdprobe::forgetLoadingBitmap(unsigned index)
 {
     if (!EM_ASM_INT({ return Module['loadingFrontendProbe']; })) return;
-    std::printf("[loading-bitmap-native-release] index=%u address=0x%x\n", index, loadingBitmaps[index]);
+    NFS_DIAGNOSTIC(std::printf("[loading-bitmap-native-release] index=%u address=0x%x\n", index, loadingBitmaps[index]));
     std::fflush(stdout);
     loadingBitmaps[index] = 0;
 }
@@ -1930,8 +1931,8 @@ void frdprobe::observeLoadingPresentWait(win32::WinApplication* app, x86::CPU& c
     if (!presentWaitingSince) {
         presentWaitingSince = now;
         const uint32_t previous = app->getMemory<uint32_t>(0x56415c);
-        std::printf("[loading-present-wait] atMs=%.3f site=0x4d916b next=0x4c9860 previous=%u minimum=%u current=%u\n",
-                    now, previous, previous + 2u, uint32_t(cpu.edx));
+        NFS_DIAGNOSTIC(std::printf("[loading-present-wait] atMs=%.3f site=0x4d916b next=0x4c9860 previous=%u minimum=%u current=%u\n",
+                    now, previous, previous + 2u, uint32_t(cpu.edx)));
     }
     if (now - presentWaitingSince > 1000)
         stopLogicalLoading(app, cpu, "EA Loading pageflip reached harness observation deadline");
@@ -1941,9 +1942,9 @@ void frdprobe::observeLoadingPresentReturn(win32::WinApplication* app, const x86
 {
     if (!EM_ASM_INT({ return Module['loadingFrontendProbe']; })) return;
     const double now = emscripten_get_now();
-    std::printf("[loading-present-return] pass=%u site=0x4d9172 atMs=%.3f previous=%u accepted=%u waitMs=%.3f\n",
+    NFS_DIAGNOSTIC(std::printf("[loading-present-return] pass=%u site=0x4d9172 atMs=%.3f previous=%u accepted=%u waitMs=%.3f\n",
                 ++presentsWaited, now, uint32_t(app->getMemory<uint32_t>(0x56415c)), uint32_t(cpu.edx),
-                presentWaitingSince ? now - presentWaitingSince : 0.);
+                presentWaitingSince ? now - presentWaitingSince : 0.));
     presentWaitingSince = 0;
 }
 
@@ -1993,8 +1994,8 @@ extern "C" void __wrap__ZN5win327webperf8timerDueEd(double at)
     __real__ZN5win327webperf8timerDueEd(at);
 #endif
     if (loadingTimerTrace.load() && ++dispatchNumber <= 10)
-        std::printf("[loading-timer-dispatch] nth=%u atMs=%.3f thread=%llu\n", dispatchNumber, at,
-                    static_cast<unsigned long long>(SDL_GetCurrentThreadID()));
+        NFS_DIAGNOSTIC(std::printf("[loading-timer-dispatch] nth=%u atMs=%.3f thread=%llu\n", dispatchNumber, at,
+                    static_cast<unsigned long long>(SDL_GetCurrentThreadID())));
 }
 
 void frdprobe::observeLoadingTimerEntry(win32::WinApplication* app, const x86::CPU& cpu, unsigned entry)
@@ -2002,18 +2003,18 @@ void frdprobe::observeLoadingTimerEntry(win32::WinApplication* app, const x86::C
     if (!loadingTimerTrace.load()) return;
     const auto host = SDL_GetCurrentThreadID();
     if (entry == 0x48eb90 || host == loadingThread || dispatchNumber <= 10)
-        std::printf("[loading-timer-vm-entry] entry=0x%x atMs=%.3f thread=%llu contextHeld=%u delivery=%s nth=%u fs=0x%x\n",
+        NFS_DIAGNOSTIC(std::printf("[loading-timer-vm-entry] entry=0x%x atMs=%.3f thread=%llu contextHeld=%u delivery=%s nth=%u fs=0x%x\n",
                     entry, emscripten_get_now(), static_cast<unsigned long long>(host), app->executionContextHeld(cpu),
                     entry == 0x48eb90 ? "native-worker" : host == loadingThread ? "native-bootstrap" : "scheduler",
-                    dispatchNumber, uint32_t(cpu.efs));
+                    dispatchNumber, uint32_t(cpu.efs)));
 }
 
 void frdprobe::observeLoadingTimerWrite(win32::WinApplication* app, const x86::CPU& cpu)
 {
     if (loadingTimerTrace.load() && ++timerWrites <= 10)
-        std::printf("[loading-timer-write] nth=%u site=0x48ebd8 atMs=%.3f thread=%llu contextHeld=%u value=%u\n",
+        NFS_DIAGNOSTIC(std::printf("[loading-timer-write] nth=%u site=0x48ebd8 atMs=%.3f thread=%llu contextHeld=%u value=%u\n",
                     timerWrites, emscripten_get_now(), static_cast<unsigned long long>(SDL_GetCurrentThreadID()),
-                    app->executionContextHeld(cpu), uint32_t(app->getMemory<uint32_t>(frontTimerCounter)));
+                    app->executionContextHeld(cpu), uint32_t(app->getMemory<uint32_t>(frontTimerCounter))));
 }
 
 void frdprobe::observeLoadingTimerSignal(const x86::CPU& cpu)
@@ -2022,8 +2023,8 @@ void frdprobe::observeLoadingTimerSignal(const x86::CPU& cpu)
     ipx17c::onSignalSet(cpu.edx);
 #endif
     if (loadingTimerTrace.load() && dispatchNumber && dispatchNumber <= 10)
-        std::printf("[loading-timer-signal] nth=%u site=0x48ee00 atMs=%.3f event=0x%x\n",
-                    dispatchNumber, emscripten_get_now(), uint32_t(cpu.edx));
+        NFS_DIAGNOSTIC(std::printf("[loading-timer-signal] nth=%u site=0x48ee00 atMs=%.3f event=0x%x\n",
+                    dispatchNumber, emscripten_get_now(), uint32_t(cpu.edx)));
 }
 
 void frdprobe::observeLoadingInputQueue(win32::WinApplication* app, x86::CPU& cpu)
@@ -2031,8 +2032,8 @@ void frdprobe::observeLoadingInputQueue(win32::WinApplication* app, x86::CPU& cp
     if (!EM_ASM_INT({ return Module['loadingFrontendProbe']; })) return;
     const auto read = [&](uint32_t slot) { return uint32_t(app->getMemory<uint32_t>(slot)); };
     const uint32_t critical = win32::MemMap::containsRange(cpu.esp, 4) ? read(cpu.esp) : 0;
-    std::printf("[loading-input-queue] site=0x4cc986 slot=0x7f7478 object=0x%x capacity=%u read=%u write=%u\n",
-                critical, read(0x7f7480), read(0x7f7474), read(0x7f747c));
+    NFS_DIAGNOSTIC(std::printf("[loading-input-queue] site=0x4cc986 slot=0x7f7478 object=0x%x capacity=%u read=%u write=%u\n",
+                critical, read(0x7f7480), read(0x7f7474), read(0x7f747c)));
     if (!critical) stopLogicalLoading(app, cpu, "EA Loading input queue lacks its native critical section");
 }
 
@@ -2041,8 +2042,8 @@ void frdprobe::observeLoadingBarrier3(win32::WinApplication* app, x86::CPU& cpu)
     if (!EM_ASM_INT({ return Module['loadingFrontendProbe']; })) return;
     const uint32_t session = app->getMemory<uint32_t>(0x7a22e0);
     const uint16_t host = app->getMemory<uint16_t>(0x7a22da);
-    std::printf("[loading-barrier-frontier] site=0x4c5f05 timeout=%u phase=%u session=%u host=%u\n",
-                uint32_t(cpu.eax), uint32_t(cpu.edx), session, unsigned(host));
+    NFS_DIAGNOSTIC(std::printf("[loading-barrier-frontier] site=0x4c5f05 timeout=%u phase=%u session=%u host=%u\n",
+                uint32_t(cpu.eax), uint32_t(cpu.edx), session, unsigned(host)));
     if (session || host || cpu.eax != 90 || cpu.edx != 3 || !win32::MemMap::containsRange(cpu.ebp + 0x7a, 4))
         stopLogicalLoading(app, cpu, "phase 3 reached outside the captured-roster harness contract");
     // On this branch 0x4c5ec2 allocated the temporary. Use the original
@@ -2058,7 +2059,7 @@ void frdprobe::observeLoadingBarrier3(win32::WinApplication* app, x86::CPU& cpu)
     const uint32_t heap = app->getMemory<uint32_t>(heapTable);
     if (!released || !coveringFreeBlock(*app, heap, temporary, bytes))
         stopLogicalLoading(app, cpu, "phase 3 temporary allocation did not retire");
-    std::printf("[loading-barrier-temporary-released] bytes=%u address=0x%x\n", bytes, temporary);
+    NFS_DIAGNOSTIC(std::printf("[loading-barrier-temporary-released] bytes=%u address=0x%x\n", bytes, temporary));
     cpu = saved;
     stopLogicalLoading(app, cpu, "EA phase 3 requires a live peer pair; this fixture provides only captured roster inputs");
 }
@@ -2073,10 +2074,10 @@ void frdprobe::checkLoadingWindowStyle(win32::WinApplication* app, x86::CPU& cpu
     const auto* window = logical::lookup(app, hwnd);
     if (!window || hwnd != read(logical::gameWindow) || read(cpu.esp + 4) != logical::styleIndex)
         blocked(app, cpu, "Loading style request lacks the original live logical game window");
-    std::printf("[logical-window-consume] site=0x4cdb33 hwnd=0x%x index=%d style=0x%x rect=%d,%d,%d,%d\n",
+    NFS_DIAGNOSTIC(std::printf("[logical-window-consume] site=0x4cdb33 hwnd=0x%x index=%d style=0x%x rect=%d,%d,%d,%d\n",
                 hwnd, int32_t(read(cpu.esp + 4)), window->style,
                 int32_t(read(cpu.ebp - 16)), int32_t(read(cpu.ebp - 12)),
-                int32_t(read(cpu.ebp - 8)), int32_t(read(cpu.ebp - 4)));
+                int32_t(read(cpu.ebp - 8)), int32_t(read(cpu.ebp - 4))));
 }
 
 void frdprobe::observeLogicalHandle(win32::WinApplication* app, x86::CPU& cpu)
@@ -2085,7 +2086,7 @@ void frdprobe::observeLogicalHandle(win32::WinApplication* app, x86::CPU& cpu)
     if (!logical::lookup(app, hwnd)) return;
     if (hwnd != cpu.ebx)
         blocked(app, cpu, "native HWND store did not publish the CreateWindowExA resource");
-    std::printf("[logical-window-published] site=0x4cd51a slot=0x9f3d24 hwnd=0x%x\n", hwnd);
+    NFS_DIAGNOSTIC(std::printf("[logical-window-published] site=0x4cd51a slot=0x9f3d24 hwnd=0x%x\n", hwnd));
 }
 
 void frdprobe::observeLogicalGeometry(win32::WinApplication* app, x86::CPU& cpu)
@@ -2097,8 +2098,8 @@ void frdprobe::observeLogicalGeometry(win32::WinApplication* app, x86::CPU& cpu)
     if (!window || read(0x9f38e4) != uint32_t(window->w) || read(0x9f38e8) != uint32_t(window->h) ||
         read(0x9f3d34) != uint32_t(window->x) || read(0x9f3d38) != uint32_t(window->y))
         blocked(app, cpu, "native geometry does not match the logical client");
-    std::printf("[logical-window-ea-geometry] site=0x4cdbc7 hwnd=0x%x origin=%d,%d client=%ux%u frontend=%u\n",
-                hwnd, int32_t(read(0x9f3d34)), int32_t(read(0x9f3d38)), read(0x9f38e4), read(0x9f38e8), read(0x79f288));
+    NFS_DIAGNOSTIC(std::printf("[logical-window-ea-geometry] site=0x4cdbc7 hwnd=0x%x origin=%d,%d client=%ux%u frontend=%u\n",
+                hwnd, int32_t(read(0x9f3d34)), int32_t(read(0x9f3d38)), read(0x9f38e4), read(0x9f38e8), read(0x79f288)));
 }
 
 #endif
@@ -2170,8 +2171,8 @@ int runProbe()
                     std::fprintf(stderr, "[native-lobby-desktop] no SDL dummy display mode: %s\n", SDL_GetError());
                     return 78;
                 }
-                std::printf("[native-lobby-desktop] display=%u mode=%dx%d format=%s\n",
-                            display, mode->w, mode->h, SDL_GetPixelFormatName(mode->format));
+                NFS_DIAGNOSTIC(std::printf("[native-lobby-desktop] display=%u mode=%dx%d format=%s\n",
+                            display, mode->w, mode->h, SDL_GetPixelFormatName(mode->format)));
                 using Desktop = decltype(&win32::user32::GetDesktopWindow);
                 app.replaceMethod(0x400ab1, {"original GetDesktopWindow on SDL dummy",
                     &win32::Wrapper<Desktop, &win32::user32::GetDesktopWindow>::stdcall});
@@ -2220,11 +2221,11 @@ int runProbe()
 #endif
 #ifdef SERVER_1B_LIVE_IPX
         if (liveIpxMode >= 3) {
-            std::puts("[native-lobby-entry] Application::execute through native 0x4f7fa0");
+            NFS_DIAGNOSTIC(std::puts("[native-lobby-entry] Application::execute through native 0x4f7fa0"));
             app.execute();
 #ifdef SERVER_IPX17A_ROLE_PROBE
             if (dedicatedRoomClosing) {
-                std::puts("[ipx17a-room-exit] guest-returned");
+                NFS_DIAGNOSTIC(std::puts("[ipx17a-room-exit] guest-returned"));
                 // The native session is gone. End this profile's transport
                 // before joining its workers in WinApplication's destructor.
                 const bool closing = MAIN_THREAD_EM_ASM_INT({
@@ -2248,12 +2249,12 @@ int runProbe()
         }
     }
 #ifdef SERVER_IPX17A_ROLE_PROBE
-    if (dedicatedRoomClosing) std::puts("[ipx17a-room-exit] application-destroyed");
+    if (dedicatedRoomClosing) NFS_DIAGNOSTIC(std::puts("[ipx17a-room-exit] application-destroyed"));
 #endif
     headless::counters();
     SDL_Quit();
 #ifdef SERVER_IPX17A_ROLE_PROBE
-    if (dedicatedRoomClosing) std::puts("[ipx17a-room-exit] sdl-finished");
+    if (dedicatedRoomClosing) NFS_DIAGNOSTIC(std::puts("[ipx17a-room-exit] sdl-finished"));
 #endif
 #ifdef SERVER_1B_LIVE_IPX
     if (liveIpxMode) return 0;
@@ -2262,7 +2263,7 @@ int runProbe()
     if (worldInitBlocked) return 78;
 #endif
     if (headless::worldUpdates || headless::timerCallbacks || headless::controls) return 78;
-    std::puts("SIMHTS-COMPONENT-RETURNED");
+    NFS_DIAGNOSTIC(std::puts("SIMHTS-COMPONENT-RETURNED"));
     return 0;
 }
 
@@ -2282,12 +2283,12 @@ bool nativeLobbyBeforeSetup(win32::WinApplication* app, x86::CPU& cpu)
         }
 #endif
         observeNativeStartup(app, cpu);
-        std::printf("[native-frontend-return] site=0x4a3ec6 at=%.3f session=%u machines=%u dispatch=%u "
+        NFS_DIAGNOSTIC(std::printf("[native-frontend-return] site=0x4a3ec6 at=%.3f session=%u machines=%u dispatch=%u "
                     "mode=%u cancelled=%u\n",
                     emscripten_get_now(), uint32_t(app->getMemory<uint32_t>(0x7a22e0)),
                     unsigned(app->getMemory<uint16_t>(0x7a2276)), uint32_t(cpu.eax),
                     uint32_t(app->getMemory<uint32_t>(0x6fd3b0)),
-                    unsigned(app->getMemory<uint16_t>(0x7a22dc)));
+                    unsigned(app->getMemory<uint16_t>(0x7a22dc))));
         observeLobby(app);
         return false;
     }
@@ -2308,7 +2309,7 @@ void stopBeforeDedicatedCamera(win32::WinApplication* app, x86::CPU& cpu)
     observeNativeStartup(app, cpu);
     if (ipx17a::testNoLocalView)
         return;
-    std::puts("[ipx17a-loading-boundary] pc=4a3500 camera expects a local vehicle");
+    NFS_DIAGNOSTIC(std::puts("[ipx17a-loading-boundary] pc=4a3500 camera expects a local vehicle"));
     blocked(app, cpu, "dedicated Loading probe reached the local camera boundary");
 }
 
@@ -2320,7 +2321,7 @@ void stopBeforeDedicatedRace(win32::WinApplication* app, x86::CPU& cpu)
         blocked(app, cpu, "dedicated view probe lost the local row or roster");
     frdprobe::observeWorldInit(app, "ipx17a-before-race");
     observeNativeStartup(app, cpu);
-    std::puts("[ipx17a-before-race] pc=4a352b before the native race entry");
+    NFS_DIAGNOSTIC(std::puts("[ipx17a-before-race] pc=4a352b before the native race entry"));
     if (ipx17a::testRacePrefix)
         return;
     blocked(app, cpu, "dedicated view probe reached the native race entry");
@@ -2357,7 +2358,7 @@ void observeDedicatedVoiceRetirement(win32::WinApplication* app, const x86::CPU&
         const auto owner = voicePeer(*requestedRoomOwner);
         if (peer.high == owner.high && peer.low == owner.low) {
             creatorQuitResumePending = true;
-            std::printf("[touch-room-creator-quit] pc=49eca8 machine=%u peers=%u\n", machine, remaining);
+            NFS_DIAGNOSTIC(std::printf("[touch-room-creator-quit] pc=49eca8 machine=%u peers=%u\n", machine, remaining));
         }
     }
 #endif
@@ -2493,7 +2494,7 @@ void continueAfterCreatorQuit(win32::WinApplication* app, x86::CPU& cpu)
         // Action 1 goes through EA's Continue (9, then 1) barriers and its
         // own pause clear. The normal vacancy path owns the zero-peer case.
         cpu.eax = 1;
-        std::printf("[touch-room-creator-quit-continue] pc=4c4c0c peers=%u\n", remaining);
+        NFS_DIAGNOSTIC(std::printf("[touch-room-creator-quit-continue] pc=4c4c0c peers=%u\n", remaining));
     }
 }
 #endif
@@ -2535,13 +2536,13 @@ void stopDedicatedRacePrefix(win32::WinApplication* app, x86::CPU& cpu, uint32_t
                 return;
         }
         const auto word = [app](uint32_t address) { return uint32_t(app->getMemory<uint32_t>(address)); };
-        std::printf("[ipx17a-credit-boundary] pc=%06x at=%.3f fs=%x localRow=-1 phaseHold=%u"
+        NFS_DIAGNOSTIC(std::printf("[ipx17a-credit-boundary] pc=%06x at=%.3f fs=%x localRow=-1 phaseHold=%u"
                     " stopFlag=%u credit=%u consumed=%u slot0Cursor=%u slot1Cursor=%u limit=%u"
                     " sample=%u raceTick=%u lead=%u remoteHint=%d\n",
                     pc, emscripten_get_now(), uint32_t(cpu.efs), word(0x56010c), word(0x560108),
                     word(0x560104), word(0x7d5714), word(ipx16b::slotCursors),
                     word(ipx16b::slotCursors + 4), word(0x7d573c), word(0x79c4ac), word(0x7d3684),
-                    word(0x7d5738), int(app->getMemory<int8_t>(0x7d5740)));
+                    word(0x7d5738), int(app->getMemory<int8_t>(0x7d5740))));
         if ((pc == 0x4c64cd || pc == 0x4c4e40) && ipx17a::omitDedicatedPresentation(app, cpu))
             return;
         if (ipx17a::testCommandClock && (pc == 0x4c51ca ||
@@ -2550,10 +2551,10 @@ void stopDedicatedRacePrefix(win32::WinApplication* app, x86::CPU& cpu, uint32_t
         if (ipx17a::testCommandReceive && pc == 0x4c6253 && ipx17a::useHostCommandClock(app, cpu))
             return;
     }
-    std::printf("[ipx17a-race-prefix-stop] pc=%06x localRow=%d raceTick=%u sample=%u\n", pc,
+    NFS_DIAGNOSTIC(std::printf("[ipx17a-race-prefix-stop] pc=%06x localRow=%d raceTick=%u sample=%u\n", pc,
                 int32_t(app->getMemory<uint32_t>(0x6fd4f4)),
                 uint32_t(app->getMemory<uint32_t>(0x7d3684)),
-                uint32_t(app->getMemory<uint32_t>(0x79c4ac)));
+                uint32_t(app->getMemory<uint32_t>(0x79c4ac))));
     blocked(app, cpu, "dedicated race prefix reached a guarded boundary");
 }
 #endif
@@ -2562,14 +2563,14 @@ void observeVoiceNativeResults(win32::WinApplication* app, const x86::CPU& cpu, 
 {
     if (!voiceResultsProbeRequested || !app->executionContextHeld(cpu)) return;
     if (pc == 0x4a3edc) voiceLobbyMayResume = voiceRace && cpu.eax == 11;
-    std::printf("[voice-results-probe] pc=%06x eax=%u edx=%u session=%u machines=%u connections=%u "
+    NFS_DIAGNOSTIC(std::printf("[voice-results-probe] pc=%06x eax=%u edx=%u session=%u machines=%u connections=%u "
                 "ended=%u reason=%u paused=%u at=%.3f\n", pc, uint32_t(cpu.eax), uint32_t(cpu.edx),
                 uint32_t(app->getMemory<uint32_t>(0x7a22e0)),
                 unsigned(app->getMemory<uint16_t>(0x7a2276)),
                 uint32_t(app->getMemory<uint32_t>(0x7a01e0)),
                 uint32_t(app->getMemory<uint32_t>(0x7d369c)),
                 uint32_t(app->getMemory<uint32_t>(0x7d36b4)),
-                uint32_t(app->getMemory<uint32_t>(0x7d36a0)), emscripten_get_now());
+                uint32_t(app->getMemory<uint32_t>(0x7d36a0)), emscripten_get_now()));
 }
 
 void restoreRetiredFrontendBatches(win32::WinApplication* app, x86::CPU& cpu)
@@ -2592,8 +2593,8 @@ void restoreRetiredFrontendBatches(win32::WinApplication* app, x86::CPU& cpu)
         if (app->getMemory<uint32_t>(batch) || app->getMemory<uint32_t>(batch + 8) ||
             app->getMemory<uint32_t>(batch + 0xc))
             blocked(app, cpu, "native retained frontend batch initialization failed");
-        std::printf("[voice-results-batch-retired] batch=%x descriptor=%x queued=%u at=%.3f\n",
-                    batch, descriptor, queued, emscripten_get_now());
+        NFS_DIAGNOSTIC(std::printf("[voice-results-batch-retired] batch=%x descriptor=%x queued=%u at=%.3f\n",
+                    batch, descriptor, queued, emscripten_get_now()));
     }
 }
 
@@ -2619,11 +2620,11 @@ bool resumeVoiceLobby(win32::WinApplication* app, x86::CPU& cpu)
         const auto address = voicePeer(node);
         retained = address.high == startVoiceRoster[i].high && address.low == startVoiceRoster[i].low;
     }
-    std::printf("[voice-results-resume] site=47328d retained=%u population=%d "
+    NFS_DIAGNOSTIC(std::printf("[voice-results-resume] site=47328d retained=%u population=%d "
                 "session=%u phase=%u roster=%u frontend=%u at=%.3f\n",
                 unsigned(retained), population ? int(*population) : -1,
                 uint32_t(app->getMemory<uint32_t>(0x7a22e0)), uint32_t(app->getMemory<uint32_t>(0x7a22e4)),
-                unsigned(app->getMemory<uint8_t>(0x7a2214)), unsigned(frontend), emscripten_get_now());
+                unsigned(app->getMemory<uint8_t>(0x7a2214)), unsigned(frontend), emscripten_get_now()));
     voiceResultsProbeRequested = false;
     frdprobe::resultsRoomPopulation = 0;
     if (retained) {
@@ -2636,7 +2637,7 @@ bool resumeVoiceLobby(win32::WinApplication* app, x86::CPU& cpu)
             if (app->getMemory<uint32_t>(unadornedFrontend) != 1 ||
                 ipx17a::publishedLobbyPopulation(app, cpu) != population)
                 blocked(app, cpu, "dedicated frontend restoration changed the retained lobby");
-            std::printf("[voice-results-headless-frontend] entry=44ba30 at=%.3f\n", emscripten_get_now());
+            NFS_DIAGNOSTIC(std::printf("[voice-results-headless-frontend] entry=44ba30 at=%.3f\n", emscripten_get_now()));
         }
         restoreRetiredFrontendBatches(app, cpu);
         // Use the original dedicated lobby poll while the session is still live.
@@ -2655,17 +2656,17 @@ void observeNativeRaceExit(win32::WinApplication* app, x86::CPU& cpu)
 {
 #ifdef SERVER_IPX17A_ROLE_PROBE
     if (ipx17a::observeLastRaceQuit && app->executionContextHeld(cpu)) {
-        std::printf("[ipx17a-native-race-exit] at=%.3f next=%u reason=%u ended=%u session=%u connections=%u\n",
+        NFS_DIAGNOSTIC(std::printf("[ipx17a-native-race-exit] at=%.3f next=%u reason=%u ended=%u session=%u connections=%u\n",
                     emscripten_get_now(), uint32_t(cpu.eax), uint32_t(app->getMemory<uint32_t>(0x7d36b4)),
                     uint32_t(app->getMemory<uint32_t>(0x7d369c)), uint32_t(app->getMemory<uint32_t>(0x7a22e0)),
-                    uint32_t(app->getMemory<uint32_t>(0x7a01e0)));
+                    uint32_t(app->getMemory<uint32_t>(0x7a01e0))));
     }
     if (creatorEndDispatched) {
         const auto reason = app->getMemory<uint32_t>(0x7d36b4);
         if (!app->executionContextHeld(cpu) || cpu.eax != 11 || reason != 2 ||
             !app->getMemory<uint32_t>(0x7d369c))
             blocked(app, cpu, "unexpected native return after creator End");
-        std::puts("[ipx17d-native-room-end] returned=11 reason=2");
+        NFS_DIAGNOSTIC(std::puts("[ipx17d-native-room-end] returned=11 reason=2"));
         observeCreatorEndClose(app, "before-close");
         call(app, cpu, 0x4a65e0);
         observeCreatorEndClose(app, "after-close");
@@ -2688,9 +2689,9 @@ void observeNativeRaceExit(win32::WinApplication* app, x86::CPU& cpu)
     }
 #endif
     if (!nativeStartEnabled || !app->executionContextHeld(cpu)) return;
-    std::printf("[native-race-exit] site=0x4a3ef9 at=%.3f result=%u reason=%u ended=%u tick=%u\n",
+    NFS_DIAGNOSTIC(std::printf("[native-race-exit] site=0x4a3ef9 at=%.3f result=%u reason=%u ended=%u tick=%u\n",
                 emscripten_get_now(), uint32_t(cpu.eax), uint32_t(app->getMemory<uint32_t>(0x7d36b4)),
-                uint32_t(app->getMemory<uint32_t>(0x7d369c)), uint32_t(app->getMemory<uint32_t>(0x7d3684)));
+                uint32_t(app->getMemory<uint32_t>(0x7d369c)), uint32_t(app->getMemory<uint32_t>(0x7d3684))));
 }
 
 extern "C" EMSCRIPTEN_KEEPALIVE void nfs_live_ipx_start()
@@ -2745,7 +2746,7 @@ extern "C" EMSCRIPTEN_KEEPALIVE int nfs_live_ipx_menu_key(unsigned key, bool dow
     }
     event.key.down = down;
     const bool queued = SDL_PushEvent(&event);
-    std::printf("[server-1b-menu-key] key=%u down=%u queued=%u\n", key, unsigned(down), unsigned(queued));
+    NFS_DIAGNOSTIC(std::printf("[server-1b-menu-key] key=%u down=%u queued=%u\n", key, unsigned(down), unsigned(queued)));
     return queued;
 }
 #endif
@@ -2818,9 +2819,9 @@ int main()
     const unsigned trafficPool = EM_ASM_INT({ return Module['ipx17dTrafficPool']; });
     if (!ipx17d::supportedTrafficPool(trafficPool)) std::abort();
     ipx17d::configuredTrafficPool.store(trafficPool, std::memory_order_relaxed);
-    std::printf("[traffic-pool] vehicles=%u\n", trafficPool);
-    std::printf("[traffic-storage-host-options] component=%d live=%d\n",
-                int(ipx17d::storageConstructorProbe), int(ipx17d::storageLive));
+    NFS_DIAGNOSTIC(std::printf("[traffic-pool] vehicles=%u\n", trafficPool));
+    NFS_DIAGNOSTIC(std::printf("[traffic-storage-host-options] component=%d live=%d\n",
+                int(ipx17d::storageConstructorProbe), int(ipx17d::storageLive)));
 #endif
     if (creatorControl && EM_ASM_INT({ return Module['ipxRoomOwnerPresent'] | 0; })) {
         const auto high = uint32_t(EM_ASM_INT({ return Module['ipxRoomOwnerHigh'] | 0; }));

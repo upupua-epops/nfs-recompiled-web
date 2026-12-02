@@ -1,3 +1,4 @@
+#include <lib/diagnostic_logging.h>
 #include <lib/nativewaitaudit.h>
 #include <winapi/kernel32.h>
 #include <x86.h>
@@ -242,7 +243,7 @@ void ExitProcess(WinApplication* app, x86::CPU& cpu,
     NFS2_USE(app);
     NFS2_USE(uExitCode);
 #ifdef __EMSCRIPTEN__
-    SDL_Log("[process] ExitProcess(%u): terminating translated thread", unsigned(uExitCode));
+    NFS_DIAGNOSTIC(SDL_Log("[process] ExitProcess(%u): terminating translated thread", unsigned(uExitCode)));
 #endif
     win32::Window::postMessage(0, 0x0012, 0, 0);
     cpu.terminate = true;
@@ -487,7 +488,7 @@ DWORD GetFileAttributesA(WinApplication* app, x86::CPU& cpu,
     if (attributes == INVALID_FILE_ATTRIBUTES) SetLastError(app, cpu, error);
     static std::atomic<unsigned> reports{0};
     if (reports.fetch_add(1, std::memory_order_relaxed) < 32)
-        SDL_Log("[files] GetFileAttributesA guest=\"%s\" attributes=0x%x error=%u", lpFileName ? lpFileName : "<null>", attributes, error);
+        NFS_DIAGNOSTIC(SDL_Log("[files] GetFileAttributesA guest=\"%s\" attributes=0x%x error=%u", lpFileName ? lpFileName : "<null>", attributes, error));
     return attributes;
 }
 
@@ -622,7 +623,7 @@ HMODULE GetModuleHandleA(WinApplication* app, x86::CPU& cpu,
     if (auto loaded=app->findLoadedModule(lpModuleName)) return loaded;
     auto handle = app->findLibraryHandle(app->resolveLibrary(lpModuleName));
     if (handle) return handle;
-    SDL_Log("[modules] GetModuleHandleA unavailable module=\"%s\"; returning NULL", lpModuleName);
+    NFS_DIAGNOSTIC(SDL_Log("[modules] GetModuleHandleA unavailable module=\"%s\"; returning NULL", lpModuleName));
     SetLastError(app, cpu, 126);
     return 0;
 }
@@ -670,7 +671,7 @@ FARPROC GetProcAddress(WinApplication* app, x86::CPU& cpu,
     if (!s.first)
     {
         SetLastError(app, cpu, 127);
-        SDL_Log("[modules] GetProcAddress missing export=\"%s\"; returning NULL", name);
+        NFS_DIAGNOSTIC(SDL_Log("[modules] GetProcAddress missing export=\"%s\"; returning NULL", name));
     }
     return s.first;
 }
@@ -867,7 +868,7 @@ HMODULE LoadLibraryA(WinApplication* app, x86::CPU& cpu,
     {
         delete lib;
         SetLastError(app, cpu, 126);
-        SDL_Log("[modules] LoadLibraryA unavailable module=\"%s\"; returning NULL", lpLibFileName);
+        NFS_DIAGNOSTIC(SDL_Log("[modules] LoadLibraryA unavailable module=\"%s\"; returning NULL", lpLibFileName));
         return 0;
     }
 }
@@ -931,7 +932,7 @@ void OutputDebugStringA(WinApplication* app, x86::CPU& cpu,
 {
     NFS2_USE(app);
     NFS2_USE(cpu);
-    SDL_Log("%s", lpOutputString);
+    NFS_DIAGNOSTIC(SDL_Log("%s", lpOutputString));
 }
 
 BOOL PeekConsoleInputA(WinApplication* app, x86::CPU& cpu,
@@ -1348,8 +1349,8 @@ BOOL VirtualProtect(WinApplication* app, x86::CPU& cpu,
     // x86 execution. Do not invent an old protection or modify memory on failure.
     static std::atomic<unsigned> reports{0};
     if (reports.fetch_add(1, std::memory_order_relaxed) < 16)
-        SDL_Log("[memory-api] VirtualProtect address=0x%x size=%u protection=0x%x oldOutput=0x%x error=%u; returning FALSE; no permissions changed",
-            x86::reg32(lpAddress), dwSize, flNewProtect, x86::reg32(lpflOldProtect), error);
+        NFS_DIAGNOSTIC(SDL_Log("[memory-api] VirtualProtect address=0x%x size=%u protection=0x%x oldOutput=0x%x error=%u; returning FALSE; no permissions changed",
+            x86::reg32(lpAddress), dwSize, flNewProtect, x86::reg32(lpflOldProtect), error));
     SetLastError(app, cpu, error);
     return false;
 }

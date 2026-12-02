@@ -1,3 +1,4 @@
+#include <lib/diagnostic_logging.h>
 // Included once by the opt-in MEMFS preview.
 #include "touch_preview_bridge.h"
 #if defined(NFS_NETIPX18B_NATIVE_LOBBY) && defined(NFS_NETIPX16B)
@@ -323,7 +324,7 @@ void placeTiming(win32::WinApplication& app, uint32_t view) {
         const std::array<int, 3> current{int(top), int(bottom), target - int(top)};
         if (current != previous) {
             previous = current;
-            std::fprintf(stderr, "[touch-timing] nativeY=%d,%d dy=%d\n", current[0], current[1], current[2]);
+            NFS_DIAGNOSTIC(std::fprintf(stderr, "[touch-timing] nativeY=%d,%d dy=%d\n", current[0], current[1], current[2]));
         }
     }
     bottom = int(bottom) + target - int(top);
@@ -378,8 +379,8 @@ MinimapLayout::MinimapLayout(win32::WinApplication& game) : app(game) {
             const std::array<float, 5> current{left, top, right, bottom, view.offset};
             if (current != previous) {
                 previous = current;
-                std::fprintf(stderr, "[touch-minimap] native=%g,%g,%g,%g dy=%g\n",
-                             left, top, right, bottom, -view.offset);
+                NFS_DIAGNOSTIC(std::fprintf(stderr, "[touch-minimap] native=%g,%g,%g,%g dy=%g\n",
+                             left, top, right, bottom, -view.offset));
             }
         }
     }

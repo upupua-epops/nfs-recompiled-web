@@ -1,0 +1,137 @@
+# NFS III: Hot Pursuit · NFS Recompiled Web
+
+[English](README.md) · **Español**
+
+Juega en el navegador a **Need for Speed III: Hot Pursuit** para PC (1998). Este port no oficial recompila a WebAssembly la lógica x86 del juego original y renderiza Glide3 mediante WebGL 2. Compílalo localmente con tu propio disco de PC y una descarga independiente de Modern Patch 1.6.1.
+
+![Carrera individual en Hometown, renderizada en Full HD](docs/screenshots/fullhd-race.jpg)
+
+## Qué puedes jugar
+
+- **Full HD por defecto.** Las carreras se renderizan internamente a 1920 × 1080 y la imagen se adapta a la pantalla. Juega con las teclas nativas, con los controles táctiles **Race Instruments** o con un **mando Xbox** configurable con dirección y gatillos analógicos. Consulta las asignaciones, la sensibilidad y la zona muerta en **Options → Controls**. [Controles web](docs/web-controls.md) · [Controles táctiles](docs/race-instruments.md) · [Mando Xbox](docs/xbox-controller.md)
+- **Configura tu catálogo.** Importa de 0 a 80 coches adicionales y reemplazos HD opcionales. En One Player, los coches adicionales empiezan bloqueados. La build genera desafíos según su categoría y su rol civil o policial, y usa los resultados nativos y el historial de carreras. Todos los premios se pueden conseguir con coches originales. En **Game Setup → Garage** se consultan los requisitos y el progreso, con los coches bloqueados y desbloqueados ordenados alfabéticamente. **Results** avisa de los nuevos desbloqueos. IPX aplica las reglas de la sala sin exigir desbloqueos de One Player. [Recompensas](docs/addon-rewards.md) · [Garage](docs/addon-garage.md)
+- **Cinco niveles de tráfico.** Off, Original, Medium, High y Rush Hour se pueden seleccionar en todos los modos disponibles de One Player e IPX, incluido Hot Pursuit. Sus cupos de tráfico son 0, 8, 16, 24 y 40. Selecciona **One Player traffic** antes de pulsar **Start game**, o ajusta **Traffic** en el lobby IPX antes de marcar Ready. [Tráfico y modalidades](docs/r9-integrated-release.md)
+- **Salas IPX dedicadas con voz LiveKit.** Cuando el creador abandona el lobby y el juego reconoce su salida, el primer jugador que permanece recibe sus controles de sala. El servidor dedicado sigue activo. El traspaso se realiza en el lobby. Si **Voice Chat** está habilitado, los jugadores se conectan automáticamente con el micrófono silenciado. El micrófono y la escucha tienen controles independientes. [Migración de sala](docs/net-host-migration-release.md) · [Chat de voz](docs/dedicated-ipx-livekit.md)
+- **Guardados locales.** One Player conserva los guardados nativos compatibles, la configuración, el historial y los premios en el navegador. Para recuperar los datos, usa el mismo perfil de navegador, nombre de host y puerto. Las salas IPX usan almacenamiento temporal. [Cobertura de guardados](docs/modern-glide3-save-coverage.md) · [Persistencia de premios](docs/addon-rewards.md)
+
+| Race Instruments | Hot Pursuit |
+| --- | --- |
+| ![Controles táctiles Race Instruments desde la cabina](docs/screenshots/race-instruments.jpg) | ![Interceptor policial y banda de clavos en Hot Pursuit](docs/screenshots/hot-pursuit.jpg) |
+| **Lobby multijugador** | **Garage** |
+| ![Lobby IPX dedicado con dos jugadores y tráfico Original](docs/screenshots/ipx-lobby.jpg) | ![Garage con un coche adicional bloqueado y el progreso de los desafíos](docs/screenshots/garage.jpg) |
+
+[Notas sobre las capturas](docs/screenshots/README.md)
+
+### Capacidad multijugador
+
+El perfil dedicado admite **16 plazas para jugadores humanos**, además del HOST dedicado. Hot Pursuit admite **hasta 20 vehículos policiales en una carrera**, entre interceptores humanos y policías de IA, con **hasta ocho asignados a un objetivo**. La combinación de roles determina cuántos vehículos de IA entran. Con 16 corredores humanos y sin interceptores humanos, el juego puede añadir 20 policías de IA y 40 coches de tráfico, para un total de **76 vehículos**.
+
+La prueba de Hometown con 76 vehículos llegó a GO y ejercitó los controles y el tráfico con **dos clientes Safari y 14 clientes ligeros de prueba** en loopback. Las builds de producción y diagnóstico pasaron pruebas focalizadas con dos clientes Chromium. El resultado de 16 plazas corresponde a la configuración mixta. Una carrera con 16 navegadores completos y el juego por Internet quedan fuera de la cobertura verificada. [Capacidad y resultados](docs/net-ipx-pursuit-rush-hour.md)
+
+## Compilar y jugar
+
+### 1. Comprueba los requisitos
+
+- **Compilación y servidor:** macOS 26 o posterior en Apple Silicon, o Linux x86-64 con glibc. El binario fijado de LiveKit para Mac requiere macOS 26. El paquete Linux anterior se compiló y arrancó en una VM emulada con Debian 13. Los perfiles de producción y diagnóstico se verificaron en macOS ARM64.
+- **Navegador:** WebGL 2, WebAssembly SIMD y memoria compartida. Se han probado Safari y Chromium de escritorio. El modo táctil está destinado a móviles y tablets con esas capacidades. La cobertura varía según el dispositivo y el navegador.
+- **Herramientas:** Git, curl, CMake 3.20+, Ninja, 7-Zip (`7zz` o `7z`), Python 3.11+, Emscripten **6.0.13** y Capstone **5.0.7**. Hace falta Internet para las descargas iniciales y al menos 12 GiB libres, o unos 20 GiB con las colecciones opcionales completas. La build descarga SDL3 **3.4.2**, Node **24.19.0**, LiveKit Server **1.13.11** y LiveKit Client **2.25.0**. [Validación de compilación](docs/build-from-disc-validation.md)
+
+En macOS, instala las herramientas de línea de comandos de Xcode con `xcode-select --install` si faltan y comprueba que Git funciona. Instala las dependencias del sistema correspondientes a tu plataforma.
+
+```sh
+# macOS with Homebrew
+brew install git curl cmake ninja sevenzip python@3.13
+
+# Debian 13
+sudo apt-get update
+sudo apt-get install git curl ca-certificates cmake ninja-build 7zip python3 python3-venv
+```
+
+```sh
+git clone --branch port-web --single-branch https://github.com/upupua-epops/nfs3-web.git
+cd nfs3-web
+mkdir -p inputs .build-tools
+git clone https://github.com/emscripten-core/emsdk.git .build-tools/emsdk
+```
+
+En macOS:
+
+```sh
+EMSDK_OS=macos EMSDK_PYTHON="$(brew --prefix python@3.13)/bin/python3.13" \
+  .build-tools/emsdk/emsdk install 6.0.13
+.build-tools/emsdk/emsdk activate 6.0.13
+.build-tools/emsdk/python/3.13.3_64bit/bin/python3 -m venv .build-tools/python
+```
+
+En Linux:
+
+```sh
+.build-tools/emsdk/emsdk install 6.0.13
+.build-tools/emsdk/emsdk activate 6.0.13
+python3 -m venv .build-tools/python
+```
+
+En ambas plataformas:
+
+```sh
+.build-tools/python/bin/python -m pip install --no-cache-dir capstone==5.0.7
+```
+
+### 2. Coloca los archivos del juego
+
+| Ruta dentro del clon | Contenido |
+| --- | --- |
+| `inputs/NFS3.iso` | Pista de datos ISO 9660 de tu CD original para Windows, con sectores de 2048 bytes. Se verificó la reedición europea en inglés, español y sueco. El script comprueba los recursos y DLL de EA que extrae. Los discos de consola, las imágenes BIN/CUE y las copias preinstaladas quedan fuera de la receta de compilación. |
+| `inputs/nfs3_modern_patch_v1.6.1.7z` | Archivo oficial de VEG del 28 de octubre de 2016. Renombra la descarga si es necesario. La build comprueba su SHA-256 y la extrae directamente. [Modern Patch 1.6.1](https://veg.by/en/projects/nfs3/) |
+
+### 3. Añade contenido opcional
+
+Puedes dejar `inputs/addons/` vacío. Para instalar paquetes individuales compatibles, coloca cada uno en su propio subdirectorio con un `addon.json` y sus archivos de juego. Los paquetes de coches usan `CAR.VIV`. Un coche nuevo necesita un ID y un número de serie únicos y estables. Un reemplazo HD indica el ID al que sustituye.
+
+Estos importadores de colecciones son opcionales. Sustituye las rutas de ejemplo por las de tus descargas extraídas. Si usas el importador HD, ejecútalo primero porque requiere un destino vacío. Las colecciones revisadas completas incluyen 49 coches adicionales y 38 reemplazos HD. El importador de circuitos incorpora reemplazos visuales de texturas y cielo.
+
+```sh
+python3 -B scripts/prepare-vehicle-addons.py "/path/to/Update_models"
+python3 -B scripts/prepare-new-car-addons.py "/path/to/NFS_CARS_TO_ADD"
+python3 -B scripts/prepare-track-addons.py "/path/to/NFS_TRACKS_UPDATE"
+```
+
+[Formato de coches nuevos](docs/new-car-addons.md) · [Formato de reemplazos HD](docs/vehicle-addons.md) · [Reemplazos de circuitos](docs/track-addons.md) · [Autores y permisos](docs/addon-credits.md)
+
+### 4. Configura los puertos y compila
+
+Edita [production-ports.json](production-ports.json) antes de compilar si necesitas otros puertos. La build valida el archivo y guarda la configuración seleccionada en el paquete. El servicio HTTP de IPX comparte puerto con el relay WebSocket.
+
+| Perfil | One Player TCP | IPX y relay TCP | Control de LiveKit TCP | Media de LiveKit UDP |
+| --- | ---: | ---: | ---: | ---: |
+| Predeterminado | 8001 | 8074 | 7920 | 7922 |
+| Preview | 8016 | 8081 | 7934 | 7936 |
+
+```sh
+./build.sh                # Production, diagnostics disabled
+./build.sh --diagnostics  # Development, with diagnostic logs and capture tools
+```
+
+Añade `--preview` a cualquiera de los comandos para usar puertos separados. Producción conserva registros acotados de errores críticos. La [guía de compilación](docs/production-build.md) explica cómo configurar HTTPS, TURN y un archivo alternativo de puertos.
+
+### 5. Arranca los servicios y juega
+
+Entra en el directorio del paquete que imprime la build, en `build/disc-*/nfs3-<plataforma>/`, y ejecuta:
+
+```sh
+./service verify
+./service start
+./service status
+```
+
+Abre [One Player](http://127.0.0.1:8001/nfs3hp.html) o las [salas IPX dedicadas](http://127.0.0.1:8074/nfs3hp.html). Si cambiaste los puertos, usa las URLs que muestra `./service status`. Elige **Connect Players → Network (IPX)** para crear una partida o unirte. Al terminar, ejecuta `./service stop` desde el mismo paquete. El paquete incluye Node y LiveKit y se puede ejecutar fuera del clon.
+
+El servicio escucha en loopback por defecto. Usa la configuración HTTPS documentada para voz en LAN. Algunos déficits del temporizador de simulación en carrera siguen en investigación. En pantallas táctiles, arrastra hacia abajo desde el borde superior para cerrar la vista expandida. La verificación de ese gesto en Safari móvil sobre hardware físico sigue pendiente. [LAN y voz](docs/dedicated-ipx-livekit.md) · [Simulación y temporización](docs/r9-integrated-release.md)
+
+## Origen, créditos y permisos
+
+- **Juego original:** *Need for Speed III: Hot Pursuit* es un juego de Electronic Arts. Este port es no oficial. Aporta tus propios archivos obtenidos legalmente y mantén en local los paquetes generados con datos del juego salvo que tengas derechos de redistribución.
+- **Proyecto de origen:** el repositorio original `motor-dev/nfs-recompiled`, con commits atribuidos a **TryCatch2022**, aporta la traducción estática de x86 a C++, el runtime x86 virtual y la capa de compatibilidad Win32. **Los colaboradores de `port-web`** desarrollaron el target web para Modern Patch, el renderizador Glide3/WebGL 2, los controles web, IPX dedicado con voz, los addons, las recompensas y la persistencia local. [Proyecto original](https://github.com/motor-dev/nfs-recompiled) · [Fork web](https://github.com/upupua-epops/nfs3-web/tree/port-web)
+- **Modern Patch:** obra de **VEG** y de los colaboradores que acredita el proyecto del parche. Descarga allí el archivo original. [Modern Patch](https://veg.by/en/projects/nfs3/)
+- **Addons:** gracias a **NFSAddons** por alojar modelos HD y coches adicionales. La colección HD incluye el trabajo de **rata_536**. El Datsun 240Z es de **Justin Martin (IH8COPS)**, convertido junto con **Skoti**, con sonido de motor atribuido a **PedroBLR**. El Ferrari F40 es de **Thomas Egelkraut**. Cada descarga puede tener sus propias condiciones. Conserva sus avisos y comprueba los permisos antes de redistribuirla o modificarla. [NFSAddons](https://www.nfsaddons.com/) · [NFS3 HD](https://www.nfsaddons.com/projects/nfshp/245/rata-536-nfs3-hd-stage-2.html) · [Créditos y condiciones de addons](docs/addon-credits.md)
+- **Licencias:** el proyecto original y el fork web carecen actualmente de un archivo de licencia general del repositorio. El aviso de SDL se conserva en el árbol de fuentes. El paquete incluye los avisos de Node.js (MIT y avisos de terceros) y de LiveKit Server y Client (Apache 2.0) en `licenses/`. Sus condiciones corresponden a cada componente. [Aviso de SDL](sdl3/include/SDL3/SDL_copying.h)

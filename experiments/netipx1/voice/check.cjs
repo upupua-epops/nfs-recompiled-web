@@ -130,10 +130,11 @@ function sameOwnerExited(pid) {
     assert.equal(b.voice, 'Voz no disponible');
     assert.equal(b.pids.livekit, null);
     await bothServices();
-    const native = await run(process.execPath, [path.join(root, 'probe-lobby.cjs'), String(settings.roomsPort),
-      path.join(b.logs, 'relay.log'), b.logs], { cwd: root, timeout: 55000 });
+    const native = settings.diagnostics !== false ? await run(process.execPath,
+      [path.join(root, 'probe-lobby.cjs'), String(settings.roomsPort), path.join(b.logs, 'relay.log'), b.logs],
+      { cwd: root, timeout: 55000 }) : null;
     evidence.unavailableAtStartup = { readyMs,
-      mode: b.voice, lobby: JSON.parse(native.stdout), log: b.logs };
+      mode: b.voice, lobby: native ? JSON.parse(native.stdout) : null, log: b.logs };
     await service('stop');
     owned = false;
     for (const pid of [b.pids.relay, b.pids.supervisor])

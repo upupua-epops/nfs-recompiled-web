@@ -136,12 +136,13 @@
 @NFS_GLIDE3_STORAGE_PROFILE_JS@
  'use strict';const previewBuild='@NFS_WEB_BUILD_ID@',storageMode='@NFS_GLIDE3_STORAGE_MODE@';let storageProfile=null;
 // Fixed ring: O(1) append, no 10,000-entry splice per worker message.
-const ring=new Array(10000);let next=0,used=0,dirty=false;
+const diagnostics=@NFS_DIAGNOSTICS_JS@;
+const ring=new Array(diagnostics?10000:32);let next=0,used=0,dirty=false;
 window.previewBootstrap=[];window.previewMilestones=[];
-const detail=new URLSearchParams(location.search).get('diagnostics')==='verbose';
-const graphicsAuditEnabled=new URLSearchParams(location.search).get('graphicsAudit')==='1';
-const cadenceAuditEnabled=new URLSearchParams(location.search).get('stutterAudit')==='1';
-const touchAuditEnabled=new URLSearchParams(location.search).get('touchAudit')==='1';
+const detail=diagnostics && new URLSearchParams(location.search).get('diagnostics')==='verbose';
+const graphicsAuditEnabled=diagnostics && new URLSearchParams(location.search).get('graphicsAudit')==='1';
+const cadenceAuditEnabled=diagnostics && new URLSearchParams(location.search).get('stutterAudit')==='1';
+const touchAuditEnabled=diagnostics && new URLSearchParams(location.search).get('touchAudit')==='1';
 const browserCadence={intervals:0,over33Ms:0,over66Ms:0,maxMs:0,maxEndMonotonicMs:0,
  hist:new Array(65).fill(0),swapsBetweenCallbacks:[0,0,0,0]};
 let previousAnimation=0;
@@ -175,12 +176,15 @@ const diagnosticFailures=new Set();let diagnosticWindow=null;
 let logReceived=0,logBytes=0,domUpdates=0,domMs=0,appendMs=0,diagnosticsReady=false,diagnosticsStopped=false,trafficStorageProbe=false;
 function recent(count=used){const size=Math.min(count,used);return Array.from({length:size},(_,i)=>ring[(next-size+i+ring.length)%ring.length]);}
 Object.defineProperty(window,'previewLog',{get:()=>recent()});
+const criticalRecord = /^\[(?:browser-error|unhandled-rejection|coherence-error|preview-abort|preview-caught|ipx-connect-error|native-error)\]/;
 function record(...args){
+ if(!diagnostics && !criticalRecord.test(String(args[0])))return;
  if(args.length===1 && args[0]==='warning: unsupported syscall: __syscall_mprotect'){
   ++mprotectWindow;if(mprotectTotal++>0)return;
  }
- const began=performance.now();const line=new Date().toISOString()+' '+args.join(' ');
+ const began=performance.now();const line=new Date().toISOString()+' '+(diagnostics?args.join(' '):args.map(x=>String(x).slice(0,2048)).join(' ').slice(0,2048));
  ring[next]=line;next=(next+1)%ring.length;used=Math.min(used+1,ring.length);dirty=true;
+ if(!diagnostics)return;
  if(diagnosticWindow)diagnosticWindow.push(line);
  if(window.previewBootstrap.length<512)window.previewBootstrap.push(line);
  if(/\[(?:preview-abort|browser-error|glide3-missing|glide3-summary|draw-cost|preview-performance|launcher-log-cost)/.test(line)){
@@ -188,7 +192,7 @@ function record(...args){
  }
  ++logReceived;logBytes+=line.length;appendMs+=performance.now()-began;
 }
-setInterval(()=>{if(!dirty)return;const began=performance.now();document.querySelector('#log').textContent=recent(45).join('\n');dirty=false;++domUpdates;domMs+=performance.now()-began;},1000);
+if(diagnostics)setInterval(()=>{if(!dirty)return;const began=performance.now();document.querySelector('#log').textContent=recent(45).join('\n');dirty=false;++domUpdates;domMs+=performance.now()-began;},1000);
 const logDownload=NfsGlide3LogDownload.create({build:previewBuild,record,
  lines:()=>[...window.previewLog,...window.previewBootstrap,...window.previewMilestones],
  evidence:()=>Module.nfsPixelCapture?.captures||[],
@@ -275,8 +279,8 @@ function collectDiagnostics(){
   logReceived=logBytes=domUpdates=domMs=appendMs=mprotectWindow=0;
  }finally{logDownload.remember(diagnosticWindow);diagnosticWindow=null;}
 }
-setInterval(collectDiagnostics,5000);
-const drivingInputAudit=new URLSearchParams(location.search).get('inputAudit')==='1';
+if(diagnostics)setInterval(collectDiagnostics,5000);
+const drivingInputAudit=diagnostics && new URLSearchParams(location.search).get('inputAudit')==='1';
 if(drivingInputAudit){
  const canvas=document.querySelector('#canvas'),keys={ArrowLeft:37,ArrowUp:38,ArrowRight:39,ArrowDown:40};
  for(const type of ['keydown','keyup'])window.addEventListener(type,event=>{
@@ -308,21 +312,29 @@ record('[page-build]',previewBuild,storageMode,navigator.userAgent,'crossOriginI
 window.addEventListener('error',e=>record('[browser-error]',e.message));window.addEventListener('unhandledrejection',e=>record('[unhandled-rejection]',String(e.reason)));
 @NFS_NETIPX1_SCRIPT@
 const loading=bindNfsLoading(document);
-var Module={canvas:document.querySelector('#canvas'),noInitialRun:true,print:record,printErr:record,
+const diagnosticLog=diagnostics?record:null;
+function nativeError(message){
+ if(/^(?:Aborted\b|\[(?:messagebox|glide3-game-route-error|glide3-game-context-failed|graphics)\])/.test(String(message)))
+  record('[native-error]',message);
+}
+var Module={canvas:document.querySelector('#canvas'),noInitialRun:true,
+ print:diagnosticLog??(()=>{}),printErr:diagnosticLog??nativeError,
  setStatus:status=>loading.packageStatus(status),
  onRuntimeInitialized:async()=>{try{
   loading.stage('Starting the game engine…');
-  Module._nfs_touch_audit?.(touchAuditEnabled?1:0);
-  Module._nfs_driving_input_audit?.(drivingInputAudit?1:0);
-  Module._nfs_glide3_graphics_audit?.(graphicsAuditEnabled?1:0);
-  Module._nfs_glide3_cadence_audit?.(cadenceAuditEnabled?1:0);
-  Module._nfs_web_pacing_audit?.(cadenceAuditEnabled?1:0);
-  Module._nfs_web_owner_audit?.(new URLSearchParams(location.search).get('vmOwnerAudit')==='1'?1:0);
-  Module._nfs_glide3_race_witness?.(new URLSearchParams(location.search).get('raceWitness')==='1'?1:0);
-  record('[graphics-audit-mode]',graphicsAuditEnabled?'enabled: aggregated texture events and GL submission state samples; no readbacks':'disabled', 'detailed race witness is separate explicit opt-in');
-  Module._nfs_glide3_diagnostics_detail((detail?1:0)+(new URLSearchParams(location.search).get('imageDiagnostics')==='1'?2:0)+(new URLSearchParams(location.search).get('drawChecks')==='primitive'?4:0)+(new URLSearchParams(location.search).get('clearTrace')==='1'?8:0)+(new URLSearchParams(location.search).get('bridgeMode')==='per-call'?16:0)+(new URLSearchParams(location.search).get('bridgeScope')==='export'?32:0)+(new URLSearchParams(location.search).get('batching')==='off'?64:0)+(new URLSearchParams(location.search).get('stateUpdates')==='full'?128:0)+(new URLSearchParams(location.search).get('ownershipChecks')==='full'?256:0)+(new URLSearchParams(location.search).get('drawTiming')==='full'?512:0));
-  record('[draw-timing]',detail||new URLSearchParams(location.search).get('drawTiming')==='full'?'full diagnostic durations':'sampled durations 1/1024; completion counts exact');
-  record('[diagnostics]',detail?'verbose (explicit opt-in)':'aggregate (default; first states and errors retained)');
+  if(diagnostics){
+   Module._nfs_touch_audit?.(touchAuditEnabled?1:0);
+   Module._nfs_driving_input_audit?.(drivingInputAudit?1:0);
+   Module._nfs_glide3_graphics_audit?.(graphicsAuditEnabled?1:0);
+   Module._nfs_glide3_cadence_audit?.(cadenceAuditEnabled?1:0);
+   Module._nfs_web_pacing_audit?.(cadenceAuditEnabled?1:0);
+   Module._nfs_web_owner_audit?.(new URLSearchParams(location.search).get('vmOwnerAudit')==='1'?1:0);
+   Module._nfs_glide3_race_witness?.(new URLSearchParams(location.search).get('raceWitness')==='1'?1:0);
+   record('[graphics-audit-mode]',graphicsAuditEnabled?'enabled: aggregated texture events and GL submission state samples; no readbacks':'disabled', 'detailed race witness is separate explicit opt-in');
+   Module._nfs_glide3_diagnostics_detail((detail?1:0)+(new URLSearchParams(location.search).get('imageDiagnostics')==='1'?2:0)+(new URLSearchParams(location.search).get('drawChecks')==='primitive'?4:0)+(new URLSearchParams(location.search).get('clearTrace')==='1'?8:0)+(new URLSearchParams(location.search).get('bridgeMode')==='per-call'?16:0)+(new URLSearchParams(location.search).get('bridgeScope')==='export'?32:0)+(new URLSearchParams(location.search).get('batching')==='off'?64:0)+(new URLSearchParams(location.search).get('stateUpdates')==='full'?128:0)+(new URLSearchParams(location.search).get('ownershipChecks')==='full'?256:0)+(new URLSearchParams(location.search).get('drawTiming')==='full'?512:0));
+   record('[draw-timing]',detail||new URLSearchParams(location.search).get('drawTiming')==='full'?'full diagnostic durations':'sampled durations 1/1024; completion counts exact');
+   record('[diagnostics]',detail?'verbose (explicit opt-in)':'aggregate (default; first states and errors retained)');
+  }
   if(!crossOriginIsolated)throw Error('Cross-origin isolation required');
   const response=await fetch('build-info.json',{cache:'no-store'}),info=await response.json();
   if(info.id!==previewBuild||info.storage!==storageMode)throw Error('Preview identity/storage mismatch');
@@ -337,13 +349,19 @@ var Module={canvas:document.querySelector('#canvas'),noInitialRun:true,print:rec
   }
   if(Module._nfs_glide3_preview_capabilities()!==1)throw Error('Real scratch capability context failed; SDL context not yet opened');
   record('[coherence] page/manifest/JS/WASM match; data verified at staging; parent server='+response.headers.get('X-NFS-Build-ID'));
-  Module.nfsPixelCapture=NfsFrameCapture.launcher(Module,{
-   target:'mirror',
-   status:text=>{document.querySelector('#capture-status').textContent=text;},
-   finished:result=>{document.querySelector('#capture').textContent='Capture mirror frame';const c=document.querySelector('#canvas'),r=c.getBoundingClientRect?.();result.display={backing:[c.width,c.height],css:r?[r.width,r.height]:null,devicePixelRatio:window.devicePixelRatio||1};record('[frame-capture-result]',JSON.stringify({status:result.status,complete:result.complete,draws:result.allDraws,events:result.events?.length,error:result.error}));}
-  });
-  document.querySelector('#capture').disabled=false;document.querySelector('#capture-status').textContent='Optional: capture one mirror frame during a race.';
-  if(new URLSearchParams(location.search).get('capture')==='mirror'){Module.nfsPixelCapture.toggle();document.querySelector('#capture').textContent='Cancel capture';record('[frame-capture-auto] mirror; waiting for active racing; one capture only');}
+  if(diagnostics){
+   Module.nfsPixelCapture=NfsFrameCapture.launcher(Module,{
+    target:'mirror',
+    status:text=>{document.querySelector('#capture-status').textContent=text;},
+    finished:result=>{document.querySelector('#capture').textContent='Capture mirror frame';const c=document.querySelector('#canvas'),r=c.getBoundingClientRect?.();result.display={backing:[c.width,c.height],css:r?[r.width,r.height]:null,devicePixelRatio:window.devicePixelRatio||1};record('[frame-capture-result]',JSON.stringify({status:result.status,complete:result.complete,draws:result.allDraws,events:result.events?.length,error:result.error}));}
+   });
+   document.querySelector('#capture').disabled=false;document.querySelector('#capture-status').textContent='Optional: capture one mirror frame during a race.';
+   if(new URLSearchParams(location.search).get('capture')==='mirror'){Module.nfsPixelCapture.toggle();document.querySelector('#capture').textContent='Cancel capture';record('[frame-capture-auto] mirror; waiting for active racing; one capture only');}
+  }else{
+   document.querySelector('#capture').hidden=true;
+   document.querySelector('#capture-status').hidden=true;
+   document.querySelector('#log').hidden=true;
+  }
   storageProfile=createGlide3StorageProfile({Module,document,window,log:record,mode:storageMode,testRoot:new URLSearchParams(location.search).get('storageTestRoot')});
   if(Module._nfs_offline_traffic_level){
    const traffic=document.querySelector('#offline-traffic');
@@ -353,7 +371,7 @@ var Module={canvas:document.querySelector('#canvas'),noInitialRun:true,print:rec
    });
    document.querySelector('#start').addEventListener('click',()=>{traffic.disabled=true;},{once:true});
   }
-  if(info.net4g6d5){
+  if(diagnostics && info.net4g6d5){
    if(!Module._nfs_net4g6d5_snapshot || !Module._nfs_net4g6d5_disable)throw Error('Pause witness exports missing');
    if(new URLSearchParams(location.search).get('pauseWitness')==='off')Module._nfs_net4g6d5_disable();
    else record('[net4g6d5-ready]','passive witnesses, periodic capture');
@@ -365,7 +383,7 @@ var Module={canvas:document.querySelector('#canvas'),noInitialRun:true,print:rec
     if(![0,8,16,24,40].includes(pool)||Module._nfs_ipx17d_set_traffic_pool?.(pool)!==1)throw Error('Unsupported vehicle pool');
     record('[traffic-pool]',String(pool));
    }
-   const room=info.netIpx1.creatorControl ? createIpxRoomControls(Module,document.querySelector('#game-toolbar'),record,
+   const room=info.netIpx1.creatorControl ? createIpxRoomControls(Module,document.querySelector('#game-toolbar'),diagnosticLog,
     info.netIpx1.playerCreatesRoom===true,info.netIpx1.namedRooms===true,info.netIpx1.lobbyTraffic===true,
     info.netIpx1.roomRestart===true,info.netIpx1.nativeRoomJoin===true,
     touchPreview ? bindNfsRoomChoices(window,document,Module.canvas,info.touchLobbyR15===true) : null,
@@ -377,11 +395,12 @@ var Module={canvas:document.querySelector('#canvas'),noInitialRun:true,print:rec
    if(info.netIpx1.sameOrigin)relay.protocol=location.protocol==='https:'?'wss:':'ws:';
    const connection=Promise.resolve().then(async()=>{
     if(relay.pathname==='/netipx1/ipx17b'){
-     const vehicleData=await checkIpxVehicleData(Module,info.vehicleDataSha256,record);
+     const vehicleData=await checkIpxVehicleData(Module,info.vehicleDataSha256,diagnosticLog);
      if(vehicleData)relay.searchParams.set('vehicleData',vehicleData);
     }
-    return connectNetIpx(Module,relay.href,record,room,info.netIpx1.legacyRoomRoster===true,
-     touchPreview&&info.netIpx1.sameOrigin===true);
+    return connectNetIpx(Module,relay.href,diagnosticLog,room,info.netIpx1.legacyRoomRoster===true,
+     touchPreview&&info.netIpx1.sameOrigin===true,
+     info.deployment==='dedicated' ? location.origin.replace(/^http/,'ws') : null);
    });
    if(info.netIpx1.defaultProvider==='IPX'){
     connection.catch(error=>{
@@ -396,7 +415,7 @@ var Module={canvas:document.querySelector('#canvas'),noInitialRun:true,print:rec
   const restored=await storageProfile.initialize(info);
   diagnosticsReady=true;raceVisibility();document.querySelector('#status').textContent=restored?'Ready — '+storageProfile.session():'Local saves blocked — retry by reload or explicitly continue without saving';document.querySelector('#start').disabled=!storageProfile.canStart();loading.ready();
  }catch(e){record('[coherence-error]',e.stack||e);document.querySelector('#status').textContent='Preview verification failed';loading.fail('No se pudo preparar el juego');}},
- onAbort:reason=>{if(!diagnosticsStopped&&trafficStorageProbe)record('[traffic-abort-stack]',new Error().stack);diagnosticsStopped=true;record('[preview-abort]',reason);document.querySelector('#status').textContent='Stopped at explicit failure — download log';loading.fail('The game stopped. You can download the log.');},
+ onAbort:reason=>{if(diagnostics&&!diagnosticsStopped&&trafficStorageProbe)record('[traffic-abort-stack]',new Error().stack);diagnosticsStopped=true;record('[preview-abort]',reason);document.querySelector('#status').textContent='Stopped at explicit failure — download log';loading.fail('The game stopped. You can download the log.');},
  onExit:code=>{diagnosticsStopped=true;record('[preview-exit]',code);document.querySelector('#status').textContent='Exited '+code;}
 };
 const touchPreview=document.body.classList.contains('touch-preview');

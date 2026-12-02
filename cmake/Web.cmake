@@ -22,10 +22,17 @@ if(NOT NFS_FOG_MENU_LAYOUT MATCHES "\"placement\"[ \r\n]*:[ \r\n]*\"advanced-onl
     message(FATAL_ERROR "Use the advanced-only Fog resource overlay; older duplicated-menu staging is not supported")
 endif()
 option(NFS_WEB_DIAGNOSTIC_TESTS "Build worker diagnostics and timer probes" OFF)
+option(NFS_DIAGNOSTICS "Compile diagnostics into the web runtime" ON)
+if(NFS_DIAGNOSTICS)
+    set(NFS_DIAGNOSTICS_JS true)
+else()
+    set(NFS_DIAGNOSTICS_JS false)
+endif()
 option(NFS_WEB_PERFORMANCE "Collect aggregated browser performance counters" ON)
 option(NFS_WEB_STACK_TRACE "Trace the NFS III race-loop call graph without changing guest execution" OFF)
 set(NFS_WEB_FLAVOR "debug" CACHE STRING "Visible build profile")
 option(NFS_GLIDE3_PERSISTENT_STORAGE "Separate Glide3 IDBFS profile; never import Glide2 data" OFF)
+set(NFS_DEDICATED_ROOMS_PORT 8074 CACHE STRING "Port of the packaged dedicated IPX relay")
 option(NFS_GLIDE3_DEDICATED_ENTRY "Link the local dedicated IPX rooms from the persistent Glide3 launcher" OFF)
 if(NFS_GLIDE3_DEDICATED_ENTRY AND (NOT NFS_GLIDE3_PERSISTENT_STORAGE OR NOT NFS_GLIDE3_IPX
                                   OR NOT NFS_WEB_FLAVOR STREQUAL "glide3-fullhd-ipx-main"))
@@ -91,7 +98,7 @@ if(NFS_GLIDE3_IPX)
         set(NFS_NET1_NOTICE "<p>Dedicated IPX rooms. Choose Connect Players → Network (IPX), then Create Game or Games Available.</p><p id='net-ipx-status' hidden role='status'></p>")
     endif()
     if(NFS_GLIDE3_DEDICATED_ENTRY)
-        string(PREPEND NFS_NET1_NOTICE "<p><a href='http://127.0.0.1:8074/nfs3hp.html'>Dedicated IPX rooms</a> · traffic Off by default.</p>")
+        string(PREPEND NFS_NET1_NOTICE "<p><a id='dedicated-ipx-rooms' href='http://127.0.0.1:${NFS_DEDICATED_ROOMS_PORT}/nfs3hp.html'>Dedicated IPX rooms</a> · traffic Off by default.</p>")
     endif()
 endif()
 if(NFS_NET1)
@@ -239,6 +246,7 @@ target_compile_options(nfs_web_platform INTERFACE
     "$<$<CONFIG:Debug>:-O1>" "$<$<CONFIG:Debug>:-g3>"
     "$<$<CONFIG:Debug>:-fno-inline-functions>")
 target_compile_definitions(nfs_web_platform INTERFACE
+    NFS_DIAGNOSTICS=$<BOOL:${NFS_DIAGNOSTICS}>
     "$<$<BOOL:${NFS_WEB_STACK_TRACE}>:NFS_WEB_STACK_TRACE=1>"
     "$<$<BOOL:${NFS_WEB_PERFORMANCE}>:NFS_WEB_PERFORMANCE=1>"
     "$<$<CONFIG:Debug>:NFS_WEB_DIAGNOSTICS=1>")

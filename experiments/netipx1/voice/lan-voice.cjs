@@ -6,9 +6,16 @@ const https = require('node:https');
 const { isIPv4 } = require('node:net');
 const path = require('node:path');
 
-function readLanVoice(file) {
+function readLanVoice(file, configuredPorts = null) {
   if (!file) return null;
   const config = JSON.parse(fs.readFileSync(file, 'utf8'));
+  if (configuredPorts) {
+    for (const key of ['httpsPort', 'turnPort', 'relayStart', 'relayEnd']) {
+      if (config[key] !== undefined && config[key] !== configuredPorts[key])
+        throw Error('Set LAN ports in production-ports.json before compiling');
+      config[key] = configuredPorts[key];
+    }
+  }
   const ports = [config.httpsPort, config.turnPort, config.relayStart, config.relayEnd];
   if (!isIPv4(config.address) || !/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(config.address) ||
       !ports.every(port => Number.isInteger(port) && port >= 1024 && port <= 65535) ||

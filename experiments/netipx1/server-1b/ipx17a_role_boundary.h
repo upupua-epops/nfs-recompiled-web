@@ -1,4 +1,5 @@
 #pragma once
+#include <lib/diagnostic_logging.h>
 
 #include <lib/winapp.h>
 #include <array>
@@ -98,8 +99,8 @@ inline bool lobbyPeerReleaseAlreadyCompleted(win32::WinApplication* app, const x
     if (!row || !lobbyPeers[*row].released) return false;
     auto& peer = lobbyPeers[*row];
     if (!peer.duplicateReported) {
-        std::printf("[voice-room-lobby-release-duplicate] row=%u connections=%u\n", *row,
-                    uint32_t(app->getMemory<uint32_t>(0x7a01e0)));
+        NFS_DIAGNOSTIC(std::printf("[voice-room-lobby-release-duplicate] row=%u connections=%u\n", *row,
+                    uint32_t(app->getMemory<uint32_t>(0x7a01e0))));
         peer.duplicateReported = true;
     }
     return true;
@@ -127,11 +128,11 @@ inline void observeLobbyRelease(win32::WinApplication* app, const x86::CPU& cpu,
         !win32::MemMap::containsRange(record, ipx16b::peerRecordSize))
         return;
     --remaining;
-    std::printf("[voice-room-lobby-release] site=%06x row=%u connections=%u attached=%u live=%u\n",
+    NFS_DIAGNOSTIC(std::printf("[voice-room-lobby-release] site=%06x row=%u connections=%u attached=%u live=%u\n",
                 site, (record - ipx16b::peerRecords) / ipx16b::peerRecordSize,
                 uint32_t(app->getMemory<uint32_t>(0x7a01e0)),
                 uint32_t(app->getMemory<uint32_t>(record + 16)),
-                uint32_t(app->getMemory<uint32_t>(record + 36)));
+                uint32_t(app->getMemory<uint32_t>(record + 36))));
 }
 
 inline unsigned lobbyPlayerRows(win32::WinApplication* app) {
@@ -186,9 +187,9 @@ inline void observePublishedLobbyAddresses(win32::WinApplication* app, unsigned 
         const auto byte = [app, record](uint32_t offset) {
             return unsigned(app->getMemory<uint8_t>(record + 0x34 + offset));
         };
-        std::printf("[ipx17a-lobby-address] machine=%u node=%02x%02x%02x%02x%02x%02x port=%04x\n",
+        NFS_DIAGNOSTIC(std::printf("[ipx17a-lobby-address] machine=%u node=%02x%02x%02x%02x%02x%02x port=%04x\n",
                     machine, byte(4), byte(5), byte(6), byte(7), byte(8), byte(9),
-                    (byte(10) << 8) | byte(11));
+                    (byte(10) << 8) | byte(11)));
     }
 }
 
@@ -278,12 +279,12 @@ inline void separateLobbySlots(win32::WinApplication* app) {
                     ipx16b::ninthRosterSlots * 2);
 #endif
     std::memset(&app->getMemory<void>(ipx16b::rosterNames), 0, ipx16b::nameSize);
-    std::printf("[ipx17a-dedicated-roster] machines=%u players=%u localMachine=0 "
+    NFS_DIAGNOSTIC(std::printf("[ipx17a-dedicated-roster] machines=%u players=%u localMachine=0 "
                 "slot0Machine=%u slot1Machine=%u\n", count, count - 1,
-                unsigned(playerSlots[0]), unsigned(playerSlots[1]));
+                unsigned(playerSlots[0]), unsigned(playerSlots[1])));
     if (wide && count >= 10 && playerSlots[count - 2] == count - 1)
-        std::printf("[ipx17b-last-row] pc=4a684a machines=%u players=%u lastMachine=%u\n",
-                    count, count - 1, unsigned(playerSlots[count - 2]));
+        NFS_DIAGNOSTIC(std::printf("[ipx17b-last-row] pc=4a684a machines=%u players=%u lastMachine=%u\n",
+                    count, count - 1, unsigned(playerSlots[count - 2])));
 }
 
 inline bool lobbyPeersReady(win32::WinApplication* app) {
@@ -338,8 +339,8 @@ inline bool discardStaleLobbyProfile(win32::WinApplication* app, const x86::CPU&
         app->getMemory<uint32_t>(ipx16b::peerPointers + machine * 4) == cpu.eax;
     if (!valid) {
         static unsigned reports = 0;
-        if (reports++ < 32) std::printf("[lobby-profile-stale] row=%u machine=%u peer=%x\n",
-                                      row, machine, uint32_t(cpu.eax));
+        if (reports++ < 32) NFS_DIAGNOSTIC(std::printf("[lobby-profile-stale] row=%u machine=%u peer=%x\n",
+                                      row, machine, uint32_t(cpu.eax)));
     }
     return !valid;
 }
@@ -385,10 +386,10 @@ inline void observePeerRetirement(win32::WinApplication* app, const x86::CPU& cp
     if (!machine || machine >= app->getMemory<uint16_t>(machineCountAddress)) return;
     const uint32_t record = app->getMemory<uint32_t>(ipx16b::peerPointers + 4 * machine);
     if (!record || !win32::MemMap::containsRange(record, ipx16b::peerRecordSize)) return;
-    std::printf("[ipx17a-native-retirement] pc=%06x machine=%u gate=%u peerState=%u peerStatus=%u connections=%u\n",
+    NFS_DIAGNOSTIC(std::printf("[ipx17a-native-retirement] pc=%06x machine=%u gate=%u peerState=%u peerStatus=%u connections=%u\n",
                 pc, machine, unsigned(app->getMemory<uint16_t>(ipx16b::gates + 2 * machine)),
                 uint32_t(app->getMemory<uint32_t>(record + 16)), uint32_t(app->getMemory<uint32_t>(record + 36)),
-                uint32_t(app->getMemory<uint32_t>(0x7a01e0)));
+                uint32_t(app->getMemory<uint32_t>(0x7a01e0))));
 }
 
 struct ViewScope {
@@ -418,12 +419,12 @@ inline bool useGenericRaceSpeech(win32::WinApplication* app, const x86::CPU& cpu
 inline void observeCreate(win32::WinApplication* app, uint32_t pc) {
     const unsigned localMachine = app->getMemory<uint16_t>(0x7a2278);
     const unsigned slotZeroMachine = app->getMemory<uint16_t>(0x7a227a);
-    std::printf("[ipx17a-create] pc=%06x mode=%u topology=%u count=%u "
+    NFS_DIAGNOSTIC(std::printf("[ipx17a-create] pc=%06x mode=%u topology=%u count=%u "
                 "rosterType=%u localMachine=%u slot0Machine=%u requestedCapacity=%u firstNameByte=%u\n",
                 pc, unsigned(app->getMemory<uint32_t>(0x7a22e0)), unsigned(app->getMemory<uint32_t>(0x7a22e4)),
                 unsigned(app->getMemory<uint16_t>(0x7a2276)), unsigned(app->getMemory<uint8_t>(0x7a2214)),
                 localMachine, slotZeroMachine, unsigned(app->getMemory<uint32_t>(0x7a046c)),
-                unsigned(app->getMemory<uint8_t>(ipx16b::rosterNames)));
+                unsigned(app->getMemory<uint8_t>(ipx16b::rosterNames))));
 }
 
 inline bool observeHostedParkingPoint(win32::WinApplication* app) {
@@ -436,10 +437,10 @@ inline bool observeHostedParkingPoint(win32::WinApplication* app) {
         const auto assigned = app->getMemory<uint16_t>(slotMapAddress(app) + 2 * slot);
         mapped += assigned < ipx16b::machines;
         localSlots += assigned == machine;
-        std::printf("[ipx17a-roster] slot=%u machine=%u\n", slot, unsigned(assigned));
+        NFS_DIAGNOSTIC(std::printf("[ipx17a-roster] slot=%u machine=%u\n", slot, unsigned(assigned)));
     }
-    std::printf("[ipx17a-role-boundary] transportMachine=%u mappedSlots=%u localSlots=%u\n",
-                unsigned(machine), mapped, localSlots);
+    NFS_DIAGNOSTIC(std::printf("[ipx17a-role-boundary] transportMachine=%u mappedSlots=%u localSlots=%u\n",
+                unsigned(machine), mapped, localSlots));
     return mapped == 0 && localSlots == 0 && app->getMemory<uint8_t>(0x7a2214) == 1 &&
            app->getMemory<uint8_t>(ipx16b::rosterNames) == 0;
 }

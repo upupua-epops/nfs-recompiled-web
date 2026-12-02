@@ -1,4 +1,5 @@
 #pragma once
+#include <lib/diagnostic_logging.h>
 
 #include "ipx17d_traffic_layout.h"
 
@@ -181,8 +182,8 @@ inline bool keepDedicatedOpponentOption(win32::WinApplication* app, const x86::C
         return false;
     static unsigned reports = 0;
     if (reports++ < 4)
-        std::printf("[ipx17a-opponents-retained] pc=44bfb1 machine=%u wire=0 applied=0\n",
-                    unsigned(app->getMemory<uint16_t>(0x7a2278)));
+        NFS_DIAGNOSTIC(std::printf("[ipx17a-opponents-retained] pc=44bfb1 machine=%u wire=0 applied=0\n",
+                    unsigned(app->getMemory<uint16_t>(0x7a2278))));
     return true;
 }
 
@@ -197,10 +198,10 @@ inline void observeOpponentOption(win32::WinApplication* app, const x86::CPU& cp
         return;
     if (reports++ >= 64)
         return;
-    std::printf("[ipx17a-opponents] pc=%x ms=%.3f machine=%u current=%u next=%u wire=%u mode=%u configMode=%u\n",
+    NFS_DIAGNOSTIC(std::printf("[ipx17a-opponents] pc=%x ms=%.3f machine=%u current=%u next=%u wire=%u mode=%u configMode=%u\n",
                 pc, emscripten_get_now(), unsigned(app->getMemory<uint16_t>(0x7a2278)), current, next,
                 unsigned(app->getMemory<uint8_t>(0x79f908)), uint32_t(app->getMemory<uint32_t>(0x6fd3b0)),
-                uint32_t(app->getMemory<uint32_t>(0x6fd3b8)));
+                uint32_t(app->getMemory<uint32_t>(0x6fd3b8))));
 }
 
 inline uint32_t clientRoleOperand(win32::WinApplication* app, const x86::CPU& cpu) {
@@ -220,10 +221,10 @@ inline void observeClientCredit(win32::WinApplication* app, const x86::CPU& cpu)
         return;
     if (!raceRoster(app, cpu).players || app->getMemory<uint16_t>(0x7a22da))
         return;
-    std::printf("[ipx17a-safari-credit] pc=4c663b at=%.3f machine=%u row=%u credit=%u tick=%u\n",
+    NFS_DIAGNOSTIC(std::printf("[ipx17a-safari-credit] pc=4c663b at=%.3f machine=%u row=%u credit=%u tick=%u\n",
                 emscripten_get_now(), unsigned(app->getMemory<uint16_t>(0x7a2278)),
                 uint32_t(app->getMemory<uint32_t>(0x6fd4f4)), credit,
-                uint32_t(app->getMemory<uint32_t>(0x7d3684)));
+                uint32_t(app->getMemory<uint32_t>(0x7d3684))));
 }
 #endif
 
@@ -234,23 +235,23 @@ inline void traceRaceConfiguration(win32::WinApplication* app, const x86::CPU& c
     constexpr uint32_t configs = ipx17d::liveConfig;
     const unsigned humans = app->getMemory<uint32_t>(0x6fd514);
     const unsigned cars = app->getMemory<uint32_t>(0x6fd510);
-    std::printf("[ipx17a-race-config] pc=%06x machine=%u machines=%u humans=%u cars=%u localRow=%d\n",
+    NFS_DIAGNOSTIC(std::printf("[ipx17a-race-config] pc=%06x machine=%u machines=%u humans=%u cars=%u localRow=%d\n",
                 pc, unsigned(app->getMemory<uint16_t>(0x7a2278)),
                 unsigned(app->getMemory<uint16_t>(0x7a2276)), humans, cars,
-                int32_t(app->getMemory<uint32_t>(0x6fd4f4)));
+                int32_t(app->getMemory<uint32_t>(0x6fd4f4))));
 #if defined(NFS_GLIDE3_TOUCH_PREVIEW) || defined(NFS_NETIPX_TOUCH_ROOM_AI)
-    if (pc == 0x473e9f) std::printf("[touch-room-loading] machine=%u humans=%u rivals=%u traffic=%u opponent=%u\n",
+    if (pc == 0x473e9f) NFS_DIAGNOSTIC(std::printf("[touch-room-loading] machine=%u humans=%u rivals=%u traffic=%u opponent=%u\n",
         unsigned(app->getMemory<uint16_t>(0x7a2278)), humans, uint32_t(app->getMemory<uint32_t>(0x6fd520)),
-        uint32_t(app->getMemory<uint32_t>(0x6fd528)), uint32_t(app->getMemory<uint32_t>(0x6fd4d4)));
+        uint32_t(app->getMemory<uint32_t>(0x6fd528)), uint32_t(app->getMemory<uint32_t>(0x6fd4d4))));
 #endif
     for (unsigned row = 0; row < roster.players; ++row) {
         char name[12]{};
         const uint32_t config = configs + 108 * row;
         for (unsigned ch = 0; ch < 11; ++ch)
             name[ch] = app->getMemory<char>(config + 0x34 + ch);
-        std::printf("[ipx17a-race-row] row=%u machine=%u name=%s car=%u\n", row,
+        NFS_DIAGNOSTIC(std::printf("[ipx17a-race-row] row=%u machine=%u name=%s car=%u\n", row,
                     unsigned(roster.machineByRow[row]), name,
-                    uint32_t(app->getMemory<uint32_t>(config + 0x14)));
+                    uint32_t(app->getMemory<uint32_t>(config + 0x14))));
     }
 }
 

@@ -227,6 +227,20 @@ La preview requiere libres 8016/8081 y 7934/7936; comprueba el estado de cualqui
 servicio anterior antes de arrancar y no detengas el operativo para liberar esos
 puertos. No reutilices el mismo `storageTestRoot` para dos clientes persistentes.
 
+## Controles táctiles Race Instruments
+
+En móvil o tablet, **Touch controls** permite usar la detección automática,
+mostrar u ocultar los mandos. En carrera, desliza el pulgar por la guía ovalada
+para girar y usa los pedales de la derecha. **R** recupera el coche cuando
+el juego lo permite. **Horn** corresponde al corredor. **Police Lights**
+inicia la persecución y **Spike Strip** despliega la banda con un interceptor.
+El volumen del juego está arriba, junto a **R** y la cámara. En IPX, el
+micrófono y la escucha de LiveKit tienen mandos independientes.
+
+**Expand game** está en la barra debajo del juego. Para cerrar la vista
+expandida, arrastra hacia abajo desde el borde superior. Consulta
+[los controles y su validación](docs/race-instruments.md).
+
 ## Comprobaciones y aislamiento
 
 `./service verify` coteja los hashes del paquete completo. Los manifiestos

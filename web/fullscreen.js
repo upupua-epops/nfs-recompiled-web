@@ -1,9 +1,9 @@
 // Presentation only: never resize the backing canvas or call SDL/GL fullscreen.
-function createNfsFullscreen({window: win, document: doc, root, stage, canvas, button, message, log, iconOnly = false}) {
+function createNfsFullscreen({window: win, document: doc, root, stage, canvas, button, message, log, touchMode = false}) {
   const supported = doc.fullscreenEnabled === true &&
     typeof root.requestFullscreen === 'function' && typeof doc.exitFullscreen === 'function';
   button.disabled = !supported;
-  if (iconOnly) button.hidden = !supported;
+  if (touchMode) button.hidden = !supported;
   button.setAttribute('aria-pressed', 'false');
   if (!supported) {
     message.textContent = 'Standard fullscreen is unavailable. Play in the window.';
@@ -12,6 +12,7 @@ function createNfsFullscreen({window: win, document: doc, root, stage, canvas, b
   }
 
   const held = new Map();
+  let swipe;
   let active = false, pending = false, savedStyle, resizeEvents = 0, escapeDown = false;
   function snapshot() {
     const box = canvas.getBoundingClientRect();
@@ -23,8 +24,11 @@ function createNfsFullscreen({window: win, document: doc, root, stage, canvas, b
   function report(reason) { log('[fullscreen] ' + JSON.stringify({reason, ...snapshot()})); }
   function controls() {
     const foreign = doc.fullscreenElement && doc.fullscreenElement !== root;
-    button.disabled = pending || !!foreign;
-    if (!iconOnly) button.textContent = pending ? 'Changing fullscreen…' : active ? 'Exit fullscreen' : 'Enter fullscreen';
+    // Touch entry is in the launcher, outside the fullscreen surface.
+    if (touchMode) button.hidden = active;
+    button.disabled = pending || !!foreign || (touchMode && active);
+    button.textContent = pending ? 'Changing fullscreen…'
+      : touchMode ? 'Expand game' : active ? 'Exit fullscreen' : 'Enter fullscreen';
     button.setAttribute('aria-pressed', String(active));
   }
   function focusGame() {
@@ -56,6 +60,7 @@ function createNfsFullscreen({window: win, document: doc, root, stage, canvas, b
     if (next !== active) {
       releaseHeld(next ? 'enter-fullscreen' : 'leave-fullscreen');
       active = next;
+      swipe = undefined;
       if (active) {
         savedStyle = {width: canvas.style.width, height: canvas.style.height};
         fit();
@@ -65,7 +70,7 @@ function createNfsFullscreen({window: win, document: doc, root, stage, canvas, b
         savedStyle = undefined;
       }
       message.textContent = active
-        ? iconOnly ? 'Use the browser or system controls to exit fullscreen.'
+        ? touchMode ? 'Swipe down from the top to exit fullscreen.'
           : 'Fullscreen. Escape exits through the browser. Launcher controls remain above the game.'
         : 'Windowed. Click Focus game if the controls do not respond.';
       focusGame();
@@ -80,6 +85,9 @@ function createNfsFullscreen({window: win, document: doc, root, stage, canvas, b
   button.addEventListener('click', event => {
     if (!event.isTrusted) { log('[fullscreen] Ignored programmatic click; a user click is required.'); return; }
     if (pending || button.disabled) return;
+    requestFullscreenChange();
+  });
+  function requestFullscreenChange() {
     pending = true;
     controls();
     let request;
@@ -92,7 +100,29 @@ function createNfsFullscreen({window: win, document: doc, root, stage, canvas, b
     Promise.resolve(request).catch(failure).finally(() => {
       pending = false; changed();
     });
-  });
+  }
+  if (touchMode) {
+    root.addEventListener('pointerdown', event => {
+      if (!active || pending || !event.isTrusted || event.pointerType !== 'touch') return;
+      // Leave all controls and multi-touch driving on their usual input paths.
+      if (!event.isPrimary) { swipe = undefined; return; }
+      const atTop = event.clientY - root.getBoundingClientRect().top <= 44;
+      if (atTop && (event.target === canvas || event.target === root))
+        swipe = {id: event.pointerId, x: event.clientX, y: event.clientY};
+    }, {passive: true});
+    root.addEventListener('pointercancel', event => {
+      if (swipe?.id === event.pointerId) swipe = undefined;
+    });
+    root.addEventListener('pointerup', event => {
+      if (!event.isTrusted || swipe?.id !== event.pointerId) return;
+      const dy = event.clientY - swipe.y, dx = event.clientX - swipe.x;
+      swipe = undefined;
+      if (active && !pending && dy >= 80 && Math.abs(dx) <= dy / 2) {
+        log('[fullscreen] Exiting on downward touch gesture.');
+        requestFullscreenChange();
+      }
+    });
+  }
   doc.addEventListener('fullscreenchange', changed);
   doc.addEventListener('fullscreenerror', event => {
     if (pending || event.target === root) failure('fullscreenerror event');

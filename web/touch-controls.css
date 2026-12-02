@@ -16,16 +16,9 @@ body.touch-preview { display: flex; flex-direction: column; margin: .25rem auto;
 #game-shell:fullscreen #game-surface { justify-content: center; height: 100%; }
 #game-shell:fullscreen #game-picture { width: max-content; max-width: 100%; }
 #game-surface:fullscreen { justify-content: center; background: #000; }
+.touch-preview #game-surface:fullscreen { touch-action: none; }
 #game-surface:fullscreen #game-picture { width: max-content; max-width: 100%; }
 #game-surface:fullscreen canvas { max-width: none; max-height: none; }
-#expand-game {
-  position: absolute; z-index: 4; right: var(--touch-right); bottom: var(--touch-bottom);
-  width: 2.2rem; height: 2.2rem; display: grid; place-items: center; padding: .38rem;
-  border: 1px solid #e9f4ffda; border-radius: .45rem; color: #fff; background: #152331ed;
-  -webkit-tap-highlight-color: transparent;
-}
-#expand-game svg { width: 100%; height: 100%; }
-#expand-game[hidden], #game-surface:fullscreen #expand-game { display: none; }
 #game-loading {
   position: absolute; inset: 0; z-index: 3; display: grid; place-content: center; text-align: center;
   padding: 1rem; background: radial-gradient(ellipse at 50% 75%, #28404e, #131b24 67%);
@@ -45,6 +38,17 @@ body.touch-preview { display: flex; flex-direction: column; margin: .25rem auto;
   --touch-bottom: max(.55rem, env(safe-area-inset-bottom));
   --touch-stick-bottom: var(--touch-bottom);
   --touch-size: clamp(30px, 7.6vw, 52px);
+  --instrument-ink: #e3ebf2;
+  --instrument-face: rgb(32 47 64 / 43%);
+  --instrument-highlight: rgb(211 222 231 / 84%);
+  --instrument-shadow: #161b22;
+  --instrument-edge: #121721;
+  --instrument-active: #ffe066;
+  --instrument-pressed: rgb(16 24 37 / 71%);
+  --instrument-bevel: inset 1px 1px var(--instrument-highlight),
+    inset -1px -1px var(--instrument-shadow), 0 0 0 1px var(--instrument-edge);
+  --instrument-bevel-pressed: inset 1px 1px var(--instrument-shadow),
+    inset -1px -1px var(--instrument-highlight), 0 0 0 1px var(--instrument-edge);
 }
 #game-stage.touch-pursuit #game-picture { --touch-top: max(17%, env(safe-area-inset-top)); }
 #game-stage.touch-interceptor #game-picture { --touch-stick-bottom: calc(var(--touch-bottom) + 6%); }
@@ -70,11 +74,6 @@ body.touch-preview { display: flex; flex-direction: column; margin: .25rem auto;
   border: 1px solid #f3f8ffb3; border-radius: 99px; color: #fff; background: #111e2a73;
   box-shadow: 0 1px 5px #0009;
 }
-.touch-stick svg {
-  width: .85rem; height: .85rem; fill: none; stroke: currentColor; stroke-width: 2;
-  stroke-linecap: round; stroke-linejoin: round; pointer-events: none;
-}
-.touch-stick svg:last-child { transform: rotate(180deg); }
 .touch-thumb {
   position: absolute; left: calc(50% + var(--direction, 0) * 31%); top: 50%;
   box-sizing: border-box; width: calc(var(--touch-size) * .72); height: calc(var(--touch-size) * .72);
@@ -88,8 +87,6 @@ body.touch-preview { display: flex; flex-direction: column; margin: .25rem auto;
   display: grid; grid-template-columns: repeat(2, var(--touch-size)) auto auto; align-items: end;
   justify-items: end; justify-content: end;
 }
-#game-stage.touch-driving #expand-game { right: max(17.5%, var(--touch-right)); }
-#game-stage.touch-racing #expand-game { right: calc(var(--touch-right) + var(--touch-size) * 4.5 + 1.2rem); }
 [data-touch="horn"], [data-touch="pursuit"] { grid-column: 2; grid-row: 2; align-self: start; }
 [data-touch="handbrake"] { grid-column: 3; grid-row: 1; justify-self: center; }
 /* The pursuit indicator moves the map down. Keep the lever above the
@@ -101,54 +98,75 @@ body.touch-preview { display: flex; flex-direction: column; margin: .25rem auto;
 [data-touch="brake"] { grid-column: 3; grid-row: 2; }
 [data-touch="accelerator"] { grid-column: 4; grid-row: 2; }
 [data-touch] {
+  position: relative; pointer-events: auto; display: grid; place-items: center;
+  width: var(--touch-size); height: var(--touch-size); padding: 0;
+  color: var(--instrument-ink); border: 0; background: transparent;
   touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
-  pointer-events: auto; box-sizing: border-box; display: grid; place-items: center; padding: 0;
-  width: var(--touch-size); height: var(--touch-size);
-  color: #fff; background: #111e2a73; border: 1px solid #f3f8ffb3; border-radius: 50%;
-  box-shadow: 0 1px 5px #0009, inset 0 0 0 1px #0004;
-  -webkit-tap-highlight-color: transparent;
+  box-sizing: border-box; -webkit-tap-highlight-color: transparent;
 }
+[data-touch]:focus-visible { outline: 1px solid var(--instrument-highlight); outline-offset: -1px; }
+[data-touch]:not(.touch-pedal)::before {
+  content: ""; position: absolute; inset: min(5px, 10%); border-radius: 3px; pointer-events: none;
+  background: linear-gradient(rgb(157 173 194 / 12%), transparent 47%, rgb(5 13 21 / 32%)), var(--instrument-face);
+  box-shadow: var(--instrument-bevel);
+}
+[data-touch] svg, [data-touch="music"] span { position: relative; pointer-events: none; }
 [data-touch] svg {
-  width: 58%; height: 58%; pointer-events: none; fill: none; stroke: currentColor;
-  stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 1px 2px #000);
+  width: 58%; height: 58%; fill: none; stroke: currentColor;
+  stroke-width: 2; stroke-linecap: square; stroke-linejoin: round;
+  filter: drop-shadow(0 1px 1px #000);
 }
-[data-touch][data-pressed], [data-touch="music"]:active, .touch-voice [data-touch]:active {
-  color: #13202c; background: #eff8ff; border-color: #fff; box-shadow: 0 0 0 2px #131d29;
+[data-touch]:not(.touch-pedal):is([data-pressed], :active):not([aria-disabled="true"])::before {
+  background: linear-gradient(var(--instrument-active), var(--instrument-active))
+    center 3px / 12px 2px no-repeat, var(--instrument-pressed);
+  box-shadow: var(--instrument-bevel-pressed);
 }
-[data-touch][data-pressed] svg { filter: none; }
-.touch-voice [data-touch], [data-touch="music"] { position: relative; }
+[data-touch]:not(.touch-pedal):is([data-pressed], :active):not([aria-disabled="true"]) svg {
+  translate: 0 1px;
+}
+[data-touch][aria-disabled="true"] { color: #8a97a5; }
+[data-touch][aria-disabled="true"]::before {
+  background: rgb(17 28 42 / 68%);
+  box-shadow: inset 1px 1px #8a97a5, inset -1px -1px #18202a, 0 0 0 1px var(--instrument-edge);
+}
 [data-touch][data-muted]::after {
-  position: absolute; top: 49%; left: 17%; width: 66%; height: 3px;
-  content: ""; background: #ff544e; box-shadow: 0 0 2px #210400;
-  border-radius: 2px; transform: rotate(-44deg); pointer-events: none;
+  content: ""; position: absolute; top: calc(50% - 1px); left: 22%; width: 56%; height: 2px;
+  background: #e89892; box-shadow: 0 1px 1px #190d10;
+  transform: rotate(-44deg); pointer-events: none;
 }
-.touch-voice [aria-disabled="true"] { color: #ced7df; }
-[data-touch="music"][data-level]:not([data-muted]) svg { display: none; }
-[data-touch="music"][data-muted] span:not([hidden]) {
-  position: absolute; bottom: 0; right: 0; padding: 0 .15em;
-  border-radius: .2rem; color: #fff; background: #152331;
+[data-touch][aria-disabled="true"][data-muted]::after { background: #8a97a5; }
+/* Keep the transient percentage in the same slot as the volume glyph. */
+[data-touch="music"][data-level] svg, [data-touch="music"][data-level]::after { display: none; }
+[data-touch="music"] span { font: 700 12px system-ui; text-shadow: 0 1px 1px #000; }
+[data-touch="music"] span[hidden] { display: none; }
+
+[data-touch] svg.touch-instrument { width: 65%; height: 60%; opacity: .91; }
+[data-touch="pursuit"]:is([data-pressed], :active) svg.touch-instrument {
+  filter: brightness(1.65) saturate(1.4) drop-shadow(0 1px 1px #000);
+  opacity: 1;
 }
-[data-touch="music"] span { font-weight: 700; font-size: clamp(.62rem, 1.8vw, .93rem); }
-[data-touch="accelerator"], [data-touch="brake"] {
-  background: transparent; border: 0; box-shadow: none;
+
+[data-touch="accelerator"] { width: calc(var(--touch-size) * .81); height: calc(var(--touch-size) * 1.63); }
+[data-touch="brake"] { width: calc(var(--touch-size) * 1.32); height: calc(var(--touch-size) * .94); }
+.touch-pedal svg { width: calc(100% - 4px); height: calc(100% - 4px); }
+.pedal-face { fill: var(--pedal-fill, var(--instrument-face)); stroke: var(--instrument-edge); stroke-width: 1.8; }
+.pedal-highlight, .pedal-shadow, .pedal-ribs, .pedal-active {
+  stroke-width: 1.25; stroke-linecap: round;
 }
-[data-touch="accelerator"] {
-  color: #c3f7dc; width: calc(var(--touch-size) * .81); height: calc(var(--touch-size) * 1.63);
-  --pedal-fill: #0c372b79;
+.pedal-highlight { stroke: var(--pedal-light, var(--instrument-highlight)); }
+.pedal-shadow { stroke: var(--pedal-dark, var(--instrument-shadow)); }
+.pedal-ribs { stroke: #b0bdc9; filter: drop-shadow(0 1px #101721); }
+.pedal-active { stroke: var(--instrument-active); stroke-width: 2; opacity: var(--pedal-feedback, 0); }
+/* The symbols are instanced with SVG use. State reaches their paths through
+   inherited properties on the instance. */
+.touch-pedal[data-pressed] {
+  --pedal-fill: var(--instrument-pressed);
+  --pedal-light: var(--instrument-shadow);
+  --pedal-dark: var(--instrument-highlight);
+  --pedal-feedback: 1;
 }
-[data-touch="brake"] {
-  color: #ffded0; width: calc(var(--touch-size) * 1.32); height: calc(var(--touch-size) * .94);
-  --pedal-fill: #432c237a;
-}
-[data-touch="accelerator"] svg, [data-touch="brake"] svg { width: 100%; height: 100%; }
-[data-touch="accelerator"] svg { transform: rotate(8deg); }
-.pedal-face { fill: var(--pedal-fill); }
-[data-touch="accelerator"][data-pressed], [data-touch="brake"][data-pressed] {
-  color: #15222a; --pedal-fill: #f2ffffed; background: transparent; box-shadow: none;
-}
-[data-touch="accelerator"][data-pressed] svg, [data-touch="brake"][data-pressed] svg {
-  filter: drop-shadow(0 0 3px #fff);
-}
+.touch-pedal[data-pressed] svg { translate: 0 1px; }
+
 #native-name {
   position: absolute; z-index: 2; box-sizing: border-box; min-height: 24px;
   border: 1px solid #c6e4ff; border-radius: .2rem; color: #fff; background: #152334;

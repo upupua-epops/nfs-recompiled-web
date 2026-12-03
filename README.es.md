@@ -128,6 +128,34 @@ Abre [One Player](http://127.0.0.1:8001/nfs3hp.html) o las [salas IPX dedicadas]
 
 El servicio escucha en loopback por defecto. Usa la configuración HTTPS documentada para voz en LAN. Algunos déficits del temporizador de simulación en carrera siguen en investigación. En pantallas táctiles, arrastra hacia abajo desde el borde superior para cerrar la vista expandida. La verificación de ese gesto en Safari móvil sobre hardware físico sigue pendiente. [LAN y voz](docs/dedicated-ipx-livekit.md) · [Simulación y temporización](docs/r9-integrated-release.md)
 
+## Genera una imagen Docker privada para Ubuntu
+
+Con Docker Engine y Buildx disponibles, coloca los archivos originales y las colecciones opcionales en `inputs/` como se indica arriba. La build reúne One Player, IPX, el HOST dedicado, el relay y LiveKit en una imagen Linux amd64. Apple Silicon necesita un entorno de compilación Linux compatible con amd64. Producción desactiva la captura diagnóstica por defecto.
+
+```sh
+./build.sh --docker
+./scripts/export-docker.sh nfs-recompiled:local build/nfs3-portable
+scp -r build/nfs3-portable user@ubuntu-host:~/
+```
+
+Para compilar una imagen de diagnóstico con una etiqueta local independiente, ejecuta:
+
+```sh
+NFS_DOCKER_IMAGE=nfs-recompiled:diagnostics ./build.sh --docker --diagnostics
+```
+
+En el host Ubuntu x86-64, instala Docker Engine con Compose, Python 3 y OpenSSL. Sustituye la IP de ejemplo por la IPv4 del host.
+
+```sh
+cd ~/nfs3-portable
+sha256sum -c SHA256SUMS
+gzip -dc nfs-recompiled-linux-amd64.tar.gz | docker image load
+./docker/configure.sh 192.168.1.42
+docker compose up -d
+```
+
+Confía en `deployment/ca.pem` desde tus dispositivos cliente. Con el puerto HTTPS predeterminado, abre `https://192.168.1.42:8083/play/` para One Player o `https://192.168.1.42:8083/nfs3hp.html` para IPX. Mantén la imagen y el archivo exportado en privado. La guía explica los puertos, los certificados, WebRTC, TURN y la operación de los servicios. [Guía de despliegue con Docker](docs/docker-deployment.es.md)
+
 ## Origen, créditos y permisos
 
 - **Juego original:** *Need for Speed III: Hot Pursuit* es un juego de Electronic Arts. Este port es no oficial. Aporta tus propios archivos obtenidos legalmente y mantén en local los paquetes generados con datos del juego salvo que tengas derechos de redistribución.

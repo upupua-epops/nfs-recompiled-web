@@ -21,7 +21,9 @@ const maxEndpoints = Number(process.env.NFS_IPX_TEST_CAPACITY ?? 2);
 if (!Number.isInteger(port) || port < 1024 || port > 65535)
   throw Error('Expected an unprivileged test port');
 const origin = `http://127.0.0.1:${port}`;
-const lan = readLanVoice(process.env.NFS_VOICE_LAN_CONFIG, JSON.parse(process.env.NFS_VOICE_LAN_PORTS ?? 'null'));
+const containerMainPort = Number(process.env.NFS_VOICE_INTERNAL_MAIN_PORT) || null;
+const lan = readLanVoice(process.env.NFS_VOICE_LAN_CONFIG, JSON.parse(process.env.NFS_VOICE_LAN_PORTS ?? 'null'),
+  containerMainPort !== null);
 const allowNode = process.env.NFS_IPX_TEST_ALLOW_NODE === '1';
 const manualPreview = process.env.NFS_IPX_TEST_MANUAL_PREVIEW === '1';
 const diagnostics = process.env.NET_IPX_DIAGNOSTICS !== '0';
@@ -241,7 +243,7 @@ async function main() {
   let gateway;
   try {
     if (lan) gateway = await startLanVoiceGateway(lan, relay.server, origin,
-      Number(process.env.NFS_VOICE_INTERNAL_SIGNAL_PORT));
+      Number(process.env.NFS_VOICE_INTERNAL_SIGNAL_PORT), containerMainPort);
   } catch (error) {
     await relay.close();
     throw error;

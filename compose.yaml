@@ -1,0 +1,30 @@
+services:
+  nfs3:
+    image: ${NFS_DOCKER_IMAGE:-nfs-recompiled:local}
+    platform: linux/amd64
+    pull_policy: never
+    # LiveKit announces a host IPv4 address. Direct port binding keeps the
+    # TURN allocation range and ICE candidate ports stable under Ubuntu.
+    network_mode: host
+    user: "${NFS_DOCKER_UID:-10001}:${NFS_DOCKER_GID:-10001}"
+    environment:
+      NFS_DOCKER_PROFILE: ${NFS_DOCKER_PROFILE:-production}
+      NFS_DOCKER_PORTS_FILE: /etc/nfs3/production-ports.json
+    volumes:
+      - ./deployment:/etc/nfs3:ro
+    init: true
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:mode=1777,size=128m
+      - /opt/nfs3/run:uid=${NFS_DOCKER_UID:-10001},gid=${NFS_DOCKER_GID:-10001},mode=0700,size=512m
+    stop_grace_period: 35s
+    restart: unless-stopped
+    logging:
+      driver: local
+      options:
+        max-size: "8m"
+        max-file: "3"

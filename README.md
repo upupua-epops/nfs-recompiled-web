@@ -128,6 +128,34 @@ Open [One Player](http://127.0.0.1:8001/nfs3hp.html) or [Dedicated IPX rooms](ht
 
 The default service listens on loopback. Use the documented HTTPS setup for LAN voice. Some in-race simulation timing deficits remain under investigation. The expanded view closes with a downward swipe from the top edge on touch screens. Physical mobile Safari validation of that gesture is pending. [LAN and voice](docs/dedicated-ipx-livekit.md) · [Timing findings](docs/r9-integrated-release.md)
 
+## Build a private Docker image for Ubuntu
+
+With Docker Engine and Buildx available, put your original files and optional collections in `inputs/` as described above. The build packages One Player, IPX, the dedicated HOST, the relay and LiveKit into one Linux amd64 image. Apple Silicon requires an amd64-capable Linux builder. Production disables diagnostic capture by default.
+
+```sh
+./build.sh --docker
+./scripts/export-docker.sh nfs-recompiled:local build/nfs3-portable
+scp -r build/nfs3-portable user@ubuntu-host:~/
+```
+
+To build a diagnostic image under a separate local tag, run:
+
+```sh
+NFS_DOCKER_IMAGE=nfs-recompiled:diagnostics ./build.sh --docker --diagnostics
+```
+
+On the Ubuntu x86-64 host, install Docker Engine with Compose, Python 3 and OpenSSL. Replace the example IP with the host's IPv4 address.
+
+```sh
+cd ~/nfs3-portable
+sha256sum -c SHA256SUMS
+gzip -dc nfs-recompiled-linux-amd64.tar.gz | docker image load
+./docker/configure.sh 192.168.1.42
+docker compose up -d
+```
+
+Trust `deployment/ca.pem` on your client devices. With the default HTTPS port, open `https://192.168.1.42:8083/play/` for One Player or `https://192.168.1.42:8083/nfs3hp.html` for IPX. Keep the image and archive private. The deployment guide covers custom ports, certificates, WebRTC, TURN and service operation. [Docker deployment guide](docs/docker-deployment.md)
+
 ## Origins, credits and permissions
 
 - **Original game:** *Need for Speed III: Hot Pursuit* is an Electronic Arts game. This is an unofficial port. Supply your own legally obtained game files and keep generated packages containing game data local unless you have redistribution rights.

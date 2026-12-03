@@ -4,9 +4,10 @@ const fs = require('node:fs');
 const http = require('node:http');
 const https = require('node:https');
 const { isIPv4 } = require('node:net');
+const { networkInterfaces } = require('node:os');
 const path = require('node:path');
 
-function readLanVoice(file, configuredPorts = null) {
+function readLanVoice(file, configuredPorts = null, container = false) {
   if (!file) return null;
   const config = JSON.parse(fs.readFileSync(file, 'utf8'));
   if (configuredPorts) {
@@ -17,7 +18,10 @@ function readLanVoice(file, configuredPorts = null) {
     }
   }
   const ports = [config.httpsPort, config.turnPort, config.relayStart, config.relayEnd];
-  if (!isIPv4(config.address) || !/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(config.address) ||
+  const ownsAddress = () => Object.values(networkInterfaces()).flat().some(interfaceAddress =>
+    interfaceAddress.address === config.address && !interfaceAddress.internal);
+  const privateAddress = /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(config.address);
+  if (!isIPv4(config.address) || !(container ? ownsAddress() : privateAddress) ||
       !ports.every(port => Number.isInteger(port) && port >= 1024 && port <= 65535) ||
       config.relayEnd < config.relayStart || config.relayEnd - config.relayStart > 127 ||
       config.httpsPort === config.turnPort ||
@@ -25,7 +29,11 @@ function readLanVoice(file, configuredPorts = null) {
       ![config.certificate, config.key].every(name => typeof name === 'string' &&
         path.isAbsolute(name) && fs.statSync(name).isFile()))
     throw Error('Invalid dedicated LAN voice settings');
-  return {...config, origin: `https://${config.address}:${config.httpsPort}`};
+  const hostname = container ? config.hostname ?? config.address : config.address;
+  if (typeof hostname !== 'string' || hostname.length > 253 ||
+      !(isIPv4(hostname) || /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(hostname)))
+    throw Error('Use an IPv4 address or DNS name for HTTPS');
+  return {...config, origin: `https://${hostname.toLowerCase()}:${config.httpsPort}`};
 }
 
 function livekitRtc(udp, lan) {
@@ -44,7 +52,7 @@ function livekitRtc(udp, lan) {
   ];
 }
 
-async function startLanVoiceGateway(lan, relay, loopbackOrigin, livekitPort) {
+async function startLanVoiceGateway(lan, relay, loopbackOrigin, livekitPort, mainPort = null) {
   if (!Number.isInteger(livekitPort) || livekitPort < 1024 || livekitPort > 65535)
     throw Error('Invalid local LiveKit signaling port');
   const base = '/room-voice';
@@ -57,15 +65,32 @@ async function startLanVoiceGateway(lan, relay, loopbackOrigin, livekitPort) {
   if (!request || !upgrade || relay.listenerCount('request') !== 1 || relay.listenerCount('upgrade') !== 1)
     throw Error('Unexpected dedicated relay handlers');
   const sockets = new Set();
-  function route(req, res) {
-    if (!isValidation(req)) return request(req, res);
-    if (req.headers.origin && !knownOrigin.includes(req.headers.origin)) return res.writeHead(403).end();
-    const proxy = http.request({host: '127.0.0.1', port: livekitPort, path: target(req), headers: req.headers}, upstream => {
+  function forward(req, res, port, upstreamPath) {
+    const proxy = http.request({host: '127.0.0.1', port, path: upstreamPath, method: req.method, headers: req.headers}, upstream => {
       res.writeHead(upstream.statusCode, upstream.headers);
+      upstream.on('error', () => res.destroy());
       upstream.pipe(res);
     });
-    proxy.on('error', () => res.writeHead(503).end());
+    proxy.on('error', () => {
+      if (!res.headersSent && !res.destroyed) res.writeHead(503).end();
+      else res.destroy();
+    });
+    res.on('close', () => proxy.destroy());
     proxy.end();
+  }
+  function route(req, res) {
+    const pathname = req.url.split('?', 1)[0];
+    if (mainPort && req.socket.encrypted) {
+      if (pathname === '/' || pathname === '/play')
+        return res.writeHead(307, {Location: '/play/' + req.url.slice(pathname.length)}).end();
+      if (pathname.startsWith('/play/')) {
+        if (!['GET', 'HEAD'].includes(req.method)) return res.writeHead(405).end();
+        return forward(req, res, mainPort, req.url);
+      }
+    }
+    if (!isValidation(req)) return request(req, res);
+    if (req.headers.origin && !knownOrigin.includes(req.headers.origin)) return res.writeHead(403).end();
+    forward(req, res, livekitPort, target(req));
   }
   function routeUpgrade(req, socket, head) {
     if (!isSignal(req)) return upgrade(req, socket, head);

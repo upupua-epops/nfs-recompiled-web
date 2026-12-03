@@ -1,0 +1,27 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+root="$PWD"
+profile=${1:?Missing Docker profile}
+diagnostics=${2:?Missing Docker diagnostics setting}
+image=${NFS_DOCKER_IMAGE:-nfs-recompiled:local}
+jobs=${NFS_BUILD_JOBS:-4}
+[[ "$jobs" =~ ^[1-9][0-9]*$ ]] || { echo 'NFS_BUILD_JOBS must be a positive integer.' >&2; exit 2; }
+command -v docker >/dev/null || { echo 'Docker CLI and Buildx are required for --docker.' >&2; exit 1; }
+docker buildx version >/dev/null
+
+# Supply authentic Git history through a separate local context. The main
+# context excludes .git and the builder overlays the current source on it.
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/nfs-docker-source.XXXXXX")
+trap 'rm -rf -- "$scratch"' EXIT
+git clone --depth 1 --no-local --no-checkout "$root" "$scratch/repository"
+[[ $(git rev-parse HEAD) == $(git -C "$scratch/repository" rev-parse HEAD) ]]
+git -C "$scratch/repository" remote remove origin
+cp "${NFS_PORTS_FILE:-$root/production-ports.json}" "$scratch/ports.json"
+
+docker buildx build --platform linux/amd64 --load --tag "$image" \
+    --build-context "nfsrevision=$scratch" \
+    --build-arg "NFS_DOCKER_PROFILE=$profile" \
+    --build-arg "NFS_DOCKER_DIAGNOSTICS=$diagnostics" \
+    --build-arg "NFS_DOCKER_JOBS=$jobs" "$root"
+printf 'Private image loaded locally: %s (linux/amd64)\n' "$image"

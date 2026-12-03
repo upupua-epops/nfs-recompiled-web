@@ -7,5 +7,7 @@ build
 /build/
 /inputs/
 /.build-tools/
+/.env
+/deployment/
 .DS_Store
 __pycache__/

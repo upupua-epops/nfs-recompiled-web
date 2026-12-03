@@ -1,0 +1,16 @@
+.git
+.build-tools
+build
+local
+**/__pycache__
+**/.DS_Store
+**/.env
+**/.env.*
+**/*.key
+**/*.pem
+**/*.p12
+**/*.pfx
+**/deployment.json
+**/livekit.yaml
+**/voice.json
+deployment

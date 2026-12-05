@@ -2,12 +2,14 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 let code=fs.readFileSync('experiments/modern-glide3/game_preview.html','utf8').split('<script>')[1].split('</script>')[0];
 code=code.replace('@NFS_NETIPX1_SCRIPT@','');
-for(const [key,value] of Object.entries({NFS_WEB_BUILD_ID:'fixture',NFS_GLIDE3_STORAGE_MODE:'isolated-IDBFS-glide3',NFS_GLIDE3_STORAGE_SCRIPTS:fs.readFileSync('web/fog-state.js','utf8'),NFS_GLIDE3_STORAGE_PROFILE_JS:fs.readFileSync('experiments/modern-glide3/storage_profile.js','utf8'),NFS_LOG_DOWNLOAD_JS:fs.readFileSync('experiments/modern-glide3/log_download.js','utf8'),NFS_FRAME_CAPTURE_JS:fs.readFileSync('experiments/modern-glide3/frame_capture.js','utf8'),NFS_WEB_FULLSCREEN_JS:fs.readFileSync('web/fullscreen.js','utf8')}))code=code.replaceAll('@'+key+'@',value);
+for(const [key,value] of Object.entries({NFS_WEB_BUILD_ID:'fixture',NFS_WEB_PLAYER_JS:fs.readFileSync('web/player-controls.js','utf8'),NFS_WEB_CRITICAL_RECORD_JS:'',NFS_DIAGNOSTICS_JS:'true',NFS_WEB_MENU_MOUSE_JS:'',NFS_WEB_TOUCH_JS:'',NFS_WEB_TOUCH_LAUNCHER_JS:'',NFS_WEB_XBOX_JS:'',NFS_GLIDE3_STORAGE_MODE:'isolated-IDBFS-glide3',NFS_GLIDE3_STORAGE_SCRIPTS:fs.readFileSync('web/fog-state.js','utf8'),NFS_GLIDE3_STORAGE_PROFILE_JS:fs.readFileSync('experiments/modern-glide3/storage_profile.js','utf8'),NFS_LOG_DOWNLOAD_JS:fs.readFileSync('experiments/modern-glide3/log_download.js','utf8'),NFS_FRAME_CAPTURE_JS:fs.readFileSync('experiments/modern-glide3/frame_capture.js','utf8'),NFS_WEB_FULLSCREEN_JS:fs.readFileSync('web/fullscreen.js','utf8')}))code=code.replaceAll('@'+key+'@',value);
 async function run({restore=true,search='',manifestRoot='/nfs3-glide3-user',ipx=false}={}){
  const nodes={},calls=[],roots=[],events={};let resolveRestore,entered;
  const waiting=new Promise(r=>resolveRestore=r),initializing=new Promise(r=>entered=r);let state='restoring';
- const context={navigator:{userAgent:'Node fixture'},URLSearchParams,location:{search},crossOriginIsolated:true,performance,setTimeout(){},setInterval(){},
-  addEventListener:(name,fn)=>{events[name]=fn;},document:{visibilityState:'visible',addEventListener(){},getElementById:id=>context.document.querySelector('#'+id),querySelector:id=>nodes[id]??={disabled:true,hidden:true,textContent:'',width:640,height:480,focus(){},setAttribute(){},addEventListener(){}}},
+ const context={bindNfsNativeName:()=>({pointer:()=>false}),bindNfsMenuMouse(){},bindNfsTouch(){},
+  bindNfsLoading:()=>({stage(){},ready(){},start(){},fail(){},packageStatus(){}}),
+  navigator:{userAgent:'Node fixture'},URL,URLSearchParams,location:{href:'http://127.0.0.1:8025/nfs3hp.html',search},crossOriginIsolated:true,performance,setTimeout(){},setInterval(){},
+  addEventListener:(name,fn)=>{events[name]=fn;},document:{body:{classList:{contains:()=>false}},visibilityState:'visible',addEventListener(){},getElementById:id=>context.document.querySelector('#'+id),querySelector:id=>nodes[id]??={disabled:true,hidden:true,textContent:'',width:640,height:480,focus(){},setAttribute(){},addEventListener(){}}},
   fetch:async()=>({json:async()=>({id:'fixture',storage:'isolated-IDBFS-glide3',storageRoot:manifestRoot,artifacts:{},netIpx1:ipx?{defaultProvider:'IPX',url:'ws://127.0.0.1:8016/netipx1/ipx2'}:null}),headers:{get(){return 'unchanged';}}})};
  context.window=context;vm.createContext(context);vm.runInContext(code,context);
  const Module=context.Module;Module.FS={root:{mount:{type:{},mounts:[]}},mkdirTree(){}};Module.IDBFS={};

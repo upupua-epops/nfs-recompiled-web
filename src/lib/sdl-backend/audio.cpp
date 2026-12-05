@@ -19,7 +19,7 @@ namespace {
 std::atomic<int> gameVolume{100};
 }
 extern "C" EMSCRIPTEN_KEEPALIVE bool nfs_touch_game_volume(int percent) {
-    if (percent < 0 || percent > 100 || percent % 20 != 0) return false;
+    if (percent < 0 || percent > 100) return false;
     gameVolume.store(percent, std::memory_order_relaxed);
     return true;
 }

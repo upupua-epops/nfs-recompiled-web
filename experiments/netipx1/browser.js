@@ -124,7 +124,7 @@ function connectNetIpx(module, url, log, room = null, legacyRoomRoster = false, 
 
 function createIpxRoomControls(module, toolbar, log, playerCreatesRoom = false, namedRooms = false,
                                lobbyTraffic = false, roomRestart = false, nativeJoin = false, choices = null,
-                               nativeLists = false) {
+                               nativeLists = false, productionUi = false) {
   const voice = namedRooms && typeof createIpxLobbyVoice === 'function'
     ? createIpxLobbyVoice(module, toolbar, log, Boolean(choices), choices?.voicePanel) : null;
   module.nfsLobbyVoice = voice;
@@ -142,10 +142,11 @@ function createIpxRoomControls(module, toolbar, log, playerCreatesRoom = false, 
   }
   const trafficRequest = 41, trafficResult = 57, trafficState = 58;
   let trafficLevel, pendingTraffic;
-  const panel = document.createElement('fieldset');
+  const nativePlayerUi = productionUi && nativeJoin && nativeSettings && playerCreatesRoom;
+  const panel = document.createElement(nativePlayerUi ? 'div' : 'fieldset');
+  if (nativePlayerUi) panel.id = 'player-room-actions';
   panel.hidden = true;
-  panel.innerHTML = `<legend>Race room</legend>
-    <button type="button" id="room-create" hidden>Create</button>
+  panel.innerHTML = `${nativePlayerUi ? '' : '<legend>Race room</legend><button type="button" id="room-create" hidden>Create</button>'}
     ${nativeSettings ? '' : `<label>Track <select id="room-track"><option value="0">Hometown</option><option value="1">Track 2</option></select></label>
     <label>Mode <select id="room-mode"><option value="0">Single Race</option><option value="3">Hot Pursuit</option></select></label>
     <button type="button" id="room-start">Start race</button>`}
@@ -154,7 +155,7 @@ function createIpxRoomControls(module, toolbar, log, playerCreatesRoom = false, 
     <span id="room-status" role="status"></span>`;
   toolbar.append(panel);
   const track = panel.querySelector('#room-track'), mode = panel.querySelector('#room-mode');
-  const create = panel.querySelector('#room-create');
+  const create = nativePlayerUi ? document.createElement('button') : panel.querySelector('#room-create');
   const nameDialog = namedRooms && !nativeSettings ? document.createElement('dialog') : null;
   if (nameDialog) {
     nameDialog.id = 'room-name-dialog';
@@ -212,6 +213,10 @@ function createIpxRoomControls(module, toolbar, log, playerCreatesRoom = false, 
   const start = panel.querySelector('#room-start'), status = panel.querySelector('#room-status');
   const end = panel.querySelector('#room-end');
   const returnButton = panel.querySelector('#room-return');
+  function updateRoomStatus(message, diagnosticsOnly = false) {
+    status.textContent = nativePlayerUi && diagnosticsOnly ? '' : message;
+    if (nativePlayerUi) panel.hidden = end.hidden && returnButton.hidden && !status.textContent;
+  }
   const returnOp = 10;
   let send, timer, endTimeout, serial = 0, lastStatus = 0, transportState = 0;
   let pendingCreate, assignedCreate;
@@ -254,13 +259,14 @@ function createIpxRoomControls(module, toolbar, log, playerCreatesRoom = false, 
         if (attempt) module._nfs_ipx17d_cancel_created_room(attempt);
         return;
       }
+      if (nativePlayerUi) updateRoomStatus('');
       const raw = new Uint8Array(12);
       const data = new DataView(raw.buffer);
       [first, second, third].forEach((word, index) => data.setUint32(index * 4, word, true));
       const end = raw.indexOf(0);
       const name = String.fromCharCode(...raw.subarray(0, end < 0 ? raw.length : end)).trim();
       if (!/^[A-Za-z0-9][A-Za-z0-9 _-]{0,10}$/.test(name)) {
-        status.textContent = 'Choose a room name with up to 11 letters or digits.';
+        updateRoomStatus('Choose a room name with up to 11 letters or digits.');
         if (attempt) module._nfs_ipx17d_cancel_created_room(attempt);
         return;
       }
@@ -355,10 +361,10 @@ function createIpxRoomControls(module, toolbar, log, playerCreatesRoom = false, 
             pendingTraffic = undefined;
             if (bytes[4] === (0x80 | value)) choiceSound();
           }
-          status.textContent = bytes[4] & 0x80 ? 'Traffic setting accepted.'
+          updateRoomStatus(bytes[4] & 0x80 ? 'Traffic setting accepted.'
             : bytes[4] === 1 ? 'Only the room creator can change traffic.'
             : bytes[4] === 2 ? 'Waiting for the dedicated host to confirm traffic.'
-            : 'That traffic setting is unavailable.';
+            : 'That traffic setting is unavailable.', Boolean(bytes[4] & 0x80) || bytes[4] === 2);
           log?.('[ipx-lobby-traffic-result]', 'result=' + bytes[4]);
           return;
         }
@@ -369,8 +375,8 @@ function createIpxRoomControls(module, toolbar, log, playerCreatesRoom = false, 
           return;
         }
         if ((bytes[2] >= 48 && bytes[2] <= 55) || (nativeLists && bytes[2] === 59)) {
-          status.textContent = bytes[4] & 0x80 ? 'Race setting accepted.'
-            : bytes[4] === 1 ? 'Only the room creator can do this.' : 'That setting is unavailable in this mode.';
+          updateRoomStatus(bytes[4] & 0x80 ? 'Race setting accepted.'
+            : bytes[4] === 1 ? 'Only the room creator can do this.' : 'That setting is unavailable in this mode.', Boolean(bytes[4] & 0x80));
           return;
         }
       }
@@ -378,8 +384,8 @@ function createIpxRoomControls(module, toolbar, log, playerCreatesRoom = false, 
         module._nfs_ipx_directory_cancel_creation?.();
         if (pendingCreate?.id === bytes[3]) cancelCreate();
         create.disabled = false;
-        status.textContent = bytes[4] === 1 ? 'Choose a room name with up to 11 letters or digits.'
-          : 'That room name is in use or the room limit was reached.';
+        updateRoomStatus(bytes[4] === 1 ? 'Choose a room name with up to 11 letters or digits.'
+          : 'That room name is in use or all rooms are occupied. Try another name or try again in a moment.');
         return;
       }
       if (namedRooms && (bytes.length === 11 || bytes.length === 27) && bytes[2] === 24) {
@@ -395,7 +401,7 @@ function createIpxRoomControls(module, toolbar, log, playerCreatesRoom = false, 
             ...pending, node: formatNode(node), roomId: formatNode(bytes.subarray(11)), first, last,
           };
         } else module._nfs_ipx17d_select_room(first, last);
-        status.textContent = 'Joining the created room.';
+        updateRoomStatus('Joining the created room.', true);
         log?.('[room-create-ready]', formatNode(node));
         return;
       }
@@ -415,7 +421,7 @@ function createIpxRoomControls(module, toolbar, log, playerCreatesRoom = false, 
         return;
       }
       if (roomRestart && bytes.length === 5 && bytes[2] === 24 && racing) {
-        status.textContent = bytes[4] === 5 ? 'Restarting the race.' : 'Restart is unavailable.';
+        updateRoomStatus(bytes[4] === 5 ? 'Restarting the race.' : 'Restart is unavailable.', bytes[4] === 5);
         log?.('[ipx18b-room-restart]', 'result=' + bytes[4]);
         return;
       }
@@ -433,6 +439,10 @@ function createIpxRoomControls(module, toolbar, log, playerCreatesRoom = false, 
       if (playerCreatesRoom && bytes.length === 5 && bytes[2] === 22 && bytes[3] === 0) {
         choices?.close();
         const state = bytes[4];
+        // Idle replies repeat while a player is in the room browser.
+        // Retain an actionable failure until the next attempt.
+        if (nativePlayerUi && state === 0 && !transportState && !lastStatus && !racing) return;
+        const createFailed = state === 0 && Boolean(pendingCreate || assignedCreate) && !lastStatus;
         if (lobbyTraffic && state === 0 && trafficLevel !== undefined) {
           trafficLevel = undefined;
           module._nfs_ipx18b_lobby_traffic(0);
@@ -455,8 +465,9 @@ function createIpxRoomControls(module, toolbar, log, playerCreatesRoom = false, 
         if (roomRestart) module._nfs_ipx18b_restart_owner(0);
         setSettingsAvailability(false, false);
         if (nativeSettings) module._nfs_ipx18b_lobby_status(0);
-        status.textContent = state === 0 ? 'No race room.' :
-          state === 1 ? 'Starting the dedicated host.' : 'Join the race room through Games Available.';
+        if (createFailed) updateRoomStatus('Could not create the room. Try again.');
+        else updateRoomStatus(state === 0 ? 'No race room.' :
+          state === 1 ? 'Starting the dedicated host.' : 'Join the race room through Games Available.', true);
         lastStatus = 0;
         return;
       }
@@ -470,7 +481,7 @@ function createIpxRoomControls(module, toolbar, log, playerCreatesRoom = false, 
           if (roomRestart) module._nfs_ipx18b_restart_owner(Number(!end.hidden));
           setSettingsAvailability(false, false);
           if (nativeSettings) module._nfs_ipx18b_lobby_status(0);
-          status.textContent = 'Race started.';
+          updateRoomStatus('Race started.', true);
         } else if (!playerCreatesRoom) {
           clearInterval(timer);
           panel.hidden = true;
@@ -490,24 +501,24 @@ function createIpxRoomControls(module, toolbar, log, playerCreatesRoom = false, 
           choices.startNote.textContent = result === 10 ? invalidRacePopulation : '';
           choices.startNote.hidden = result !== 10;
         }
-        panel.hidden = !playerCreatesRoom && (result === 0 || result === 3);
+        if (!nativePlayerUi) panel.hidden = !playerCreatesRoom && (result === 0 || result === 3);
         create.hidden = true;
         setSettingsAvailability(creatorStatus(result), result === 4);
         if (nativeSettings && !racing) module._nfs_ipx18b_lobby_status(result);
         if (result !== lastStatus) {
-          status.textContent = interceptorRequired || (result === 10 ? invalidRacePopulation : result === 0 ? 'Join the race room through Games Available.' : result === 1 ? 'Only the room creator can change settings.'
-            : result === 4 ? 'Ready to start.' : 'Waiting for players to be ready.');
+          updateRoomStatus(interceptorRequired || (result === 10 ? invalidRacePopulation : result === 0 ? 'Join the race room through Games Available.' : result === 1 ? 'Only the room creator can change settings.'
+            : result === 4 ? 'Ready to start.' : 'Waiting for players to be ready.'), !interceptorRequired && result !== 10);
           lastStatus = result;
         }
         return;
       }
       if (!(result & 0x80)) {
-        status.textContent = interceptorRequired || (result === 0 ? 'Join the room first.' : result === 1 ? 'Only the room creator can do this.'
-          : result === 6 ? 'These race settings are unavailable in this preview.' : 'Wait for all players to be ready.');
+        updateRoomStatus(interceptorRequired || (result === 0 ? 'Join the room first.' : result === 1 ? 'Only the room creator can do this.'
+          : result === 6 ? 'These race settings are unavailable in this mode.' : 'Wait for all players to be ready.'));
         return;
       }
       const setting = bytes[2] === 18 ? 'mode' : 'track';
-      status.textContent = `Race ${setting} accepted.`;
+      updateRoomStatus(`Race ${setting} accepted.`, true);
       log?.('[ipx17a-room-result]', `op=${bytes[2] - 16} id=${bytes[3]} selected=${result & 0x7f}`);
     },
   close() {

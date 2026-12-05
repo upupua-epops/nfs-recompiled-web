@@ -1,8 +1,8 @@
-// Exercise the production aggregate collector with controlled snapshot results.
+// Exercise the diagnostic aggregate collector with controlled snapshot results.
 // No browser, game, WASM or storage database is opened.
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
 const text=fs.readFileSync('experiments/modern-glide3/game_preview.html','utf8');
-const first=text.indexOf('function collectDiagnostics(){'),last=text.indexOf('setInterval(collectDiagnostics,5000);',first);
+const first=text.indexOf('function collectDiagnostics(){'),last=text.indexOf('if(diagnostics)setInterval(collectDiagnostics,5000);',first);
 assert(first>=0 && last>first);const collector=text.slice(first,last);
 let calls=0,state=1,payload={atMonotonicMs:100};const rows=[];
 const c={diagnosticsReady:true,diagnosticsStopped:false,diagnosticWindow:null,graphicsAuditEnabled:true,lastGraphicsAt:null,

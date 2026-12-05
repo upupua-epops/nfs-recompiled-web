@@ -18,6 +18,36 @@ def sha256(path):
         return file_digest(stream, "sha256").hexdigest()
 
 
+def compact_host_method_registration(source):
+    # Keep the guest entries and their order. Compiling thousands of expanded
+    # std::string constructions in one WASM function costs seconds and
+    # temporary gigabytes during dedicated HOST startup.
+    lines = source.splitlines(keepends=True)
+    registrations = [i for i, line in enumerate(lines) if line.lstrip().startswith('registerMethod(')]
+    if not registrations or registrations != list(range(registrations[0], registrations[-1] + 1)):
+        raise ValueError('Expected one consecutive HOST method registration block')
+    first, last = registrations[0], registrations[-1] + 1
+    row = re.compile(r'    registerMethod\((0x[0-9a-f]+), \{("[^"\n]+"), (&[^\n]+)\}\);\n')
+    table = []
+    for line in lines[first:last]:
+        entry = row.fullmatch(line)
+        if entry is None:
+            raise ValueError(f'Unexpected generated HOST method registration: {line.strip()}')
+        address, name, callback = entry.groups()
+        table.append(f'        {{{address}, {name}, {callback}}},\n')
+    return ''.join(lines[:first] + [
+        '    static constexpr struct {\n',
+        '        x86::reg32 address;\n',
+        '        const char* name;\n',
+        '        win32::MethodPtr callback;\n',
+        '    } methods[] = {\n',
+        *table,
+        '    };\n',
+        '    for (const auto& entry : methods)\n',
+        '        registerMethod(entry.address, {entry.name, entry.callback});\n',
+    ] + lines[last:])
+
+
 def pe_reader(path):
     image = path.read_bytes()
     pe, = struct.unpack_from("<I", image, 60)
@@ -2150,6 +2180,11 @@ def main():
         extra = '{ nullptr, car_catalogue::sectionBase, car_catalogue::sectionSize }'
         constructor.write_text('#include <lib/car_catalogue.h>\n' + source.replace(end,
             '{ nullptr, ipx17d::arenaBase, ipx17d::arenaSize }, ' + extra + ' })'))
+    if args.ipx17b:
+        # Traffic/audio profiles can replace the constructor translation unit.
+        constructor, = (part for part in command if isinstance(part, Path) and
+                        part.name in ('nfs3hp.cpp', 'nfs3hp.pursuit_audio.cpp'))
+        constructor.write_text(compact_host_method_registration(constructor.read_text()))
     subprocess.run(command, check=True)
 
 

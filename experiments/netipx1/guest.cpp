@@ -1992,6 +1992,11 @@ void routeNativeRoomRestart(WinApplication* app, x86::CPU& cpu) {
 #endif
 #endif
 
+bool dedicatedLobbyTransportReady() {
+    const std::lock_guard<std::mutex> lock(mutex);
+    return online && portUsed(0x0452) && portUsed(0x4000);
+}
+
 void install(WinApplication& app) {
 #define IPX_IMPORT(address, method) app.replaceMethod(address, {"NET-IPX-1 " #method, &Wrapper<decltype(&method), &method>::stdcall})
     IPX_IMPORT(0x400a87, ioctl);

@@ -52,6 +52,19 @@ descrito en [la guía de LiveKit](dedicated-ipx-livekit.md). Los servicios
 localhost arrancan sin ese JSON. La configuración admite puertos entre
 1024 y 65535. Se comprueban colisiones y el rango TURN antes de compilar.
 
+## Controles del lanzador
+
+One Player e IPX muestran Game Volume, Voice Chat Volume, Microphone Mute
+y el silencio de recepción debajo del juego. Las preferencias de volumen
+y de escucha se guardan localmente por origen. LiveKit se conecta después
+de la admisión al lobby y solicita el micrófono mediante un gesto. La
+pantalla completa conserva el control de salida y el gesto táctil.
+
+Race Instruments se habilita automáticamente en dispositivos con puntero
+táctil y tras el primer toque real en un híbrido. El modo diagnóstico ofrece el selector táctil manual y el override de tráfico
+para One Player. El lanzador de producción usa el ajuste nativo de tráfico. El lobby público
+muestra los errores que requieren una acción del jugador.
+
 ## Diagnósticos
 
 `--diagnostics` propaga `NFS_DIAGNOSTICS=ON` a CMake y a la compilación
@@ -61,7 +74,7 @@ compilados directamente conservan sus opciones de diagnóstico.
 
 | Componente | Producción |
 |---|---|
-| Navegador y WebAssembly | Hasta 32 mensajes críticos de hasta 2048 caracteres en memoria. Se pueden exportar con Download log. Sin muestreo periódico ni capturas. |
+| Navegador y WebAssembly | Hasta 32 mensajes críticos de hasta 2048 caracteres en memoria. El lanzador de producción excluye Download log, capturas y muestreo periódico. Usa `--diagnostics` para esas herramientas. |
 | C/C++ y renderer | Salidas diagnósticas descartadas en compilación, contadores de rendimiento y trazas de comandos opcionales desactivados. Se conservan mensajes críticos y comprobaciones funcionales. |
 | Relay y HOST dedicado | Sin resumen periódico ni trazas de paquetes. El relay confirma su arranque mediante IPC y verificación HTTP. Los errores de HOST se recogen en el stderr acotado del relay. |
 | Supervisor y LiveKit | Se crean archivos solo al recibir errores. LiveKit usa nivel error. Cada archivo crítico tiene un máximo de 64 KiB. Se conservan dos sesiones anteriores y la actual. |

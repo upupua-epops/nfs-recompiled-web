@@ -1138,6 +1138,14 @@ void directNativeLobby(win32::WinApplication* app, x86::CPU& cpu)
             std::abort();
         }
         NFS_DIAGNOSTIC(std::printf("[ipx17a-await-first-join] startBoundaryProbe=%u\n", unsigned(ipx17a::testStartBoundary)));
+        // Native Create has returned successfully with an empty EA roster
+        // and both provider sockets bound. The private control plane can
+        // now point the creator at this HOST before the next native SAP.
+        if (requestedRoomOwner && netipx1::dedicatedLobbyTransportReady()) {
+            const auto population = ipx17a::publishedLobbyPopulation(app, cpu);
+            if (population && *population == 0)
+                MAIN_THREAD_ASYNC_EM_ASM({ Module['publishDedicatedLobbyReady']?.(); });
+        }
     }
 #endif
     runNativeLobbyPoll(app, cpu);

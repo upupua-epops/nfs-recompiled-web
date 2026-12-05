@@ -205,3 +205,41 @@ test('Created-room assignment settles only the outstanding native attempt', () =
   assert.equal(panel.querySelector('#room-status').textContent, 'Joining the created room.');
   room.close();
 });
+
+test('production native rooms remove duplicate lobby controls and keep the creator race actions', () => {
+  const elements = new Map();
+  const panel = {
+    querySelector(selector) {
+      if (!elements.has(selector)) elements.set(selector, {hidden:true});
+      return elements.get(selector);
+    },
+  };
+  const context = vm.createContext({
+    document: {createElement: tag => tag === 'button' ? {style:{}} : panel},
+    clearTimeout() {}, clearInterval() {},
+  });
+  vm.runInContext(source, context);
+  const nativeStatuses = [];
+  const module = {
+    _nfs_ipx17d_named_room_frontend: () => 1,
+    _nfs_ipx18b_lobby_status: value => nativeStatuses.push(value),
+    _nfs_ipx18b_enable_lobby_traffic: () => 1,
+    _nfs_ipx18b_restart_owner() {},
+  };
+  const room = context.createIpxRoomControls(module, {append() {}}, null, true, true, true, true, true, null, true, true);
+  assert.equal(panel.id, 'player-room-actions');
+  assert.doesNotMatch(panel.innerHTML, /<legend>|room-create|room-start/);
+  room.receive(Uint8Array.of(0x17, 0x41, 25, 1, 2));
+  room.receive(Uint8Array.of(0x17, 0x41, 22, 0, 0));
+  assert.equal(panel.hidden,false);
+  assert.match(panel.querySelector('#room-status').textContent,/try again in a moment/i);
+  room.receive(Uint8Array.of(0x17, 0x41, 22, 0, 1));
+  assert.equal(panel.hidden,true);
+  assert.equal(panel.querySelector('#room-status').textContent,'');
+  room.receive(Uint8Array.of(0x17, 0x41, 17, 1, 4));
+  assert.deepEqual(nativeStatuses,[0,4]);
+  assert.equal(panel.hidden,true);
+  room.receive(Uint8Array.of(0x17, 0x41, 20, 1, 5));
+  assert.equal(panel.hidden,false);
+  assert.equal(panel.querySelector('#room-end').hidden,false);
+});

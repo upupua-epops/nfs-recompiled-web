@@ -68,7 +68,7 @@ def main():
             if source.resolve() in dependencies:
                 assert source.stat().st_mtime_ns<=(build/'nfs3hp.wasm').stat().st_mtime_ns,'Compiled header newer than linked WASM: '+str(source)
             sources[str(source.relative_to(ROOT))]=fingerprint(source)
-    for name in ('CMakeLists.txt','cmake/Web.cmake','experiments/modern-glide3/game_preview.html','experiments/modern-glide3/frame_capture.js','experiments/modern-glide3/log_download.js','web/fullscreen.js','web/touch-controls.js','web/touch-controls.css','web/user-storage.js','web/fog-state.js','experiments/modern-glide3/storage_profile.js','scripts/prepare-glide3-game-preview.py',str(Path(__file__).relative_to(ROOT))):sources[name]=fingerprint(ROOT/name)
+    for name in ('CMakeLists.txt','cmake/Web.cmake','experiments/modern-glide3/game_preview.html','experiments/modern-glide3/frame_capture.js','experiments/modern-glide3/log_download.js','web/fullscreen.js','web/player-controls.js','web/player-controls.css','web/player-critical-record.js','web/touch-controls.js','web/touch-controls.css','web/user-storage.js','web/fog-state.js','experiments/modern-glide3/storage_profile.js','scripts/prepare-glide3-game-preview.py',str(Path(__file__).relative_to(ROOT))):sources[name]=fingerprint(ROOT/name)
     for name in ('web/touch-launcher.js', 'web/menu-mouse.js'):
         sources[name]=fingerprint(ROOT/name)
     if touch:

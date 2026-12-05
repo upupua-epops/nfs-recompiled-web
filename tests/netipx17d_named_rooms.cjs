@@ -108,6 +108,18 @@ function createNamedRooms(startHost, log, options = {}) {
       room.frames.joinable() && room.members.size - 1 < playerCapacity);
   }
 
+  function creatorReady(room, host, peers, output, source) {
+    if (!directCreate || !room || room.host !== host || room.creatorReady || room.admitted ||
+        !peers.has(room.creator) || bySocket.get(room.creator) !== room) return;
+    room.creatorReady = true;
+    output(room.creator, Buffer.concat([
+      Buffer.from([0x17, 0x41, 27, room.request, 0]),
+      Buffer.from(room.hostNode, 'hex'), Buffer.from(room.id, 'hex'),
+    ]));
+    log({event: 'created-room-accepting', room: room.name, id: room.id, host: room.hostNode,
+      node: peers.get(room.creator).id, request: room.request, source});
+  }
+
   return {
     listRooms(id) {
       return [...rooms.values()].filter(room => (!id || id === room.id) && joinable(room))
@@ -161,6 +173,10 @@ function createNamedRooms(startHost, log, options = {}) {
         return true;
       }
       const room = currentRoom(client);
+      if (op === 28 && packet.length === 5 && id === 0 && packet[4] === 0) {
+        creatorReady(room, client, peers, output, 'native-create');
+        return true;
+      }
       if (room) {
         room.frames.receive(client, packet, memberTable(room, peers), output);
         if (voice && client === room.host && op === 17 && id && packet.length === 11) {
@@ -185,15 +201,7 @@ function createNamedRooms(startHost, log, options = {}) {
           packet.subarray(0, 6).equals(Buffer.from('ffffffffffff', 'hex')) && packet[10] === 0 &&
           packet.subarray(67, 73).toString('hex') === ownerRoom.hostNode &&
           packet.readUInt16BE(73) === gamePort && packet.subarray(15, 22).toString('ascii') === 'EAGAME.') {
-        // The bound EA HOST emitted its live SAP with the native Join address.
-        // Its reservation still restricts Join to this creator until admission.
-        ownerRoom.creatorReady = true;
-        output(ownerRoom.creator, Buffer.concat([
-          Buffer.from([0x17, 0x41, 27, ownerRoom.request, 0]),
-          Buffer.from(ownerRoom.hostNode, 'hex'), Buffer.from(ownerRoom.id, 'hex'),
-        ]));
-        log({event: 'created-room-accepting', room: ownerRoom.name, id: ownerRoom.id,
-          host: ownerRoom.hostNode, node: peers.get(ownerRoom.creator).id, request: ownerRoom.request});
+        creatorReady(ownerRoom, client, peers, output, 'sap');
       }
       if (!isNative(packet, 140, 0xea616464)) return;
       const node = peers.get(client)?.id;

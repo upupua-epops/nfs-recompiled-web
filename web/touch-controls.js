@@ -28,7 +28,11 @@ function bindNfsTouch({window: win, document: doc, canvas, stage, mode, state, p
   const emitted = new Map();
   const tracked = new Set([...Object.values(nfsTouchKeys), ...sharedKeys].map(([code]) => code));
   let gamepadKeys = [];
-  let detected = false;
+  const coarse = win.matchMedia?.('(pointer: coarse)');
+  const fine = win.matchMedia?.('(any-pointer: fine)');
+  let touched = false;
+  const enabled = () => mode?.value === 'show' || (mode?.value !== 'hide' &&
+    (touched || coarse?.matches || (win.navigator?.maxTouchPoints > 0 && !fine?.matches)));
   let current = 0;
   let showing = false;
   let showingVoice = false;
@@ -106,8 +110,7 @@ function bindNfsTouch({window: win, document: doc, canvas, stage, mode, state, p
   function update() {
     const sample = state();
     const next = sample & 23;
-    const show = !doc.hidden && (next & 1) !== 0 &&
-      (mode.value === 'show' || mode.value === 'auto' && detected);
+    const show = !doc.hidden && (next & 1) !== 0 && enabled();
     const nextPursuitLayout = Boolean(show && pursuit?.());
     const showVoice = Boolean(show && audio?.online());
     if (pauseHeld && (!show || (sample & 8))) releasePause();
@@ -147,7 +150,7 @@ function bindNfsTouch({window: win, document: doc, canvas, stage, mode, state, p
     frame = win.requestAnimationFrame(sample);
   }
   function startSampling() {
-    if (!frame && (hud || detected && mode.value === 'auto' || mode.value === 'show')) sample();
+    if (!frame && (hud || enabled())) sample();
   }
   function end(event) {
     const el = pointers.get(event.pointerId);
@@ -219,8 +222,9 @@ function bindNfsTouch({window: win, document: doc, canvas, stage, mode, state, p
       el.addEventListener(type, end);
   }
   doc.addEventListener('pointerdown', event => {
-    if (event.isTrusted && event.pointerType === 'touch' && !detected) {
-      detected = true;
+    if (event.isTrusted && event.pointerType === 'touch' && !touched) {
+      touched = true;
+      update();
       startSampling();
     }
   }, {capture: true, passive: true});
@@ -253,7 +257,9 @@ function bindNfsTouch({window: win, document: doc, canvas, stage, mode, state, p
     observer.observe(canvas);
     observer.observe(top);
   }
-  mode.addEventListener('change', () => {
+  for (const query of [coarse, fine])
+    query?.addEventListener?.('change', () => { update(); startSampling(); });
+  mode?.addEventListener('change', () => {
     clear();
     releasePause();
     if (frame) win.cancelAnimationFrame(frame);
@@ -279,19 +285,14 @@ function bindNfsRaceAudio({win, doc, stage, state, audio}) {
   const message = stage.querySelector('.touch-voice [role="status"]');
   const shortcuts = new Map(nfsRaceAudioShortcuts.map(binding => [binding.code, binding]));
   const pressed = new Set();
-  let percent = 100, hideLevel;
+  let hideLevel;
   const actions = new Map([
     ['microphone', () => audio.voice()?.toggleMicrophone()],
     ['speaker', () => audio.voice()?.toggleListening()],
     ['music', () => {
-      const next = percent === 100 ? 0 : percent + 20;
-      if (!audio.volume(next)) return;
-      percent = next;
-      music.toggleAttribute('data-muted', percent === 0);
-      music.setAttribute('aria-label', `Change game volume (V). Current volume ${percent}%`);
+      if (!audio.volume.cycle()) return;
       music.setAttribute('data-level', '');
       level.hidden = false;
-      level.textContent = `${percent}%`;
       win.clearTimeout(hideLevel);
       hideLevel = win.setTimeout(() => {
         music.removeAttribute('data-level');
@@ -299,6 +300,11 @@ function bindNfsRaceAudio({win, doc, stage, state, audio}) {
       }, 1300);
     }]
   ]);
+  audio.volume.subscribe(percent => {
+    music.toggleAttribute('data-muted', percent === 0);
+    music.setAttribute('aria-label', `Change game volume (V). Current volume ${percent}%`);
+    level.textContent = `${percent}%`;
+  });
   function render(voice) {
     const available = Boolean(voice?.available);
     mic.toggleAttribute('data-muted', !voice?.microphone);

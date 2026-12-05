@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 const {bindNfsTouch, nfsTouchAxis, nfsTouchKeys} = require('../web/touch-controls.js');
 
-function fixture() {
+function fixture({hasSelector = true, coarse = false, fine = false, points = 0} = {}) {
   function target() {
     const handlers = new Map();
     const captured = new Set();
@@ -32,9 +32,11 @@ function fixture() {
   win.requestAnimationFrame = fn => { win.frame=fn; return 1; };
   win.cancelAnimationFrame = () => { win.frame=null; };
   mode.value = 'auto';
+  win.navigator = {maxTouchPoints: points};
+  win.matchMedia = query => ({matches: query === '(pointer: coarse)' ? coarse : fine});
   const stage = {querySelector: name => ({'.touch-top':top,'.touch-right':right,'.touch-stick':stick})[name],
     querySelectorAll: () => Object.values(buttons), classList:{toggle(){}}};
-  bindNfsTouch({window:win,document:doc,canvas,stage,mode,state:()=>state,steering:axis=>axes.push(axis),audit:keys=>output.push(keys)});
+  bindNfsTouch({window:win,document:doc,canvas,stage,mode:hasSelector ? mode : undefined,state:()=>state,steering:axis=>axes.push(axis),audit:keys=>output.push(keys)});
   const pointer = (pointerId, clientX=50, clientY=50) => ({pointerId, button:0, clientX, clientY,
     isTrusted:true, pointerType:'touch', preventDefault(){}});
   return {doc,canvas,win,mode,stick,buttons,events,axes,output,pointer,
@@ -66,6 +68,19 @@ test('Auto follows trusted touch and native phase, role and transmission', () =>
   assert.equal(f.stick.hidden, false);
   f.state(0);
   assert.equal(f.stick.hidden, true);
+});
+
+test('production enables touch automatically on tablets and after real touch on hybrids', () => {
+  const tablet = fixture({hasSelector:false, coarse:true, points:5});
+  tablet.state(1);
+  assert.equal(tablet.stick.hidden,false);
+  const hybrid = fixture({hasSelector:false, fine:true, points:10});
+  hybrid.state(1);
+  assert.equal(hybrid.stick.hidden,true);
+  hybrid.doc.emit('pointerdown',{...hybrid.pointer(1),pointerType:'mouse'});
+  assert.equal(hybrid.stick.hidden,true);
+  hybrid.doc.emit('pointerdown',hybrid.pointer(2));
+  assert.equal(hybrid.stick.hidden,false);
 });
 
 test('each touch owns a pedal, handbrake or steering independently', () => {

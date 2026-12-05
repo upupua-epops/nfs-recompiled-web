@@ -228,6 +228,9 @@ runtime.nativeRaceInput = +(runtime.nativeStart && process.env.NET_SERVER_1B_NAT
 runtime.separateWorldFan = +(runtime.nativeStart && process.env.NET_SERVER_1B_SEPARATE_WORLD_FAN === '1');
 runtime.onRuntimeInitialized = async () => {
     const memfs = runtime.FS;
+    // Node readFileSync yields private buffers. No assets are shared between
+    // room processes, and the committed validation still reads the HOST FS.
+    const dedicatedAsset = { mode: 0o444, canOwn: true };
     assert(!runtime.nfsUserStorage && !runtime.IDBFS);
     for (const [file, data] of inputs) {
         memfs.mkdirTree(path.dirname(file));
@@ -267,7 +270,7 @@ runtime.onRuntimeInitialized = async () => {
         }
         if (mode === '--live-ipx-native-cpu-thrash') {
             const stageResources = require('../../net4d1b/resources.cjs');
-            const manifest = stageResources(memfs, data);
+            const manifest = stageResources(memfs, data, true, {audit: Boolean(diagnosticLog), ownBuffers: true});
             diagnosticLog?.('[native-lobby-catalog]', JSON.stringify(manifest));
             const addonManifest = path.join(data, 'vehicle-addons.json');
             const trackManifest = path.join(data, 'track-addons.json');
@@ -305,7 +308,7 @@ runtime.onRuntimeInitialized = async () => {
                 const bytes = fs.readFileSync(path.join(data, file));
                 assert.equal(sha256(bytes), digest, file);
                 memfs.mkdirTree(path.posix.dirname('/game/' + file));
-                memfs.writeFile('/game/' + file, bytes, {mode: 0o444});
+                memfs.writeFile('/game/' + file, bytes, dedicatedAsset);
                 diagnosticLog?.('[native-lobby-bootstrap-file]', file, bytes.length, digest);
             }
             if (runtime.nativeStart || runtime.ipx17aTestLoadWorld) {
@@ -321,8 +324,8 @@ runtime.onRuntimeInitialized = async () => {
                         const source = originalTextures.has(relative) ? path.join(data, '../track-stock') : data;
                         const content = fs.readFileSync(path.join(source, relative));
                         memfs.mkdirTree(path.posix.dirname(guest));
-                        memfs.writeFile(guest, content, {mode: 0o444});
-                        files.push([relative, content.length, sha256(content)]);
+                        memfs.writeFile(guest, content, dedicatedAsset);
+                        if (diagnosticLog) files.push([relative, content.length, sha256(content)]);
                     }
                 }
                 for (const directory of ['gamedata/tracks/trk000', 'gamedata/render/pc',
@@ -330,7 +333,7 @@ runtime.onRuntimeInitialized = async () => {
                     'fedata/art/slides'])
                     stageRaceAssets(directory);
                 const checked = (file, digest) => {
-                    const bytes = Buffer.from(memfs.readFile('/game/' + file));
+                    const bytes = memfs.readFile('/game/' + file);
                     assert.equal(sha256(bytes), digest, file);
                     return bytes;
                 };
@@ -347,8 +350,8 @@ runtime.onRuntimeInitialized = async () => {
                 ]) {
                     const content = fs.readFileSync(path.join(data, file));
                     assert.equal(sha256(content), expected, file);
-                    memfs.writeFile('/game/' + file, content, {mode: 0o444});
-                    files.push([file, content.length, expected]);
+                    memfs.writeFile('/game/' + file, content, dedicatedAsset);
+                    if (diagnosticLog) files.push([file, content.length, expected]);
                 }
                 if (runtime.ipx17aAlternateTrack) {
                     const track = 'gamedata/tracks/trk001';
@@ -671,6 +674,8 @@ runtime.onRuntimeInitialized = async () => {
                     runtime.replyDedicatedRoom = (op, id, value, ...node) =>
                         send(Uint8Array.of(0x17, 0x41, op + 16, id, value, ...node));
                     assert(send(Uint8Array.of(0x17, 0x41, 0, ...key)));
+                    if (packagedOrigin && runtime.ipx17dRoomName)
+                        runtime.publishDedicatedLobbyReady = () => send(Uint8Array.of(0x17, 0x41, 28, 0, 0));
                 },
                 receive(bytes) {
                     if (bytes.length !== 11) return;

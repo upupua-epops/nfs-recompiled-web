@@ -7,26 +7,18 @@
 #game-shell:fullscreen #game-stage{flex:1 1 0;justify-content:center;overflow:hidden}
 #game-shell:fullscreen canvas{flex:none;max-width:none}
 #game-shell:fullscreen p{margin:4px 0}
-#voice-playback-volume{display:flex;align-items:center;flex-wrap:wrap;gap:.35rem .65rem;margin-block:.45rem}
-#voice-playback-volume[hidden]{display:none}
-#voice-volume{width:min(12rem,48vw);accent-color:#92dbe1}
-#voice-volume-percent{min-width:4ch;font-variant-numeric:tabular-nums}
 @NFS_WEB_TOUCH_CSS@
+@NFS_WEB_PLAYER_CSS@
 </style>
 <body class="@NFS_GLIDE3_LAYOUT_CLASS@">
+<!-- NFS_DEV_BEGIN -->
 <h1>@NFS_GLIDE3_PAGE_TITLE@</h1><p id="build">@NFS_WEB_BUILD_ID@</p>
-@NFS_NET1_NOTICE@
-<p id="storage-description">@NFS_GLIDE3_STORAGE_DESCRIPTION@</p>@NFS_GLIDE3_PAGE_NOTICE@
-<section id="game-shell" aria-label="Game and launcher controls"><div id="game-toolbar">
-<button id="download">Download log</button><span id="download-status" role="status"></span>
-<button id="fullscreen" disabled aria-pressed="false">Enter fullscreen</button><button id="focus-game">Focus game</button>
-<label class="touch-choice">Touch controls <select id="touch-mode"><option value="auto">Auto</option><option value="show">Show</option><option value="hide">Hide</option></select></label>
-<label id="offline-traffic-label" hidden>One Player traffic <select id="offline-traffic" disabled><option value="-1">Game setting</option><option value="0">Off</option><option value="1">Original</option><option value="2">Medium</option><option value="3">High</option><option value="4">Rush Hour</option></select></label>
-<button id="capture" disabled>Capture mirror frame</button><span id="capture-status">Capture disabled until runtime is ready.</span>
-<p id="fullscreen-status" role="status">Checking standard fullscreen support…</p>
-<p id="storage-status" role="status"></p><div id="storage-controls" hidden><button id="storage-persist" disabled>Request durable local storage</button><button id="storage-retry" hidden>Retry saving</button><button id="storage-temporary" hidden>Continue without saving</button><p id="storage-fog-note" hidden></p></div><p id="status" class="visually-hidden" role="status"></p></div>
+@NFS_GLIDE3_PAGE_NOTICE@
+<!-- NFS_DEV_END -->
+<section id="game-shell" aria-label="NFS III">
 <div id="game-stage"><div id="game-surface"><div id="game-picture">
 <canvas id="canvas" width="640" height="480" tabindex="0"></canvas>
+<button id="fullscreen" type="button" disabled hidden aria-label="Enter fullscreen" aria-pressed="false"><span aria-hidden="true"></span></button>
 <div id="game-loading"><h2>NFS III</h2><p role="status">Preparing download…</p>
   <progress aria-label="Game loading progress"></progress><button id="start" disabled hidden>Start game</button>
 </div>
@@ -41,10 +33,9 @@
   </div>
 </div>
 <div id="native-lobby-voice" hidden aria-label="Personal voice chat controls">
-  <button type="button" data-lobby-voice="mic" aria-label="Enable microphone"><svg aria-hidden="true"><use href="#icon-microphone"/></svg></button>
-  <button type="button" data-lobby-voice="speaker" aria-label="Enable voice playback"><svg aria-hidden="true"><use href="#icon-speaker"/></svg></button>
-  <button type="button" data-lobby-voice="play" hidden aria-label="Resume voice playback"><svg aria-hidden="true"><use href="#icon-speaker"/></svg></button>
-  <span role="status"></span>
+  <button type="button" data-lobby-voice="mic" aria-label="Enable microphone" aria-disabled="true"><svg aria-hidden="true"><use href="#icon-microphone"/></svg></button>
+  <button type="button" data-lobby-voice="speaker" aria-label="Enable voice playback" aria-disabled="true"><svg aria-hidden="true"><use href="#icon-speaker"/></svg></button>
+  <span role="status" class="visually-hidden"></span>
 </div>
 <p id="native-room-start-note" role="status" hidden></p>
 <div id="native-room-roster" role="region" tabindex="0" aria-label="Players" hidden><span aria-hidden="true"></span></div>
@@ -116,17 +107,46 @@
   <button type="button" class="touch-pedal" data-touch="brake" aria-label="Brake or reverse"><svg aria-hidden="true"><use href="#icon-brake"/></svg></button>
   <button type="button" class="touch-pedal" data-touch="accelerator" aria-label="Accelerator"><svg aria-hidden="true"><use href="#icon-accelerator"/></svg></button>
 </div>
-</div></div></div></section>
-<div id="voice-playback-volume" hidden>
+</div></div></div>
+<div id="game-toolbar">
+@NFS_NET1_NOTICE@
+<div data-volume>
+  <label for="game-volume">Game Volume</label>
+  <input id="game-volume" type="range" min="0" max="100" step="1" value="100" disabled>
+  <output id="game-volume-percent" for="game-volume">100%</output>
+</div>
+<div id="voice-playback-volume" data-volume>
   <label for="voice-volume">Voice Chat Volume</label>
-  <input id="voice-volume" type="range" min="0" max="100" step="1" value="100" aria-valuetext="100%">
+  <input id="voice-volume" type="range" min="0" max="100" step="1" value="100">
   <output id="voice-volume-percent" for="voice-volume">100%</output>
 </div>
-<canvas id="glide3-canvas" width="640" height="480" hidden></canvas><pre id="log"></pre>
+<div id="player-voice">
+  <button type="button" data-player-voice="mic" disabled aria-pressed="true">Microphone Mute</button>
+  <button type="button" data-player-voice="speaker" disabled aria-pressed="false">Mute voice</button>
+  <span role="status">Voice chat is available in Multiplayer.</span>
+</div>
+<!-- NFS_DEV_BEGIN -->
+<label class="touch-choice">Touch controls <select id="touch-mode"><option value="auto">Auto</option><option value="show">Show</option><option value="hide">Hide</option></select></label>
+<button id="download">Download log</button><span id="download-status" role="status"></span>
+<button id="focus-game">Focus game</button>
+<label id="offline-traffic-label" hidden>One Player traffic <select id="offline-traffic" disabled><option value="-1">Game setting</option><option value="0">Off</option><option value="1">Original</option><option value="2">Medium</option><option value="3">High</option><option value="4">Rush Hour</option></select></label>
+<button id="capture" disabled>Capture mirror frame</button><span id="capture-status">Capture disabled until runtime is ready.</span>
+<!-- NFS_DEV_END -->
+<p id="fullscreen-status" role="status" hidden></p>
+<div id="storage-controls" hidden><p id="storage-status" role="status"></p><button id="storage-persist" disabled>Request durable local storage</button><button id="storage-retry" hidden>Retry saving</button><button id="storage-temporary" hidden>Continue without saving</button><p id="storage-fog-note" hidden></p></div><p id="status" class="visually-hidden" role="status"></p></div>
+</section>
+<p id="storage-description">@NFS_GLIDE3_STORAGE_DESCRIPTION@</p>
+<canvas id="glide3-canvas" width="640" height="480" hidden></canvas>
+<!-- NFS_DEV_BEGIN -->
+<pre id="log"></pre>
+<!-- NFS_DEV_END -->
 @NFS_GLIDE3_VOICE_SCRIPTS@
 <script>
+// NFS_DEV_BEGIN
 @NFS_LOG_DOWNLOAD_JS@
 @NFS_FRAME_CAPTURE_JS@
+// NFS_DEV_END
+@NFS_WEB_PLAYER_JS@
 @NFS_WEB_FULLSCREEN_JS@
 @NFS_WEB_MENU_MOUSE_JS@
 @NFS_WEB_TOUCH_JS@
@@ -137,6 +157,8 @@
  'use strict';const previewBuild='@NFS_WEB_BUILD_ID@',storageMode='@NFS_GLIDE3_STORAGE_MODE@';let storageProfile=null;
 // Fixed ring: O(1) append, no 10,000-entry splice per worker message.
 const diagnostics=@NFS_DIAGNOSTICS_JS@;
+let diagnosticsReady=false,diagnosticsStopped=false;
+// NFS_DEV_BEGIN
 const ring=new Array(diagnostics?10000:32);let next=0,used=0,dirty=false;
 window.previewBootstrap=[];window.previewMilestones=[];
 const detail=diagnostics && new URLSearchParams(location.search).get('diagnostics')==='verbose';
@@ -173,7 +195,7 @@ if(cadenceAuditEnabled){
 let lastGraphicsAt=null;
 let mprotectTotal=0,mprotectWindow=0;
 const diagnosticFailures=new Set();let diagnosticWindow=null;
-let logReceived=0,logBytes=0,domUpdates=0,domMs=0,appendMs=0,diagnosticsReady=false,diagnosticsStopped=false,trafficStorageProbe=false;
+let logReceived=0,logBytes=0,domUpdates=0,domMs=0,appendMs=0,trafficStorageProbe=false;
 function recent(count=used){const size=Math.min(count,used);return Array.from({length:size},(_,i)=>ring[(next-size+i+ring.length)%ring.length]);}
 Object.defineProperty(window,'previewLog',{get:()=>recent()});
 const criticalRecord = /^\[(?:browser-error|unhandled-rejection|coherence-error|preview-abort|preview-caught|ipx-connect-error|native-error)\]/;
@@ -295,9 +317,12 @@ if(drivingInputAudit){
    hidden:document.hidden,fullscreen:!!document.fullscreenElement,ms:performance.timeOrigin+performance.now()})),{passive:true});
  }
 }
+// NFS_DEV_END
+@NFS_WEB_CRITICAL_RECORD_JS@
 // Observe only pause navigation. Do not consume or synthesize game input.
 for(const type of ['keydown','keyup'])window.addEventListener(type,event=>{
- if(event.target?.id==='voice-volume')return;
+ if(event.target?.id==='voice-volume'||event.target?.id==='game-volume'||event.target?.id==='fullscreen'||
+    event.target?.closest?.('#game-toolbar'))return;
  if(!diagnosticsReady || (!Module._nfs_pause_active?.() && !Module._nfs_passive_keys_active?.()))return;
  const key={ArrowUp:38,ArrowDown:40,Enter:13,Escape:27}[event.key];
  if(key)Module._nfs_pause_browser_key?.(type==='keydown'?256:257,key);
@@ -322,6 +347,7 @@ var Module={canvas:document.querySelector('#canvas'),noInitialRun:true,
  setStatus:status=>loading.packageStatus(status),
  onRuntimeInitialized:async()=>{try{
   loading.stage('Starting the game engine…');
+  // NFS_DEV_BEGIN
   if(diagnostics){
    Module._nfs_touch_audit?.(touchAuditEnabled?1:0);
    Module._nfs_driving_input_audit?.(drivingInputAudit?1:0);
@@ -335,10 +361,13 @@ var Module={canvas:document.querySelector('#canvas'),noInitialRun:true,
    record('[draw-timing]',detail||new URLSearchParams(location.search).get('drawTiming')==='full'?'full diagnostic durations':'sampled durations 1/1024; completion counts exact');
    record('[diagnostics]',detail?'verbose (explicit opt-in)':'aggregate (default; first states and errors retained)');
   }
+  // NFS_DEV_END
   if(!crossOriginIsolated)throw Error('Cross-origin isolation required');
   const response=await fetch('build-info.json',{cache:'no-store'}),info=await response.json();
   if(info.id!==previewBuild||info.storage!==storageMode)throw Error('Preview identity/storage mismatch');
+  // NFS_DEV_BEGIN
   trafficStorageProbe=Boolean(info.netIpx1?.trafficStorage);
+  // NFS_DEV_END
   for(const [name,artifact] of Object.entries(info.artifacts)){
    // The data package is checked on staging/HTTP; avoid an additional 480MB
    // browser copy for hashing it. WASM/JS/symbols are checked here explicitly.
@@ -349,6 +378,7 @@ var Module={canvas:document.querySelector('#canvas'),noInitialRun:true,
   }
   if(Module._nfs_glide3_preview_capabilities()!==1)throw Error('Real scratch capability context failed; SDL context not yet opened');
   record('[coherence] page/manifest/JS/WASM match; data verified at staging; parent server='+response.headers.get('X-NFS-Build-ID'));
+  // NFS_DEV_BEGIN
   if(diagnostics){
    Module.nfsPixelCapture=NfsFrameCapture.launcher(Module,{
     target:'mirror',
@@ -357,12 +387,10 @@ var Module={canvas:document.querySelector('#canvas'),noInitialRun:true,
    });
    document.querySelector('#capture').disabled=false;document.querySelector('#capture-status').textContent='Optional: capture one mirror frame during a race.';
    if(new URLSearchParams(location.search).get('capture')==='mirror'){Module.nfsPixelCapture.toggle();document.querySelector('#capture').textContent='Cancel capture';record('[frame-capture-auto] mirror; waiting for active racing; one capture only');}
-  }else{
-   document.querySelector('#capture').hidden=true;
-   document.querySelector('#capture-status').hidden=true;
-   document.querySelector('#log').hidden=true;
   }
-  storageProfile=createGlide3StorageProfile({Module,document,window,log:record,mode:storageMode,testRoot:new URLSearchParams(location.search).get('storageTestRoot')});
+  // NFS_DEV_END
+  storageProfile=createGlide3StorageProfile({Module,document,window,log:record,mode:storageMode,diagnostics,testRoot:new URLSearchParams(location.search).get('storageTestRoot')});
+  // NFS_DEV_BEGIN
   if(Module._nfs_offline_traffic_level){
    const traffic=document.querySelector('#offline-traffic');
    document.querySelector('#offline-traffic-label').hidden=false;traffic.disabled=false;
@@ -376,6 +404,7 @@ var Module={canvas:document.querySelector('#canvas'),noInitialRun:true,
    if(new URLSearchParams(location.search).get('pauseWitness')==='off')Module._nfs_net4g6d5_disable();
    else record('[net4g6d5-ready]','passive witnesses, periodic capture');
   }
+  // NFS_DEV_END
   if(info.netIpx1) {
    if(typeof connectNetIpx!=='function')throw Error('NET-IPX-1 transport missing');
    if(info.netIpx1.trafficPool!==undefined) {
@@ -387,7 +416,8 @@ var Module={canvas:document.querySelector('#canvas'),noInitialRun:true,
     info.netIpx1.playerCreatesRoom===true,info.netIpx1.namedRooms===true,info.netIpx1.lobbyTraffic===true,
     info.netIpx1.roomRestart===true,info.netIpx1.nativeRoomJoin===true,
     touchPreview ? bindNfsRoomChoices(window,document,Module.canvas,info.touchLobbyR15===true) : null,
-    info.touchLobbyR16===true) : null;
+    info.touchLobbyR16===true,!diagnostics) : null;
+   if (Module.nfsLobbyVoice) bindNfsPlayerVoice(document.getElementById('player-voice'), Module.nfsLobbyVoice);
    if(touchPreview && info.touchLobbyR15===true) bindNfsLobbyRoster(window,document,Module,nativeInputReady);
    if(info.netIpx1.roomDirectory===true && info.netIpx1.nativeRoomJoin===true)
     installRoomDirectory(Module,document.querySelector('#game-toolbar'),record);
@@ -405,34 +435,61 @@ var Module={canvas:document.querySelector('#canvas'),noInitialRun:true,
    if(info.netIpx1.defaultProvider==='IPX'){
     connection.catch(error=>{
      const status=document.querySelector('#net-ipx-status');
-     status.textContent=error.message.startsWith('IPX vehicle or track data mismatch') ? error.message :
-      'IPX relay unavailable. Single-player is available.';
+     status.textContent=error.message.startsWith('IPX vehicle or track data mismatch')
+      ? 'Your game content does not match this server. Reload the game and try again.'
+      : 'Could not connect to Multiplayer. Reload to try again.';
      status.hidden=false;
      record('[ipx-connect-error]',String(error));
     });
    }else await connection;
   }
   const restored=await storageProfile.initialize(info);
-  diagnosticsReady=true;raceVisibility();document.querySelector('#status').textContent=restored?'Ready — '+storageProfile.session():'Local saves blocked — retry by reload or explicitly continue without saving';document.querySelector('#start').disabled=!storageProfile.canStart();loading.ready();
- }catch(e){record('[coherence-error]',e.stack||e);document.querySelector('#status').textContent='Preview verification failed';loading.fail('No se pudo preparar el juego');}},
- onAbort:reason=>{if(diagnostics&&!diagnosticsStopped&&trafficStorageProbe)record('[traffic-abort-stack]',new Error().stack);diagnosticsStopped=true;record('[preview-abort]',reason);document.querySelector('#status').textContent='Stopped at explicit failure — download log';loading.fail('The game stopped. You can download the log.');},
+  diagnosticsReady=true;gameVolume.restore();raceVisibility();document.querySelector('#status').textContent=restored?'Ready — '+storageProfile.session():'Local saves blocked — retry by reload or explicitly continue without saving';document.querySelector('#start').disabled=!storageProfile.canStart();loading.ready();
+ }catch(e){record('[coherence-error]',e.stack||e);document.querySelector('#status').textContent='Preview verification failed';loading.fail('Could not prepare the game. Reload to try again.');}},
+ onAbort:reason=>{
+  // NFS_DEV_BEGIN
+  if(diagnostics&&!diagnosticsStopped&&trafficStorageProbe)record('[traffic-abort-stack]',new Error().stack);
+  // NFS_DEV_END
+  diagnosticsStopped=true;record('[preview-abort]',reason);
+  document.querySelector('#status').textContent='The game stopped';
+  loading.fail('@NFS_WEB_ABORT_MESSAGE@');
+ },
  onExit:code=>{diagnosticsStopped=true;record('[preview-exit]',code);document.querySelector('#status').textContent='Exited '+code;}
 };
 const touchPreview=document.body.classList.contains('touch-preview');
 const gameSurface=document.getElementById('game-surface');
+const gameStage=document.getElementById('game-stage');
 const fullscreenButton=document.getElementById('fullscreen');
 const fullscreen=createNfsFullscreen({window,document,canvas:Module.canvas,log:record,
  root:touchPreview?gameSurface:document.getElementById('game-shell'),stage:gameSurface,
  button:fullscreenButton,touchMode:touchPreview,message:document.getElementById('fullscreen-status')});
 const nativeInputReady=()=>diagnosticsReady&&!diagnosticsStopped;
+const gameVolume=bindNfsGameVolume(window,document.getElementById('game-volume'),
+ document.getElementById('game-volume-percent'),percent=>nativeInputReady()&&Module._nfs_touch_game_volume?.(percent));
+Module.nfsVoiceVolume=bindNfsVolume(window,document.getElementById('voice-volume'),
+ document.getElementById('voice-volume-percent'),'nfs3.voice-volume');
+const toolbar=document.getElementById('game-toolbar');
+returnNfsFocusAfterPointerAudio(window,toolbar,Module.canvas,()=>document.getElementById('game-loading').hidden);
+for(const control of [toolbar,fullscreenButton]){
+ for(const type of ['keydown','keyup','keypress'])control.addEventListener(type,event=>{
+  if(event.code!=='Escape')event.stopPropagation();
+ });
+}
+bindNfsFullscreenVisibility(window,gameStage,Module.canvas,fullscreenButton);
 const nameButton=bindNfsNativeName(window,document,Module.canvas,Module,nativeInputReady,record);
+// NFS_DEV_BEGIN
 const earlyMenuInput=new Set();
+// NFS_DEV_END
 bindNfsMenuMouse(document, Module.canvas, (x, y, click) => {
  if(click!==1||!nameButton.pointer(x,y))Module._nfs_menu_mouse?.(x,y,click);
 },
- nativeInputReady, drivingInputAudit ? type=>{
+ nativeInputReady,
+ // NFS_DEV_BEGIN
+ drivingInputAudit ? type=>{
   if(!earlyMenuInput.has(type)){earlyMenuInput.add(type);record('[menu-input-discarded]',type);}
- } : null, touchPreview ? {
+ } :
+ // NFS_DEV_END
+ null, touchPreview ? {
    begin(x, y) {
      const ptr=Module._nfs_touch_car_list();
      const list=new DataView(Module.HEAPU8.buffer,ptr,64);
@@ -446,23 +503,30 @@ bindNfsMenuMouse(document, Module.canvas, (x, y, click) => {
    move:(token,steps)=>Module._nfs_touch_scroll_cars(token,steps),
    cancel:token=>Module._nfs_touch_scroll_cars(token,0)
  } : null);
-const touchInput=bindNfsTouch({window, document, canvas:Module.canvas, stage:document.getElementById('game-stage'),
- mode:document.getElementById('touch-mode'), state:()=>nativeInputReady()?(Module._nfs_touch_state?.() ?? 0):0,
+const touchInput=bindNfsTouch({window, document, canvas:Module.canvas, stage:gameStage,
+ // NFS_DEV_BEGIN
+ mode:document.getElementById('touch-mode'),
+ // NFS_DEV_END
+ state:()=>nativeInputReady()?(Module._nfs_touch_state?.() ?? 0):0,
  pursuit:()=>nativeInputReady()&&Module._nfs_touch_pursuit?.(),
  steering:value=>{if(nativeInputReady())Module._nfs_touch_steering?.(value);},
  audio:touchPreview ? {
    online:()=>nativeInputReady()&&Module._nfs_touch_online?.(),
    voice:()=>Module.nfsLobbyVoice,
    watchVoice:callback=>{Module.nfsTouchVoiceChanged=callback;},
-   volume:percent=>nativeInputReady()&&Module._nfs_touch_game_volume(percent)
+   volume:gameVolume
  } : null,
  hud:touchPreview?top=>{if(nativeInputReady())Module._nfs_touch_hud_top(top);}:null,
  sharedKeys:touchPreview?nfsXboxKeys:[],
+ // NFS_DEV_BEGIN
  audit:touchAuditEnabled ? keys=>{
   const value=keys.join(',');
   if(value!==window.nfsTouchKeysHeld){window.nfsTouchKeysHeld=value;record('[touch-keys]',value||'neutral');}
- } : null});
+ } : null
+ // NFS_DEV_END
+});
 if(touchPreview) installNfsXbox(window,document,Module,nativeInputReady,touchInput,nameButton);
+// NFS_DEV_BEGIN
 document.getElementById('focus-game').addEventListener('click',()=>{Module.canvas.focus({preventScroll:true});fullscreen.report('focus-game');});
 if(previewBuild.includes('net2b-transition-preview')||previewBuild.includes('net2c-phase1-preview')||previewBuild.includes('net2e-host-ack15-preview')||previewBuild.includes('net2i-common-barrier-preview')||previewBuild.includes('net2k-runtime8-preview')){
  let activations=0,escapeEvents=0;
@@ -479,6 +543,7 @@ if(previewBuild.includes('net2b-transition-preview')||previewBuild.includes('net
  Module.canvas.addEventListener?.('keydown',activation,{passive:true});
  Module.canvas.addEventListener?.('pointerdown',activation,{passive:true});
 }
+// NFS_DEV_END
 document.querySelector('#start').onclick=()=>{
  if(!storageProfile?.canStart()){record('[storage] Start blocked until restoration or explicit temporary choice');return;}
  storageProfile.markStarted();document.querySelector('#start').disabled=true;
@@ -489,6 +554,7 @@ document.querySelector('#start').onclick=()=>{
  document.querySelector('#status').textContent='Running — '+storageProfile.session();
  try{Module.callMain(['/game']);}catch(e){record('[preview-caught]',e.stack||e);loading.fail('Could not start the game');}
 };
+// NFS_DEV_BEGIN
 document.querySelector('#capture').onclick=()=>{if(Module.nfsPixelCapture){const pending=Module.nfsPixelCapture.toggle();document.querySelector('#capture').textContent=pending?'Cancel capture':'Capture mirror frame';document.querySelector('#canvas').focus();}};
 // The user's click never calls a guest export, waits or refreshes summaries.
 document.querySelector('#download').onclick=()=>{
@@ -498,4 +564,5 @@ document.querySelector('#download').onclick=()=>{
  if(barrierAuditCache)record('[net2i-barriers-final]',barrierAuditCache.text,'fresh=false cachedForMs='+Math.max(0,performance.now()-barrierAuditCache.at).toFixed(3));
  return logDownload.save();
 };
+// NFS_DEV_END
 </script>{{{ SCRIPT }}}</body></html>

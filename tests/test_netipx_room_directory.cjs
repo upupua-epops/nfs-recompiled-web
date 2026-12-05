@@ -133,7 +133,7 @@ test('browser sends expired joins to the exact ID and drops late menu results', 
   assert.match(notices.status.textContent,/no longer available/);
 });
 
-test('the bound HOST advertises only to its assigned creator before admission', async () => {
+test('native readiness and the SAP fallback notify only the assigned creator before admission', async () => {
   const launches = [], messages = [], events = [];
   const peers = new Map(['ownerA','ownerB','hostA','hostB'].map((key,index) =>
     [key,{id:'02000000000'+(index+1)}]));
@@ -142,11 +142,15 @@ test('the bound HOST advertises only to its assigned creator before admission', 
   {directory:true,directCreate:true});
   const output = (socket,packet) => messages.push([socket,packet]);
   const send = (socket,packet) => router.receive(socket,packet,peers,output);
+  const nativeReady = control(28,0,0);
   send('ownerA',control(5,9,0,Buffer.from('Alpha')));
   send('ownerB',control(5,4,0,Buffer.from('Bravo')));
   await new Promise(setImmediate);
   for (const [index, owner, host, request] of [[0,'ownerA','hostA',9],[1,'ownerB','hostB',4]]) {
     const hostNode = node(peers.get(host).id);
+    const beforeAssignment = messages.length;
+    send(host,nativeReady);
+    assert.equal(messages.length,beforeAssignment);
     send(host,Buffer.from([0x17,0x41,0,...node(launches[index].settings.roomKey)]));
     const assignment = messages.find(([target,packet]) => target===owner && packet[2]===24)[1];
     assert.equal(assignment.length,27);
@@ -163,12 +167,21 @@ test('the bound HOST advertises only to its assigned creator before admission', 
     hostNode.copy(sap,67);
     sap.writeUInt16BE(0x4000,73);
     const count=messages.length;
+    send(owner,nativeReady);
+    send(host,control(28,0,1));
+    assert.equal(messages.length,count);
     router.beforeNative(owner,sap,peers,output);
     assert.equal(messages.length,count);
     sap[73]=0;
     router.beforeNative(host,sap,peers,output);
     assert.equal(messages.length,count);
     sap[73]=0x40;
+    if (index === 0) {
+      send(host,nativeReady);
+      assert.equal(messages.length,count+1);
+      send(host,nativeReady);
+      assert.equal(messages.length,count+1);
+    }
     router.beforeNative(host,sap,peers,output);
     router.beforeNative(host,sap,peers,output);
     assert.equal(messages.length,count+1);
@@ -181,6 +194,7 @@ test('the bound HOST advertises only to its assigned creator before admission', 
     assert.equal(row.host,peers.get(host).id);
     assert.equal(row.name,index===0?'Alpha':'Bravo');
   }
-  assert.equal(events.filter(event=>event.event==='created-room-accepting').length,2);
+  assert.deepEqual(events.filter(event=>event.event==='created-room-accepting').map(event=>event.source),
+    ['native-create','sap']);
   launches.forEach(entry=>entry.resolve());
 });

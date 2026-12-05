@@ -31,10 +31,12 @@ disponibles en el menú original. **Join Game** vuelve a comprobar el ID de la
 sala y el nodo del HOST antes de entregar la selección a EA. Si falla la
 consulta, el menú permite reintentar con **Refresh Game List**.
 
-Al confirmar el nombre de una sala, el creador espera el primer anuncio IPX
-válido del HOST asignado. El servicio confirma la disponibilidad para ese ID y
-el cliente ejecuta el Join nativo. El refresco nativo por anuncio queda como
-respaldo y comparte con la ruta directa la selección de un solo Join. Salir del
+Al confirmar el nombre, se inicia un HOST exclusivo de esa sala. Tras el
+Create de EA, el HOST comprueba sus puertos virtuales y el roster nativo vacío.
+El relay autentica al HOST de esa reserva, confirma la disponibilidad al
+creador y el cliente ejecuta el Join nativo. El anuncio SAP conserva su papel
+de respaldo. La sala se publica a otros jugadores cuando EA admite al
+creador. [Ruta de creación y mediciones](ipx-create-production.md) Salir del
 menú invalida la creación pendiente. Si el creador nunca entra, el HOST se
 cierra al vencer su plazo de admisión.
 

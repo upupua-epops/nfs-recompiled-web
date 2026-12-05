@@ -3,16 +3,17 @@ function createNfsFullscreen({window: win, document: doc, root, stage, canvas, b
   const supported = doc.fullscreenEnabled === true &&
     typeof root.requestFullscreen === 'function' && typeof doc.exitFullscreen === 'function';
   button.disabled = !supported;
-  if (touchMode) button.hidden = !supported;
+  button.hidden = !supported;
   button.setAttribute('aria-pressed', 'false');
   if (!supported) {
-    message.textContent = 'Standard fullscreen is unavailable. Play in the window.';
+    message.hidden = true;
+    message.textContent = '';
     log('[fullscreen] Standard API unavailable; windowed play remains available.');
     return {report: () => log('[fullscreen] ' + JSON.stringify({supported: false, active: false}))};
   }
 
   const held = new Map();
-  let swipe;
+  let swipe, touchEntry = false;
   let active = false, pending = false, savedStyle, resizeEvents = 0, escapeDown = false;
   function snapshot() {
     const box = canvas.getBoundingClientRect();
@@ -24,11 +25,12 @@ function createNfsFullscreen({window: win, document: doc, root, stage, canvas, b
   function report(reason) { log('[fullscreen] ' + JSON.stringify({reason, ...snapshot()})); }
   function controls() {
     const foreign = doc.fullscreenElement && doc.fullscreenElement !== root;
-    // Touch entry is in the launcher, outside the fullscreen surface.
-    if (touchMode) button.hidden = active;
-    button.disabled = pending || !!foreign || (touchMode && active);
-    button.textContent = pending ? 'Changing fullscreen…'
-      : touchMode ? 'Expand game' : active ? 'Exit fullscreen' : 'Enter fullscreen';
+    const touchExit = touchMode && (touchEntry || win.matchMedia?.('(pointer: coarse)').matches);
+    button.hidden = active && touchExit;
+    button.disabled = pending || !!foreign;
+    const label = pending ? 'Changing fullscreen…' : active ? 'Exit fullscreen' : 'Enter fullscreen';
+    button.setAttribute('aria-label', label);
+    button.title = label;
     button.setAttribute('aria-pressed', String(active));
   }
   function focusGame() {
@@ -38,7 +40,9 @@ function createNfsFullscreen({window: win, document: doc, root, stage, canvas, b
     if (!active) return;
     const box = stage.getBoundingClientRect();
     const aspect = canvas.width > 0 && canvas.height > 0 ? canvas.width / canvas.height : 4 / 3;
-    const width = Math.max(0, Math.min(box.width, box.height * aspect));
+    const style = win.getComputedStyle(stage);
+    const height = box.height - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+    const width = Math.max(0, Math.min(box.width, height * aspect));
     // Follow the active source, including menu/race transitions in fullscreen.
     // Fractional CSS pixels preserve aspect. No DPR, backing or GL writes.
     canvas.style.width = width + 'px';
@@ -69,22 +73,22 @@ function createNfsFullscreen({window: win, document: doc, root, stage, canvas, b
         canvas.style.height = savedStyle.height;
         savedStyle = undefined;
       }
-      message.textContent = active
-        ? touchMode ? 'Swipe down from the top to exit fullscreen.'
-          : 'Fullscreen. Escape exits through the browser. Launcher controls remain above the game.'
-        : 'Windowed. Click Focus game if the controls do not respond.';
+      message.hidden = true;
+      message.textContent = '';
       focusGame();
       report(active ? 'entered' : 'exited');
     }
     controls();
   }
   function failure(error) {
-    message.textContent = 'Fullscreen request failed. Keep the current display mode; use Download log.';
+    message.hidden = false;
+    message.textContent = 'Fullscreen is unavailable in this window.';
     log('[fullscreen error] ' + String(error) + (error?.stack ? '\n' + error.stack : ''));
   }
   button.addEventListener('click', event => {
     if (!event.isTrusted) { log('[fullscreen] Ignored programmatic click; a user click is required.'); return; }
     if (pending || button.disabled) return;
+    if (!active) touchEntry = event.pointerType === 'touch';
     requestFullscreenChange();
   });
   function requestFullscreenChange() {
@@ -150,14 +154,6 @@ function createNfsFullscreen({window: win, document: doc, root, stage, canvas, b
   canvas.addEventListener('blur', () => releaseHeld('canvas-blur'));
   win.addEventListener('blur', () => releaseHeld('window-blur'));
   doc.addEventListener('visibilitychange', () => { if (doc.hidden) releaseHeld('page-hidden'); });
-  // SDL's #window listener must not interpret Space/Enter/Tab in launcher UI
-  // as driving/menu input. Retain native button behavior; Escape is not filtered.
-  const toolbar = doc.getElementById('game-toolbar');
-  for (const type of ['keydown', 'keyup', 'keypress']) {
-    toolbar.addEventListener(type, event => {
-      if (event.code !== 'Escape') event.stopPropagation();
-    });
-  }
   win.addEventListener('resize', () => { ++resizeEvents; fit(); });
   if (typeof win.ResizeObserver === 'function') new win.ResizeObserver(fit).observe(stage);
   if (typeof win.MutationObserver === 'function') {
@@ -168,7 +164,6 @@ function createNfsFullscreen({window: win, document: doc, root, stage, canvas, b
   }
   // Initial state also handles a restored/fullscreen document without toggling it.
   changed();
-  if (!active) message.textContent = 'Fullscreen changes display size only; internal resolution is unchanged.';
   report('ready');
   return {report};
 }

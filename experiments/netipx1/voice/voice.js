@@ -64,10 +64,10 @@ function createIpxLobbyVoice(module, toolbar, log, english = false, lobby = null
   const select = id => panel.querySelector('#' + id);
   const mute = lobby?.querySelector('[data-lobby-voice="mic"]') ?? select('voice-mute');
   const speaker = lobby?.querySelector('[data-lobby-voice="speaker"]');
-  const play = lobby?.querySelector('[data-lobby-voice="play"]') ?? select('voice-play');
+  const legacyPlay = lobby ? null : select('voice-play');
   const status = lobby?.querySelector('[role="status"]') ?? select('voice-status');
   const media = select('voice-media');
-  const volumeControl = lobby ? document.getElementById('voice-volume') : null;
+  const volumeControl = module.nfsVoiceVolume;
   const webAudioMix = Boolean(volumeControl && (window.AudioContext || window.webkitAudioContext));
   const tracks = new Map();
   const trace = log && ((event, ...values) => log('[multiplayer-voice]', event, ...values));
@@ -75,7 +75,14 @@ function createIpxLobbyVoice(module, toolbar, log, english = false, lobby = null
   let send, room, pending, watchMic;
   let view = { state: 'outside' };
   let id = 0, settingId = 0, pendingSetting;
-  let muted = true, listenMuted = false, playbackBlocked = false;
+  const listeners = new Set();
+  const readPreference = key => {
+    try { return window.localStorage.getItem('nfs3.voice-' + key); } catch { return null; }
+  };
+  const savePreference = (key, value) => {
+    try { window.localStorage.setItem('nfs3.voice-' + key, String(value)); } catch { /* Session only. */ }
+  };
+  let muted = true, listenMuted = readPreference('muted') === 'true', playbackBlocked = false;
   let retryTimer, retries = 0;
   let playbackVolume = 1;
   let cleanup = Promise.resolve();
@@ -87,23 +94,10 @@ function createIpxLobbyVoice(module, toolbar, log, english = false, lobby = null
     track.setVolume(listenMuted ? 0 : playbackVolume * proximity);
   }
 
-  if (volumeControl) {
-    const percent = document.getElementById('voice-volume-percent');
-    function setPlaybackVolume() {
-      const value = volumeControl.valueAsNumber;
-      if (!Number.isFinite(value) || value < 0 || value > 100) return;
-      playbackVolume = value / 100;
-      percent.value = value + '%';
-      volumeControl.setAttribute('aria-valuetext', percent.value);
-      for (const [track, entry] of tracks) applyPlayback(track, entry);
-    }
-    volumeControl.addEventListener('input', setPlaybackVolume);
-    // Retain native range keyboard actions without forwarding them to the game.
-    for (const type of ['keydown', 'keyup', 'keypress'])
-      volumeControl.addEventListener(type, event => event.stopPropagation());
-    setPlaybackVolume();
-    document.getElementById('voice-playback-volume').hidden = false;
-  }
+  volumeControl?.subscribe(value => {
+    playbackVolume = value / 100;
+    for (const [track, entry] of tracks) applyPlayback(track, entry);
+  });
 
   function voiceState() {
     const available = view.state === 'available' && view.mode !== 3 && Boolean(window.LivekitClient);
@@ -116,6 +110,8 @@ function createIpxLobbyVoice(module, toolbar, log, english = false, lobby = null
       microphone: Boolean(track && !muted && !publication.isMuted && track.enabled &&
         !track.muted && track.readyState === 'live'),
       microphoneMuted: muted, microphoneBusy: mute.disabled,
+      microphoneSupported: Boolean(navigator.mediaDevices?.getUserMedia),
+      playbackBlocked: Boolean(connected && !listenMuted && (playbackBlocked || !room.canPlaybackAudio)),
       listening: Boolean(connected && !listenMuted && !playbackBlocked && room.canPlaybackAudio),
       listeningMuted: listenMuted,
       message: status.textContent
@@ -125,22 +121,26 @@ function createIpxLobbyVoice(module, toolbar, log, english = false, lobby = null
   function render(message) {
     const connected = room?.state === 'connected';
     panel.hidden = Boolean(lobby) || view.state === 'outside';
+    if (message !== undefined) status.textContent = text(message);
     if (lobby) {
       const state = voiceState();
-      lobby.hidden = view.phase !== 'lobby' || view.state === 'outside';
+      // The native lobby roster controls visibility before voice membership arrives.
+      lobby.hidden = view.phase === 'starting' || view.phase === 'race';
       mute.setAttribute('aria-label', muted ? 'Enable microphone' : 'Mute microphone');
       mute.setAttribute('aria-pressed', String(state.microphone));
       mute.setAttribute('aria-disabled', String(!connected || mute.disabled || !navigator.mediaDevices?.getUserMedia));
-      speaker.setAttribute('aria-label', state.listening ? 'Mute voice playback' : 'Enable voice playback');
+      speaker.setAttribute('aria-label', state.playbackBlocked ? 'Enable audio'
+        : state.listeningMuted ? 'Unmute voice playback' : 'Mute voice playback');
       speaker.setAttribute('aria-pressed', String(state.listening));
       speaker.setAttribute('aria-disabled', String(!state.available));
     } else {
       mute.hidden = !connected;
       mute.textContent = text(muted ? 'Activar micrófono' : 'Silenciar micrófono');
     }
-    play.hidden = !connected || listenMuted || (!playbackBlocked && room.canPlaybackAudio);
-    if (message !== undefined) status.textContent = text(message);
-    module.nfsTouchVoiceChanged?.(voiceState());
+    if (legacyPlay) legacyPlay.hidden = !connected || listenMuted || (!playbackBlocked && room.canPlaybackAudio);
+    const state = voiceState();
+    module.nfsTouchVoiceChanged?.(state);
+    for (const listener of listeners) listener(state);
   }
 
   function disconnect() {
@@ -476,17 +476,19 @@ function createIpxLobbyVoice(module, toolbar, log, english = false, lobby = null
   mute.onclick = toggleMicrophone;
   function toggleListening() {
     trace?.('gesture', 'speaker');
-    if (view.state === 'outside' || view.state === 'unavailable' || view.state === 'off') return;
+    if (!voiceState().available) return;
+    if (voiceState().playbackBlocked) return resumePlayback();
     listenMuted = !listenMuted;
+    savePreference('muted', listenMuted);
     for (const [track, entry] of tracks) applyPlayback(track, entry);
     if (!listenMuted && room?.state === 'connected' && (playbackBlocked || !room.canPlaybackAudio))
-      void play.onclick();
+      void resumePlayback();
     trace?.('escucha-local', 'muted=' + listenMuted);
     render();
   }
   if (speaker) speaker.onclick = toggleListening;
 
-  play.onclick = async () => {
+  async function resumePlayback() {
     const current = room;
     try {
       await current?.startAudio();
@@ -497,7 +499,8 @@ function createIpxLobbyVoice(module, toolbar, log, english = false, lobby = null
     } catch {
       if (room === current) render('El navegador bloqueó la reproducción');
     }
-  };
+  }
+  if (legacyPlay) legacyPlay.onclick = resumePlayback;
 
   function modeChoices() {
     if (view.editable && view.phase === 'lobby') {
@@ -544,8 +547,10 @@ function createIpxLobbyVoice(module, toolbar, log, english = false, lobby = null
     trace?.('estado', next.state, next.phase, next.mode, next.revision, 'editable=' + next.editable);
   }
 
+  render('');
   return {
-    voiceState, toggleMicrophone, toggleListening, modeChoices, setMode,
+    voiceState, toggleMicrophone, toggleListening, resumePlayback, modeChoices, setMode,
+    subscribe(listener) { listeners.add(listener); listener(voiceState()); },
     open(output) { send = output; },
     close() { send = undefined; receiveView({ state: 'outside' }); },
     receive(bytes) {

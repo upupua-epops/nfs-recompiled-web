@@ -228,9 +228,6 @@ runtime.nativeRaceInput = +(runtime.nativeStart && process.env.NET_SERVER_1B_NAT
 runtime.separateWorldFan = +(runtime.nativeStart && process.env.NET_SERVER_1B_SEPARATE_WORLD_FAN === '1');
 runtime.onRuntimeInitialized = async () => {
     const memfs = runtime.FS;
-    // Node readFileSync yields private buffers. No assets are shared between
-    // room processes, and the committed validation still reads the HOST FS.
-    const dedicatedAsset = { mode: 0o444, canOwn: true };
     assert(!runtime.nfsUserStorage && !runtime.IDBFS);
     for (const [file, data] of inputs) {
         memfs.mkdirTree(path.dirname(file));
@@ -270,7 +267,16 @@ runtime.onRuntimeInitialized = async () => {
         }
         if (mode === '--live-ipx-native-cpu-thrash') {
             const stageResources = require('../../net4d1b/resources.cjs');
-            const manifest = stageResources(memfs, data, true, {audit: Boolean(diagnosticLog), ownBuffers: true});
+            const assets = require('./room-assets.cjs')(memfs);
+            const manifest = stageResources(memfs, data, true, {
+                audit: Boolean(diagnosticLog), ownBuffers: true, carAssets: assets,
+            });
+            const stageAsset = (file, source, expected) => {
+                const guest = '/game/' + file;
+                const length = assets.stage(guest, path.join(source, file));
+                if (expected) assert.equal(assets.sha256(guest), expected, file);
+                return length;
+            };
             diagnosticLog?.('[native-lobby-catalog]', JSON.stringify(manifest));
             const addonManifest = path.join(data, 'vehicle-addons.json');
             const trackManifest = path.join(data, 'track-addons.json');
@@ -305,11 +311,8 @@ runtime.onRuntimeInitialized = async () => {
                 ['fedata/text/credi.ffn', '2c56290a3725f719f2c120a18ca9d530c1fb688509d2ea940bae5c9a80292549'],
                 ['fedata/text/sci20.ffn', '89eedcf8ebdeaad570fb9b5b0b733269515ac37f6973ecb5494217983b62f9ef'],
             ]) {
-                const bytes = fs.readFileSync(path.join(data, file));
-                assert.equal(sha256(bytes), digest, file);
-                memfs.mkdirTree(path.posix.dirname('/game/' + file));
-                memfs.writeFile('/game/' + file, bytes, dedicatedAsset);
-                diagnosticLog?.('[native-lobby-bootstrap-file]', file, bytes.length, digest);
+                const length = stageAsset(file, data, digest);
+                diagnosticLog?.('[native-lobby-bootstrap-file]', file, length, digest);
             }
             if (runtime.nativeStart || runtime.ipx17aTestLoadWorld) {
                 // Read the original assets for the selected probe catalog.
@@ -322,10 +325,8 @@ runtime.onRuntimeInitialized = async () => {
                         const guest = '/game/' + relative;
                         if (memfs.analyzePath(guest).exists) continue;
                         const source = originalTextures.has(relative) ? path.join(data, '../track-stock') : data;
-                        const content = fs.readFileSync(path.join(source, relative));
-                        memfs.mkdirTree(path.posix.dirname(guest));
-                        memfs.writeFile(guest, content, dedicatedAsset);
-                        if (diagnosticLog) files.push([relative, content.length, sha256(content)]);
+                        const length = stageAsset(relative, source);
+                        if (diagnosticLog) files.push([relative, length, assets.sha256(guest)]);
                     }
                 }
                 for (const directory of ['gamedata/tracks/trk000', 'gamedata/render/pc',
@@ -348,10 +349,8 @@ runtime.onRuntimeInitialized = async () => {
                     ['gamedata/audio/pc/homerock.map', '263d9e8d0874ffc0fa70502bac4374a8940483f57e39c7d0c622dbb7cf5fd3eb'],
                     ['gamedata/audio/pc/homerock.mus', '860c4836547e747325467888c385f9276a029b296e8fcee555b67a4c48fae578'],
                 ]) {
-                    const content = fs.readFileSync(path.join(data, file));
-                    assert.equal(sha256(content), expected, file);
-                    memfs.writeFile('/game/' + file, content, dedicatedAsset);
-                    if (diagnosticLog) files.push([file, content.length, expected]);
+                    const length = stageAsset(file, data, expected);
+                    if (diagnosticLog) files.push([file, length, expected]);
                 }
                 if (runtime.ipx17aAlternateTrack) {
                     const track = 'gamedata/tracks/trk001';
@@ -382,7 +381,7 @@ runtime.onRuntimeInitialized = async () => {
                 const { sha256: expected, files } = JSON.parse(fs.readFileSync(addonManifest));
                 if (files.includes('car-catalogue.tsv'))
                     memfs.writeFile('/game/car-catalogue.tsv', fs.readFileSync(path.join(data, 'car-catalogue.tsv')), {mode: 0o444});
-                const entries = files.map(file => [file, sha256(memfs.readFile('/game/' + file))]);
+                const entries = files.map(file => [file, assets.sha256('/game/' + file)]);
                 const digest = sha256(Buffer.from(JSON.stringify(Object.fromEntries(entries))));
                 assert(digest === expected && digest === process.env.NET_IPX_VEHICLE_DATA,
                     'Vehicle or track simulation data mismatch between HOST MEMFS and configured IPX build');

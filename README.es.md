@@ -129,6 +129,8 @@ Abre [One Player](http://127.0.0.1:8001/nfs3hp.html) o las [salas IPX dedicadas]
 
 En el ensayo A/B en macOS ARM64, el lobby visible pasó de **4,41 a 2,27 s** en la primera creación y de **4,20 a 2,23 s** en la mediana caliente. El pico de RAM de cada HOST dedicado bajó de **4,0 a 1,05 GiB**. Los procesos HOST se crean bajo demanda. [Método y resultados](docs/ipx-create-production.md)
 
+El HOST actual lee por rangos los recursos inmutables y deja que el sistema operativo reutilice páginas de archivos. El RSS en carrera medido fue de **451–456 MiB en macOS ARM64** y **587 MiB en Linux AMD64 en una VM Ubuntu**. Son valores observados para un proceso HOST con el contenido probado. [Mediciones, validación y limitaciones](docs/host-memory-optimization.md)
+
 El servicio escucha en loopback por defecto. Usa la configuración HTTPS documentada para voz en LAN. Algunos déficits del temporizador de simulación en carrera siguen en investigación. En pantallas táctiles, arrastra hacia abajo desde el borde superior para cerrar la vista expandida. La verificación de ese gesto en Safari móvil sobre hardware físico sigue pendiente. [LAN y voz](docs/dedicated-ipx-livekit.md) · [Simulación y temporización](docs/r9-integrated-release.md)
 
 ## Genera una imagen Docker privada para Ubuntu

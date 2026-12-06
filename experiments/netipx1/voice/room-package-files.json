@@ -6,6 +6,7 @@
     "experiments/netipx1/relay.cjs",
     "experiments/netipx1/server-1b/col_validation.cjs",
     "experiments/netipx1/server-1b/ipx17c_clock_trace.cjs",
+    "experiments/netipx1/server-1b/room-assets.cjs",
     "experiments/netipx1/server-1b/simhts_probe.cjs",
     "experiments/netipx1/voice/native-voice-bridge.cjs",
     "experiments/netipx1/voice/lan-voice.cjs",

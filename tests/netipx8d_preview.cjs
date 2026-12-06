@@ -8,6 +8,7 @@ const { performance } = require('node:perf_hooks');
 const { configFromFile, createLobbyVoice } = require('../experiments/netipx1/voice/voice.cjs');
 const { readLanVoice, startLanVoiceGateway } = require('../experiments/netipx1/voice/lan-voice.cjs');
 const { createLab } = require('./netipx7_loopback.cjs');
+const music = require('../experiments/netipx1/voice/music-routes.cjs')(path.resolve(__dirname, '../music'));
 const { createRoomFrames } = require('./netipx17a_room_frames.cjs');
 const { createNamedRooms } = require('./netipx17d_named_rooms.cjs');
 const { hostService, trafficPools } = require('./netipx17d_host_service.cjs');
@@ -203,6 +204,7 @@ async function main() {
   let sawNavigation = false;
   relay.server.removeAllListeners('request');
   relay.server.on('request', (request, response) => {
+    if (packaged && music(request, response)) return;
     const name = request.url.split('?', 1)[0].slice(1);
     const match = roomDirectory && request.method === 'GET' &&
       /^netipx1\/rooms(?:\/([0-9a-f]{32}))?$/.exec(name);

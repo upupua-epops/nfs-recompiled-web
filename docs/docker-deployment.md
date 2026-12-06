@@ -34,6 +34,8 @@ docker compose up -d
 docker compose ps
 ```
 
+Put your MP3 files in `music/menu/` and `music/race/` next to `compose.yaml`. Docker mounts this folder read-only. Reopen the game after editing the files. [Custom music](custom-music.md)
+
 `configure.sh` uses Python 3 and OpenSSL to create a local certificate authority and server certificate. Trust `deployment/ca.pem` on your client devices before opening the game. The temporary signing key is discarded. The server key stays in `deployment/` with restricted permissions. For an existing certificate chain, set `certificate` and `key` in `deployment/lan.json` to their container paths under `/etc/nfs3` and set `hostname` to the name on the certificate. The helper accepts that hostname as a second argument when generating a local certificate. The repository includes `docker/lan.example.json` with sample values and certificate paths.
 
 With the default HTTPS port, open **One Player** at `https://192.168.1.42:8083/play/` or **IPX** at `https://192.168.1.42:8083/nfs3hp.html`. IPX and LiveKit signaling use WSS on that same origin. One Player saves are stored in the browser under that origin. Dedicated IPX sessions use temporary storage.

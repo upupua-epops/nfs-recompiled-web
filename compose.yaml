@@ -12,6 +12,7 @@ services:
       NFS_DOCKER_PORTS_FILE: /etc/nfs3/production-ports.json
     volumes:
       - ./deployment:/etc/nfs3:ro
+      - ./music:/opt/nfs3/music:ro
     init: true
     read_only: true
     cap_drop:

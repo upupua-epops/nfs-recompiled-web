@@ -13,6 +13,7 @@
 #include <string_view>
 #ifdef NFS_GLIDE3_TOUCH_PREVIEW
 #include "touch_preview_bridge.h"
+#include <lib/custom_music.h>
 #endif
 namespace glide3_race {
 static driver_glide3::RaceClock clock,hudClock,configurationClock;
@@ -212,8 +213,16 @@ NativeBlockScope::~NativeBlockScope(){
     auto old=maximum[NativeBlockPipeline].load(std::memory_order_relaxed);
     while(old<us&&!maximum[NativeBlockPipeline].compare_exchange_weak(old,us,std::memory_order_relaxed)){}
 }
-void enter(){if(!depth++){++session;hudCar=0;touchCarFlags=0;touchRacePresented=false;haveConfig=false;}}
-void leave(){NFS2_ASSERT(depth);--depth;hudCar=0;activeDrawing=false;touchState.store(0,std::memory_order_relaxed);resetCadence();win32::pauseaudit::phase(1);driver_glide3::diagnostics::tagRace(1,configuration,session);}
+void enter(){if(!depth++){
+#ifdef NFS_GLIDE3_TOUCH_PREVIEW
+    custom_music::transition(custom_music::Loading);
+#endif
+    ++session;hudCar=0;touchCarFlags=0;touchRacePresented=false;haveConfig=false;}}
+void leave(){NFS2_ASSERT(depth);--depth;
+#ifdef NFS_GLIDE3_TOUCH_PREVIEW
+    if (!depth) custom_music::transition(custom_music::Stopped);
+#endif
+    hudCar=0;activeDrawing=false;touchState.store(0,std::memory_order_relaxed);resetCadence();win32::pauseaudit::phase(1);driver_glide3::diagnostics::tagRace(1,configuration,session);}
 void native(uint32_t entry){nativeEntry=entry;}
 void inputResync(win32::WinApplication* app){if(activeDrawing)schedulerAudit.resync(uint32_t(app->getMemory<uint32_t>(0x79c4ac))-uint32_t(app->getMemory<uint32_t>(0x7d3688)));}
 void observeVisibility(win32::WinApplication* app,const x86::CPU& cpu,unsigned pc){
@@ -335,6 +344,11 @@ void sample(win32::WinApplication* app,bool update,bool presentation) {
                          !u(0x7d369c) && u(0x6fd3a0)<=1;
     const bool touchDriving=activeDrawing || countdown;
 #ifdef NFS_GLIDE3_TOUCH_PREVIEW
+    if (depth && presentation) {
+        using namespace custom_music;
+        sample(app, (u(0x7d36a0) || u(0x7d36a8)) ? Suspended :
+                    u(0x7d369c) ? Loading : (touchRacePresented ? Race : Loading));
+    }
     const auto topology=u(0x6fd3b0);
     touchOnline.store(touchDriving && topology>=2 && topology<=4 &&
                       u(0x55e71c)==1 && u(0x7a22e0)==3,std::memory_order_relaxed);

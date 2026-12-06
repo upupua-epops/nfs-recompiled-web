@@ -47,6 +47,34 @@ def main():
     def room_hook(code):
         return '#ifdef NFS_NETIPX18B_NATIVE_LOBBY\n' + code + '#endif\n'
 
+    music_hooks = {
+        'nfs3hp.9.cpp': [
+            ('00437e00  51', 'custom_music::openOptions(app);'),
+            ('00438260  53', 'custom_music::updateOptions(app);'),
+            ('00438184  a160395f00', 'custom_music::closeOptions(app, true);'),
+            ('00438208  bbffffffff', 'custom_music::closeOptions(app, false);'),
+        ],
+        'nfs3hp.12.cpp': [
+            ('00442b90  53', 'if (custom_music::list(app, cpu, custom_music::List::Auxiliary)) return;'),
+            ('00442bf0  53', 'if (custom_music::list(app, cpu, custom_music::List::Auxiliary)) return;'),
+            ('00442c80  53', 'if (custom_music::list(app, cpu, custom_music::List::Labels)) return;'),
+        ],
+        'nfs3hp.25.cpp': [('0049c01b  e8e054fbff', 'custom_music::frontend(app);')],
+        'nfs3hp.33.cpp': [('004d1850  3da2070000', 'if (custom_music::text(cpu)) return;')],
+    }
+    if source.name in music_hooks or source.name == 'nfs3hp.45.cpp':
+        text = '#include <lib/custom_music.h>\n' + text
+    for marker, code in music_hooks.get(source.name, []):
+        insert(marker, f'    {code}\n')
+    if source.name == 'nfs3hp.45.cpp':
+        for marker, frames in [('005005a1', '1'), ('00500805', 'cpu.ebp')]:
+            instruction = f'    // {marker}  50                     -push eax\n'
+            original = instruction + '    app->getMemory<x86::reg32>(cpu.esp-4) = cpu.eax;'
+            if original not in text:
+                raise ValueError(f'Unexpected mixer destination at {marker}')
+            text = text.replace(original, instruction +
+                f'    app->getMemory<x86::reg32>(cpu.esp-4) = custom_music::mixDestination(app, cpu, {frames});')
+
     if source.name == 'nfs3hp.12.cpp':
         for pc, labels in [('00442b90', 'false'), ('00442bf0', 'false'), ('00442c80', 'true')]:
             insert(f'{pc}  53', room_hook(f'    if (netipx1::resolveNativeRoomList(app, cpu, {labels})) return;\n'))

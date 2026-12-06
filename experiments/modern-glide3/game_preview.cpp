@@ -12,6 +12,17 @@
 #include "game_image_sections.h"
 #include "startup_image_trace.h"
 #include "race_clock_observer.h"
+
+#ifdef NFS_GLIDE3_TOUCH_PREVIEW
+extern "C" EMSCRIPTEN_KEEPALIVE unsigned nfs_music_state() { return custom_music::state.load(std::memory_order_relaxed); }
+extern "C" EMSCRIPTEN_KEEPALIVE unsigned nfs_music_draft() { return custom_music::draft.load(std::memory_order_relaxed); }
+extern "C" EMSCRIPTEN_KEEPALIVE unsigned nfs_music_saved() { return custom_music::saved.load(std::memory_order_relaxed); }
+extern "C" EMSCRIPTEN_KEEPALIVE unsigned nfs_music_soundtrack() { return custom_music::soundtrack.load(std::memory_order_relaxed); }
+extern "C" EMSCRIPTEN_KEEPALIVE void nfs_music_replace(unsigned phase)
+{
+    custom_music::silentPhase.store(phase <= custom_music::Race ? phase : 0, std::memory_order_relaxed);
+}
+#endif
 #ifdef NFS_GLIDE3_TOUCH_PREVIEW
 #include "touch_preview.h"
 #endif

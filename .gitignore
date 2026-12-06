@@ -11,3 +11,5 @@ build
 /deployment/
 .DS_Store
 __pycache__/
+
+/music/

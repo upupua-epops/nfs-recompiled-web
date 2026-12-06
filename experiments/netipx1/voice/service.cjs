@@ -18,6 +18,7 @@ const run = path.join(root, 'run');
 const owner = path.join(run, 'owner');
 const controlFile = path.join(owner, 'control');
 const loopback = '127.0.0.1';
+const music = require('./experiments/netipx1/voice/music-routes.cjs')(path.join(root, 'music'));
 const at = name => path.join(root, name);
 const json = file => JSON.parse(fs.readFileSync(file, 'utf8'));
 const writePrivate = (file, value) => fs.writeFileSync(file, value, { flag: 'wx', mode: 0o600 });
@@ -105,6 +106,7 @@ function serveMain(roomsPort, externalOrigin = null) {
     'nfs3hp.wasm': 'application/wasm', 'nfs3hp.data': 'application/octet-stream',
     'nfs3hp.html.symbols': 'text/plain', 'build-info.json': 'application/json' };
   return http.createServer((req, res) => {
+    if (music(req, res)) return;
     if (!['GET', 'HEAD'].includes(req.method)) return res.writeHead(405).end();
     const [url] = req.url.split('?', 1);
     if (url === entry || url === entry + 'nfs3hp.html') {

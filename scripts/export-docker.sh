@@ -11,11 +11,12 @@ mkdir -p "$(dirname "$output")"
 stage=$(mktemp -d "$(dirname "$output")/.nfs3-docker-export.XXXXXX")
 trap 'rm -rf -- "$stage"' EXIT
 mkdir -p "$stage/docker"
+install -d -m 0755 "$stage/music" "$stage/music/menu" "$stage/music/race"
 docker image save "$image" | gzip -1 > "$stage/nfs-recompiled-linux-amd64.tar.gz"
 cp compose.yaml "$stage/"
 cp "${NFS_PORTS_FILE:-production-ports.json}" "$stage/production-ports.json"
 cp docker/configure.sh "$stage/docker/"
-cp docs/docker-deployment.md docs/docker-deployment.es.md "$stage/"
+cp docs/docker-deployment.md docs/docker-deployment.es.md docs/custom-music.md "$stage/"
 profile=$(docker image inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$image" |
     sed -n 's/^NFS_DOCKER_PROFILE=//p')
 [[ "$profile" == production || "$profile" == preview ]]

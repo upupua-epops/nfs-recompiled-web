@@ -34,6 +34,8 @@ docker compose up -d
 docker compose ps
 ```
 
+Coloca tus MP3 en `music/menu/` y `music/race/`, junto a `compose.yaml`. Docker monta la carpeta en solo lectura. Reabre el juego tras editar los archivos. [Música personalizada](custom-music.md)
+
 `configure.sh` usa Python 3 y OpenSSL para crear una autoridad local y un certificado de servidor. Antes de entrar al juego, confía en `deployment/ca.pem` desde los dispositivos cliente. La clave temporal de firma se descarta. La clave del servidor queda en `deployment/` con permisos restringidos. Si ya tienes un certificado, indica en `deployment/lan.json` las rutas de contenedor de `certificate` y `key` dentro de `/etc/nfs3` y configura `hostname` con el nombre del certificado. El generador admite ese nombre como segundo argumento. El repositorio incluye `docker/lan.example.json` con valores de ejemplo y rutas de certificados.
 
 Con el puerto HTTPS predeterminado, abre **One Player** en `https://192.168.1.42:8083/play/` o **IPX** en `https://192.168.1.42:8083/nfs3hp.html`. IPX y la señalización de LiveKit usan WSS en ese mismo origen. Los guardados de One Player se almacenan en el navegador bajo ese origen. Las salas IPX usan almacenamiento temporal.

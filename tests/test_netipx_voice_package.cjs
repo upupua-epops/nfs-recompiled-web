@@ -27,7 +27,7 @@ test('a release inventory cannot omit files required to create a room', t => {
   }
   for (const name of [...contract.sources, ...contract.runtime, menu]) write(name);
   for (const name of ['service.cjs', 'room-package-files.json', 'voice.cjs',
-    'voice-routing.cjs', 'voice-proximity.cjs', 'lan-voice.cjs', 'bounded-log.cjs']) {
+    'voice-routing.cjs', 'voice-proximity.cjs', 'lan-voice.cjs', 'bounded-log.cjs', 'music-routes.cjs']) {
     const destination = name === 'service.cjs' ? name : voice + name;
     write(destination, fs.readFileSync(path.join(__dirname, '..', voice, name)));
   }

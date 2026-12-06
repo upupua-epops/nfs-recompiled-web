@@ -52,6 +52,12 @@ if [ "$uid" -eq 0 ]; then
     gid=10001
     chown -R "$uid:$gid" "$stage/deployment"
 fi
+for directory in music music/menu music/race; do
+    if [ ! -d "$directory" ]; then
+        mkdir "$directory"
+        if [ "$(id -u)" -eq 0 ]; then chown "$uid:$gid" "$directory"; fi
+    fi
+done
 touch .env
 if ! grep -q '^NFS_DOCKER_UID=' .env; then printf '\nNFS_DOCKER_UID=%s\n' "$uid" >> .env; fi
 if ! grep -q '^NFS_DOCKER_GID=' .env; then printf 'NFS_DOCKER_GID=%s\n' "$gid" >> .env; fi

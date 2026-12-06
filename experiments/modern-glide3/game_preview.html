@@ -147,6 +147,7 @@
 @NFS_FRAME_CAPTURE_JS@
 // NFS_DEV_END
 @NFS_WEB_PLAYER_JS@
+@NFS_WEB_CUSTOM_MUSIC_JS@
 @NFS_WEB_FULLSCREEN_JS@
 @NFS_WEB_MENU_MOUSE_JS@
 @NFS_WEB_TOUCH_JS@
@@ -347,6 +348,7 @@ var Module={canvas:document.querySelector('#canvas'),noInitialRun:true,
  setStatus:status=>loading.packageStatus(status),
  onRuntimeInitialized:async()=>{try{
   loading.stage('Starting the game engine…');
+  const musicCatalog=customMusic.prepare();
   // NFS_DEV_BEGIN
   if(diagnostics){
    Module._nfs_touch_audit?.(touchAuditEnabled?1:0);
@@ -444,17 +446,19 @@ var Module={canvas:document.querySelector('#canvas'),noInitialRun:true,
    }else await connection;
   }
   const restored=await storageProfile.initialize(info);
+  await musicCatalog;
   diagnosticsReady=true;gameVolume.restore();raceVisibility();document.querySelector('#status').textContent=restored?'Ready — '+storageProfile.session():'Local saves blocked — retry by reload or explicitly continue without saving';document.querySelector('#start').disabled=!storageProfile.canStart();loading.ready();
  }catch(e){record('[coherence-error]',e.stack||e);document.querySelector('#status').textContent='Preview verification failed';loading.fail('Could not prepare the game. Reload to try again.');}},
  onAbort:reason=>{
   // NFS_DEV_BEGIN
   if(diagnostics&&!diagnosticsStopped&&trafficStorageProbe)record('[traffic-abort-stack]',new Error().stack);
   // NFS_DEV_END
+  customMusic.stop();
   diagnosticsStopped=true;record('[preview-abort]',reason);
   document.querySelector('#status').textContent='The game stopped';
   loading.fail('@NFS_WEB_ABORT_MESSAGE@');
  },
- onExit:code=>{diagnosticsStopped=true;record('[preview-exit]',code);document.querySelector('#status').textContent='Exited '+code;}
+ onExit:code=>{customMusic.stop();diagnosticsStopped=true;record('[preview-exit]',code);document.querySelector('#status').textContent='Exited '+code;}
 };
 const touchPreview=document.body.classList.contains('touch-preview');
 const gameSurface=document.getElementById('game-surface');
@@ -466,6 +470,8 @@ const fullscreen=createNfsFullscreen({window,document,canvas:Module.canvas,log:r
 const nativeInputReady=()=>diagnosticsReady&&!diagnosticsStopped;
 const gameVolume=bindNfsGameVolume(window,document.getElementById('game-volume'),
  document.getElementById('game-volume-percent'),percent=>nativeInputReady()&&Module._nfs_touch_game_volume?.(percent));
+const customMusic=createNfsCustomMusic({window,document,Module,gameVolume});
+for(const event of ['pointerup','keydown','touchend'])Module.canvas.addEventListener(event,customMusic.activate,{passive:true});
 Module.nfsVoiceVolume=bindNfsVolume(window,document.getElementById('voice-volume'),
  document.getElementById('voice-volume-percent'),'nfs3.voice-volume');
 const toolbar=document.getElementById('game-toolbar');
@@ -544,8 +550,9 @@ if(previewBuild.includes('net2b-transition-preview')||previewBuild.includes('net
  Module.canvas.addEventListener?.('pointerdown',activation,{passive:true});
 }
 // NFS_DEV_END
-document.querySelector('#start').onclick=()=>{
+document.querySelector('#start').onclick=event=>{
  if(!storageProfile?.canStart()){record('[storage] Start blocked until restoration or explicit temporary choice');return;}
+ customMusic.activate(event);
  storageProfile.markStarted();document.querySelector('#start').disabled=true;
  loading.start({window,canvas:Module.canvas,presented:()=>nativeInputReady()&&(Module._nfs_touch_menu_presented?.()??true),
   intro:()=>nativeInputReady()&&Module._nfs_touch_intro_started?.(),

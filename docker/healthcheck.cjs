@@ -8,11 +8,11 @@ const tls = require('node:tls');
 
 async function healthcheck() {
   const status = JSON.parse(execFileSync('./service', ['status'], { timeout: 2500 }));
-  if (status.voice !== 'ready' || !status.lanMain || !status.lanRooms)
+  if (status.voice !== 'ready' || !status.lan)
     throw Error('The supervisor, gateway or LiveKit is unavailable');
   const lan = JSON.parse(fs.readFileSync(process.env.NFS_DOCKER_LAN_CONFIG));
   const expected = new X509Certificate(fs.readFileSync(lan.certificate)).fingerprint256;
-  const gateway = new URL(status.lanMain);
+  const gateway = new URL(status.lan);
 
   function request(pathname) {
     return new Promise((resolve, reject) => {
@@ -41,13 +41,13 @@ async function healthcheck() {
     });
   }
 
-  const [main, rooms] = await Promise.all([request('/play/'), request('/build-info.json')]);
-  if (main.code !== 307 || !/^\/play\/glide3-main\/[a-zA-Z0-9-]+\/nfs3hp\.html$/.test(main.headers.location ?? '') ||
-      rooms.code !== 200 || !JSON.parse(rooms.text).netIpx1.sameOrigin)
-    throw Error('One Player or IPX did not return its HTTPS service metadata');
-  const page = await request(main.headers.location);
-  if (page.code !== 200 || page.headers['cross-origin-embedder-policy'] !== 'require-corp')
-    throw Error('One Player did not return its isolated HTML');
+  const [page, info] = await Promise.all([request(gateway.pathname), request('/build-info.json')]);
+  const manifest = info.code === 200 ? JSON.parse(info.text) : {};
+  if (gateway.pathname !== '/nfs3hp.html' || page.code !== 200 ||
+      page.headers['cross-origin-embedder-policy'] !== 'require-corp' ||
+      manifest.unified !== true || manifest.netIpx1?.sameOrigin !== true ||
+      manifest.storageRoot !== '/nfs3-glide3-user')
+    throw Error('The unified browser build did not return its isolated HTML and metadata');
 }
 
 healthcheck().catch(error => { console.error(error.message); process.exitCode = 1; });

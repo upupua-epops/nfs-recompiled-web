@@ -14,7 +14,7 @@ Juega en el navegador a **Need for Speed III: Hot Pursuit** para PC (1998). Este
 - **Configura tu catálogo.** Importa de 0 a 80 coches adicionales y reemplazos HD opcionales. En One Player, los coches adicionales empiezan bloqueados. La build genera desafíos según su categoría y su rol civil o policial, y usa los resultados nativos y el historial de carreras. Todos los premios se pueden conseguir con coches originales. En **Game Setup → Garage** se consultan los requisitos y el progreso, con los coches bloqueados y desbloqueados ordenados alfabéticamente. **Results** avisa de los nuevos desbloqueos. IPX aplica las reglas de la sala sin exigir desbloqueos de One Player. [Recompensas](docs/addon-rewards.md) · [Garage](docs/addon-garage.md)
 - **Cinco niveles de tráfico.** El lobby IPX ofrece Off, Original, Medium, High y Rush Hour en todos sus modos, incluido Hot Pursuit. Sus cupos son 0, 8, 16, 24 y 40. One Player usa el ajuste de tráfico propio del juego en producción. El lanzador de desarrollo ofrece el selector **One Player traffic** con los cinco niveles. [Tráfico y modalidades](docs/r9-integrated-release.md)
 - **Salas IPX dedicadas con voz LiveKit.** Cuando el creador abandona el lobby y el juego reconoce su salida, el primer jugador que permanece recibe sus controles de sala. El servidor dedicado sigue activo. El traspaso se realiza en el lobby. Si **Voice Chat** está habilitado, los jugadores se conectan automáticamente con el micrófono silenciado. El micrófono y la escucha tienen controles independientes. [Migración de sala](docs/net-host-migration-release.md) · [Chat de voz](docs/dedicated-ipx-livekit.md)
-- **Guardados locales.** One Player conserva los guardados nativos compatibles, la configuración, el historial y los premios en el navegador. Para recuperar los datos, usa el mismo perfil de navegador, nombre de host y puerto. Las salas IPX usan almacenamiento temporal. [Cobertura de guardados](docs/modern-glide3-save-coverage.md) · [Persistencia de premios](docs/addon-rewards.md)
+- **Guardados locales.** One Player conserva los guardados nativos compatibles, la configuración, el historial y los premios en el navegador. Para recuperar los datos, usa el mismo perfil de navegador, nombre de host y puerto. La misma página conserva tus preferencias al entrar en IPX. El HOST dedicado mantiene el estado temporal de cada sala. [Cobertura de guardados](docs/modern-glide3-save-coverage.md) · [Persistencia de premios](docs/addon-rewards.md)
 
 | Race Instruments | Hot Pursuit |
 | --- | --- |
@@ -106,12 +106,12 @@ python3 -B scripts/prepare-track-addons.py "/path/to/NFS_TRACKS_UPDATE"
 
 ### 4. Configura los puertos y compila
 
-Edita [production-ports.json](production-ports.json) antes de compilar si necesitas otros puertos. La build valida el archivo y guarda la configuración seleccionada en el paquete. El servicio HTTP de IPX comparte puerto con el relay WebSocket.
+Edita [production-ports.json](production-ports.json) antes de compilar si necesitas otros puertos. La build valida el archivo y guarda la configuración seleccionada en el paquete. La página del juego y el relay WebSocket de IPX comparten el puerto principal.
 
-| Perfil | One Player TCP | IPX y relay TCP | Control de LiveKit TCP | Media de LiveKit UDP |
-| --- | ---: | ---: | ---: | ---: |
-| Predeterminado | 8001 | 8074 | 7920 | 7922 |
-| Preview | 8016 | 8081 | 7934 | 7936 |
+| Perfil | Juego e IPX TCP | Control de LiveKit TCP | Media de LiveKit UDP |
+| --- | ---: | ---: | ---: |
+| Predeterminado | 8001 | 7920 | 7922 |
+| Preview | 8016 | 7934 | 7936 |
 
 ```sh
 ./build.sh                # Production, diagnostics disabled
@@ -130,7 +130,7 @@ Entra en el directorio del paquete que imprime la build, en `build/disc-*/nfs3-<
 ./service status
 ```
 
-Abre [One Player](http://127.0.0.1:8001/nfs3hp.html) o las [salas IPX dedicadas](http://127.0.0.1:8074/nfs3hp.html). Si cambiaste los puertos, usa las URLs que muestra `./service status`. Elige **Connect Players → Network (IPX)** para crear una partida o unirte. Al terminar, ejecuta `./service stop` desde el mismo paquete. El paquete incluye Node y LiveKit y se puede ejecutar fuera del clon.
+Abre [NFS Recompiled](http://127.0.0.1:8001/nfs3hp.html). En **Game Setup**, elige **One Player** o **Connect Players → Network (IPX)**. Puedes volver a **Game Setup** y cambiar de modo en la misma página. Si cambiaste los puertos, usa la URL que muestra `./service status`. Al terminar, ejecuta `./service stop` desde el mismo paquete. Node y LiveKit vienen incluidos. [Versión unificada y migración de guardados](docs/unified-browser.md)
 
 En el ensayo A/B en macOS ARM64, el lobby visible pasó de **4,41 a 2,27 s** en la primera creación y de **4,20 a 2,23 s** en la mediana caliente. El pico de RAM de cada HOST dedicado bajó de **4,0 a 1,05 GiB**. Los procesos HOST se crean bajo demanda. [Método y resultados](docs/ipx-create-production.md)
 
@@ -154,6 +154,8 @@ Para compilar una imagen de diagnóstico con una etiqueta local independiente, e
 NFS_DOCKER_IMAGE=nfs-recompiled:diagnostics ./build.sh --docker --diagnostics
 ```
 
+El enlace antiguo `/play/` lleva a la página unificada. [Actualiza una instalación existente](docs/docker-deployment.es.md#actualiza-una-instalación-existente)
+
 En el host Ubuntu x86-64, instala Docker Engine con Compose, Python 3 y OpenSSL. Sustituye la IP de ejemplo por la IPv4 del host.
 
 ```sh
@@ -164,7 +166,7 @@ gzip -dc nfs-recompiled-linux-amd64.tar.gz | docker image load
 docker compose up -d
 ```
 
-Confía en `deployment/ca.pem` desde tus dispositivos cliente. Con el puerto HTTPS predeterminado, abre `https://192.168.1.42:8083/play/` para One Player o `https://192.168.1.42:8083/nfs3hp.html` para IPX. Mantén la imagen y el archivo exportado en privado. La guía explica los puertos, los certificados, WebRTC, TURN y la operación de los servicios. [Guía de despliegue con Docker](docs/docker-deployment.es.md)
+Confía en `deployment/ca.pem` desde tus dispositivos cliente. Con el puerto HTTPS predeterminado, abre `https://192.168.1.42:8083/nfs3hp.html` y elige el modo en **Game Setup**. Mantén la imagen y el archivo exportado en privado. La guía explica los puertos, los certificados, WebRTC, TURN y la operación de los servicios. [Guía de despliegue con Docker](docs/docker-deployment.es.md)
 
 ## Origen, créditos y permisos
 

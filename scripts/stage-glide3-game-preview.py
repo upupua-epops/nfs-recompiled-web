@@ -189,6 +189,30 @@ def main():
             path=ROOT/'experiments/netipx1'/name
             sources[str(path.relative_to(ROOT))]=fingerprint(path)
         sources['experiments/net1/relay.cjs']=fingerprint(ROOT/'experiments/net1/relay.cjs')
+    if a.main_manifest and cache.get('NFS_GLIDE3_DEDICATED_VOICE') == 'ON':
+        assert all(cache.get(option) == 'ON' for option in (
+            'NFS_GLIDE3_TOUCH_UI', 'NFS_NETIPX17B', 'NFS_NETIPX18A_GRID',
+            'NFS_NETIPX18B_NATIVE_LOBBY', 'NFS_NETIPX17D_TRAFFIC_STORAGE'))
+        assert cache.get('NFS_GLIDE3_DEDICATED_ENTRY') != 'ON'
+        result.update(deployment='dedicated', unified=True, touchLobbyR15=True, touchLobbyR16=True,
+                      diagnostics=result['configuration']['diagnostics'])
+        result['netIpx1'].update(
+            url='/netipx1/ipx17b', sameOrigin=True, capacity=17, dedicatedProfile='ipx17b',
+            dedicatedLobby=True, lobbyTraffic=True, roomRestart=True, nativeRoomJoin=True,
+            roomDirectory=True, directCreate=True, trafficStorage='hometown-pursuit-rush-capacity76',
+            vehicleCapacity=76, trafficProfile='off', trafficPool=0)
+        result['pursuitPopulation'] = {'allInterceptorAiRunners': 8, 'compactFromRacers': 9,
+                                       'rushHourTraffic': 40}
+        result['lobbyVoice'] = {'scope': 'lobby-and-race', 'modes': ['Full', 'Team', 'Proximity'],
+                                'proximity': True, 'livekit': '1.13.11', 'browserSdk': '2.25.0',
+                                'returnToLobby': True}
+        source = 'experiments/netipx1/voice/voice.js'
+        sources[source] = fingerprint(ROOT/source)
+        for name in ('livekit-client.umd.js', 'voice.js'):
+            artifacts[name] = fingerprint(build/name)
+        assert artifacts['voice.js'] == sources[source]
+        assert artifacts['livekit-client.umd.js']['sha256'] == (
+            ROOT/'experiments/netipx1/voice/browser-sdk.sha256').read_text().strip()
     if touch:
         result.update(revision=subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip(),
                       sourceModified=bool(subprocess.check_output(['git','status','--porcelain'],cwd=ROOT)))

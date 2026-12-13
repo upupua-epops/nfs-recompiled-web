@@ -22,9 +22,9 @@ const maxEndpoints = Number(process.env.NFS_IPX_TEST_CAPACITY ?? 2);
 if (!Number.isInteger(port) || port < 1024 || port > 65535)
   throw Error('Expected an unprivileged test port');
 const origin = `http://127.0.0.1:${port}`;
-const containerMainPort = Number(process.env.NFS_VOICE_INTERNAL_MAIN_PORT) || null;
+const dockerGateway = process.env.NFS_VOICE_DOCKER_GATEWAY === '1';
 const lan = readLanVoice(process.env.NFS_VOICE_LAN_CONFIG, JSON.parse(process.env.NFS_VOICE_LAN_PORTS ?? 'null'),
-  containerMainPort !== null);
+  dockerGateway);
 const allowNode = process.env.NFS_IPX_TEST_ALLOW_NODE === '1';
 const manualPreview = process.env.NFS_IPX_TEST_MANUAL_PREVIEW === '1';
 const diagnostics = process.env.NET_IPX_DIAGNOSTICS !== '0';
@@ -44,10 +44,14 @@ const expandedIpx = manifest.netIpx1.dedicatedProfile === 'ipx17b';
 const releasePreview = [8077, 8078, 8079, 8081, 8088].includes(port) && manifest.netIpx1.nativeRoomJoin === true &&
   manifest.netIpx1.url === 'ws://127.0.0.1:8074/netipx1/ipx17b';
 const packaged = manifest.deployment === 'dedicated' && process.env.NFS_IPX_PACKAGED_RELEASE === '1';
-const builtEndpoint = new URL(manifest.netIpx1.url);
+const unified = packaged && manifest.unified === true;
+const unifiedEndpoint = unified && manifest.netIpx1.sameOrigin === true &&
+  manifest.netIpx1.url === '/netipx1/ipx17b';
+const builtEndpoint = new URL(manifest.netIpx1.url, `ws://127.0.0.1:${port}`);
 const packagedEndpoint = packaged && builtEndpoint.protocol === 'ws:' && builtEndpoint.hostname === '127.0.0.1' &&
   builtEndpoint.pathname === '/netipx1/ipx17b' && Number(builtEndpoint.port) >= 1024 &&
   !builtEndpoint.search && !builtEndpoint.hash && !builtEndpoint.username && !builtEndpoint.password;
+const validDedicatedEndpoint = unified ? unifiedEndpoint : packagedEndpoint;
 const manifestPort = packaged ? Number(builtEndpoint.port) : releasePreview ? 8074 : port;
 const types = {
   'nfs3hp.html': 'text/html; charset=utf-8',
@@ -74,9 +78,10 @@ async function main() {
     throw Error('LAN voice requires the packaged dedicated touch profile');
   if (ipxNine && (![8060, 8063, 8065].includes(port) || profile !== 'control' || deferred || !manifest.netIpx1.ninePlayerProfile))
     throw Error('IPX9 requires a dedicated loopback control profile');
-  if (expandedIpx && (!dedicatedIpx || (packaged ? !packagedEndpoint : ![8067, 8068, 8069, 8074, 8075, 8076, 8077].includes(manifestPort)) || ![10, 11, 13, 17].includes(maxEndpoints) ||
+  if (expandedIpx && (!dedicatedIpx || (packaged ? !validDedicatedEndpoint : ![8067, 8068, 8069, 8074, 8075, 8076, 8077].includes(manifestPort)) || ![10, 11, 13, 17].includes(maxEndpoints) ||
       profile !== 'control' || deferred ||
-      ![8067, manifestPort].some(candidate => manifest.netIpx1.url === `ws://127.0.0.1:${candidate}/netipx1/ipx17b`)))
+      (!unifiedEndpoint && ![8067, manifestPort].some(candidate =>
+        manifest.netIpx1.url === `ws://127.0.0.1:${candidate}/netipx1/ipx17b`))))
     throw Error('IPX17B requires its dedicated loopback profile');
   if (dedicatedIpx && !expandedIpx && (port !== 8064 || maxEndpoints !== 10 || profile !== 'control' || deferred ||
       manifest.netIpx1.url !== 'ws://127.0.0.1:8064/netipx1/ipx17a'))
@@ -111,10 +116,11 @@ async function main() {
       trafficPool === undefined || ((traffic !== 'off' || manifestPort === 8074) && !pursuitCapacity))
     throw Error('Unsupported dedicated traffic profile');
   if (pursuitCapacity) {
-    const expectedHost = path.basename(directory).replace(/^ipx17b-client-/, 'ipx17b-host-');
+    const expectedHost = unified ? 'ipx17b-host-release' :
+      path.basename(directory).replace(/^ipx17b-client-/, 'ipx17b-host-');
     if ((!lobbyTraffic && manifestPort !== 8074) || !namedRooms || legacyRoomRoster || roomBuild !== expectedHost ||
         manifest.netIpx1.vehicleCapacity !== 76 ||
-        manifest.netIpx1.url !== `ws://127.0.0.1:${manifestPort}/netipx1/ipx17b` ||
+        (!unifiedEndpoint && manifest.netIpx1.url !== `ws://127.0.0.1:${manifestPort}/netipx1/ipx17b`) ||
         manifest.pursuitPopulation?.rushHourTraffic !== trafficPools.get('rush-hour'))
       throw Error('Expected the matching isolated 76-vehicle HOST and client');
     manifest.netIpx1.trafficProfile = traffic;
@@ -196,7 +202,7 @@ async function main() {
   if (allowNode) origins.push(undefined);
   const relay = createLab({ profile, port, deferred, origins, log, maxEndpoints, ipxNine, dedicatedIpx, expandedIpx, roomFrames, vehicleData, packaged,
     diagnostics, observe: creditTrace ? observe : null, trace: event => { if (event.event === 'drop') log(event); } });
-  manifest.netIpx1.url = `ws://127.0.0.1:${port}/netipx1/${expandedIpx ? 'ipx17b' : dedicatedIpx ? 'ipx17a' : ipxNine ? 'ipx9' : 'ipx2'}`;
+  if (!unified) manifest.netIpx1.url = `ws://127.0.0.1:${port}/netipx1/${expandedIpx ? 'ipx17b' : dedicatedIpx ? 'ipx17a' : ipxNine ? 'ipx9' : 'ipx2'}`;
   manifest.netIpx1.capacity = maxEndpoints;
   const info = Buffer.from(JSON.stringify(manifest));
   const lanInfo = lan && Buffer.from(JSON.stringify({...manifest,
@@ -205,7 +211,13 @@ async function main() {
   relay.server.removeAllListeners('request');
   relay.server.on('request', (request, response) => {
     if (packaged && music(request, response)) return;
-    const name = request.url.split('?', 1)[0].slice(1);
+    const [pathname] = request.url.split('?', 1);
+    if (unified && ['/play', '/play/'].includes(pathname) && ['GET', 'HEAD'].includes(request.method)) {
+      response.writeHead(307, {Location: '/nfs3hp.html' + request.url.slice(pathname.length),
+        'Cache-Control': 'no-store'}).end();
+      return;
+    }
+    const name = pathname.slice(1);
     const match = roomDirectory && request.method === 'GET' &&
       /^netipx1\/rooms(?:\/([0-9a-f]{32}))?$/.exec(name);
     if (match) {
@@ -245,7 +257,7 @@ async function main() {
   let gateway;
   try {
     if (lan) gateway = await startLanVoiceGateway(lan, relay.server, origin,
-      Number(process.env.NFS_VOICE_INTERNAL_SIGNAL_PORT), containerMainPort);
+      Number(process.env.NFS_VOICE_INTERNAL_SIGNAL_PORT));
   } catch (error) {
     await relay.close();
     throw error;

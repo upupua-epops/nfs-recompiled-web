@@ -38,7 +38,38 @@ Put your MP3 files in `music/menu/` and `music/race/` next to `compose.yaml`. Do
 
 `configure.sh` uses Python 3 and OpenSSL to create a local certificate authority and server certificate. Trust `deployment/ca.pem` on your client devices before opening the game. The temporary signing key is discarded. The server key stays in `deployment/` with restricted permissions. For an existing certificate chain, set `certificate` and `key` in `deployment/lan.json` to their container paths under `/etc/nfs3` and set `hostname` to the name on the certificate. The helper accepts that hostname as a second argument when generating a local certificate. The repository includes `docker/lan.example.json` with sample values and certificate paths.
 
-With the default HTTPS port, open **One Player** at `https://192.168.1.42:8083/play/` or **IPX** at `https://192.168.1.42:8083/nfs3hp.html`. IPX and LiveKit signaling use WSS on that same origin. One Player saves are stored in the browser under that origin. Dedicated IPX sessions use temporary storage.
+With the default HTTPS port, open `https://192.168.1.42:8083/nfs3hp.html` and choose a mode in **Game Setup**. IPX and LiveKit signaling use WSS on that same origin. Your existing One Player profile remains available in the same browser and HTTPS origin if you previously accessed it through `/play/`.
+
+## Upgrade an existing installation
+
+Copy the new archive and `SHA256SUMS` to `~/nfs3-unified`. Adjust the example paths. While the previous version is running and its rooms are empty, tag it for rollback and load the image. This keeps `compose.yaml`, `.env`, `deployment/`, existing Let’s Encrypt certificates, ports, and `music/`. Use `configure.sh` for new installations.
+
+```sh
+(
+  set -eu
+  bundle="$HOME/nfs3-unified"
+  cd "$HOME/nfs3-portable"
+  target=$(docker compose config --images nfs3)
+  current=$(docker compose ps -q nfs3)
+  rollback="nfs-recompiled:rollback-$(date -u +%Y%m%d%H%M%S)"
+  docker image tag "$(docker inspect --format '{{.Image}}' "$current")" "$rollback"
+  (cd "$bundle" && sha256sum -c SHA256SUMS)
+  docker image load -i "$bundle/nfs-recompiled-linux-amd64.tar.gz"
+  docker image tag nfs-recompiled:unified "$target"
+  docker compose up -d --no-deps --force-recreate --pull never --wait nfs3
+  docker compose ps nfs3
+  printf '%s\n' "$rollback"
+)
+```
+
+Open `/nfs3hp.html` on your existing HTTPS domain and port. `/play/` redirects there. The same browser and origin recover existing saves. Preferences saved exclusively on another port or web origin stay on that origin. To roll back, use the printed rollback tag and run the following from the installation directory.
+
+```sh
+rollback=nfs-recompiled:rollback-YYYYMMDDHHMMSS
+target=$(docker compose config --images nfs3)
+docker image tag "$rollback" "$target" &&
+  docker compose up -d --no-deps --force-recreate --pull never --wait nfs3
+```
 
 ## Ports, operation and voice
 
@@ -50,6 +81,6 @@ The Compose policy restarts the container after relay failure. The foreground su
 
 ## Log policy
 
-The production image disables diagnostic capture in One Player, CLIENT and HOST. A healthy session produces no diagnostic log files. Docker still records operational messages and uses the `local` driver with up to three files of 8 MiB.
+The production image disables diagnostic capture in the browser and dedicated HOST. A healthy session produces no diagnostic log files. Docker still records operational messages and uses the `local` driver with up to three files of 8 MiB.
 
 The supervisor retains up to 64 KiB per session. In production the relay and LiveKit use a 64 KiB writer per process, and LiveKit logs at error level. A LiveKit retry opens a new writer on the same file and can append another 64 KiB. The session files share the 512 MiB `tmpfs` mounted at `/opt/nfs3/run`. Diagnostic builds enable browser capture and use up to 16 MiB per relay, LiveKit or dedicated HOST writer.

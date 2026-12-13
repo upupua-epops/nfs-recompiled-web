@@ -49,10 +49,11 @@ checkout. La receta descarga y verifica Node 24.19.0, LiveKit Server 1.13.11 y
 LiveKit Client 2.25.0. El empaquetador y `./service verify` comprueban los
 archivos de arranque de salas y el catálogo de recursos.
 
-`./build.sh --preview` usa los puertos aislados 8016 y 8081 y actualiza el
-enlace en la principal servida. Puedes aislar la persistencia de One Player
-con `?storageTestRoot=/nfs3-storage-test-voice` en ese origen. Las salas
-dedicadas usan MEMFS.
+`./build.sh --preview` usa el puerto aislado 8016. La página
+`/nfs3hp.html` sirve ambos modos desde Game Setup. El WebSocket IPX se
+mantiene desde Connect Players hasta la carrera y al regresar al lobby.
+Volver a Game Setup libera la conexión. Para pruebas de persistencia usa
+`?storageTestRoot=/nfs3-storage-test-voice` en el origen aislado.
 
 ## Arranque
 
@@ -65,11 +66,12 @@ Desde el directorio del paquete:
 ./service stop
 ```
 
-La principal escucha en 8001, las salas en 8074 y LiveKit en 7920 TCP y 7922 UDP,
+El juego y el relay escuchan en 8001. LiveKit usa 7920 TCP y 7922 UDP,
 todo por loopback. El supervisor genera credenciales efímeras y las retira al
-apagar. El inventario fija los manifiestos y los artefactos del paquete. La
-principal conserva el origen y el directorio de guardados Glide3. Guarda la
-versión previa y sus dependencias hasta comprobar el arranque de la revisión.
+apagar. El inventario fija los manifiestos y los artefactos del paquete.
+Conserva el origen y el perfil del navegador para recuperar los guardados
+Glide3. Guarda la versión previa y sus dependencias hasta comprobar el
+arranque de la revisión.
 
 ## Validación
 
@@ -127,7 +129,7 @@ arranque selecciona la IP privada y los certificados. Consulta
 predeterminados y el perfil de diagnóstico.
 
 
-Abre la URL `lanRooms` impresa por el servicio. La señalización WebRTC se
+Abre la URL `lan` impresa por el servicio. La señalización WebRTC se
 publica por el mismo HTTPS de las salas. LiveKit conserva su API de gestión
 en loopback. El TURN usa credenciales temporales y autoriza como destino
 la dirección del servidor. En modo LAN, LiveKit limita candidatos y sockets

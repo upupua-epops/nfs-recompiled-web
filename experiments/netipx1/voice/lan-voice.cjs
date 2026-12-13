@@ -52,7 +52,7 @@ function livekitRtc(udp, lan) {
   ];
 }
 
-async function startLanVoiceGateway(lan, relay, loopbackOrigin, livekitPort, mainPort = null) {
+async function startLanVoiceGateway(lan, relay, loopbackOrigin, livekitPort) {
   if (!Number.isInteger(livekitPort) || livekitPort < 1024 || livekitPort > 65535)
     throw Error('Invalid local LiveKit signaling port');
   const base = '/room-voice';
@@ -65,8 +65,8 @@ async function startLanVoiceGateway(lan, relay, loopbackOrigin, livekitPort, mai
   if (!request || !upgrade || relay.listenerCount('request') !== 1 || relay.listenerCount('upgrade') !== 1)
     throw Error('Unexpected dedicated relay handlers');
   const sockets = new Set();
-  function forward(req, res, port, upstreamPath) {
-    const proxy = http.request({host: '127.0.0.1', port, path: upstreamPath, method: req.method, headers: req.headers}, upstream => {
+  function forward(req, res, upstreamPath) {
+    const proxy = http.request({host: '127.0.0.1', port: livekitPort, path: upstreamPath, method: req.method, headers: req.headers}, upstream => {
       res.writeHead(upstream.statusCode, upstream.headers);
       upstream.on('error', () => res.destroy());
       upstream.pipe(res);
@@ -79,18 +79,9 @@ async function startLanVoiceGateway(lan, relay, loopbackOrigin, livekitPort, mai
     proxy.end();
   }
   function route(req, res) {
-    const pathname = req.url.split('?', 1)[0];
-    if (mainPort && req.socket.encrypted) {
-      if (pathname === '/' || pathname === '/play')
-        return res.writeHead(307, {Location: '/play/' + req.url.slice(pathname.length)}).end();
-      if (pathname.startsWith('/play/')) {
-        if (!['GET', 'HEAD'].includes(req.method)) return res.writeHead(405).end();
-        return forward(req, res, mainPort, req.url);
-      }
-    }
     if (!isValidation(req)) return request(req, res);
     if (req.headers.origin && !knownOrigin.includes(req.headers.origin)) return res.writeHead(403).end();
-    forward(req, res, livekitPort, target(req));
+    forward(req, res, target(req));
   }
   function routeUpgrade(req, socket, head) {
     if (!isSignal(req)) return upgrade(req, socket, head);

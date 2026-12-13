@@ -4,6 +4,7 @@ namespace win32 { class WinApplication; }
 namespace x86 { struct CPU; }
 namespace netipx1 {
 void install(win32::WinApplication&);
+void prepareUnifiedTransport(win32::WinApplication*, x86::CPU&);
 bool dedicatedLobbyTransportReady();
 void discoveryCheckpoint(win32::WinApplication*, const x86::CPU&, unsigned pc);
 void discoveryWaitCheckpoint(win32::WinApplication*, const x86::CPU&, unsigned pc);

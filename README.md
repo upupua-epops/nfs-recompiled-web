@@ -14,7 +14,7 @@ Play the 1998 PC version of **Need for Speed III: Hot Pursuit** in a browser. Th
 - **Build your own car catalogue.** Import 0–80 additional cars and optional HD replacements. In One Player, add-ons start locked. The build generates challenges by class and civilian or police role, using native results and race history. Original cars can earn every reward. **Game Setup → Garage** lists requirements and progress, with locked and unlocked cars sorted alphabetically. New unlocks are announced in **Results**. IPX follows room eligibility without requiring One Player unlocks. [Rewards](docs/addon-rewards.md) · [Garage](docs/addon-garage.md)
 - **Five traffic pools.** The IPX lobby offers Off, Original, Medium, High and Rush Hour in all its modes, including Hot Pursuit. Their pools are 0, 8, 16, 24 and 40. One Player production uses the game’s own traffic setting. The development launcher provides the five-level **One Player traffic** override. [Traffic and game modes](docs/r9-integrated-release.md)
 - **Dedicated IPX rooms with LiveKit voice.** When the room creator leaves the lobby and the game recognizes the departure, the first remaining player inherits the lobby controls. The dedicated server continues running. The handover applies in the lobby. In rooms with **Voice Chat** enabled, players connect automatically with their microphone muted. Microphone and playback controls are independent. [Lobby migration](docs/net-host-migration-release.md) · [Voice chat](docs/dedicated-ipx-livekit.md)
-- **Local saves.** One Player keeps supported native saves, settings, race history and rewards in browser storage. Use the same browser profile, hostname and port to reopen them. IPX sessions use temporary storage. [Save coverage](docs/modern-glide3-save-coverage.md) · [Reward persistence](docs/addon-rewards.md)
+- **Local saves.** One Player keeps supported native saves, settings, race history and rewards in browser storage. Use the same browser profile, hostname and port to reopen them. The same browser session keeps your preferences when you enter IPX. The dedicated HOST keeps each room’s temporary state. [Save coverage](docs/modern-glide3-save-coverage.md) · [Reward persistence](docs/addon-rewards.md)
 
 | Race Instruments | Hot Pursuit |
 | --- | --- |
@@ -106,12 +106,12 @@ python3 -B scripts/prepare-track-addons.py "/path/to/NFS_TRACKS_UPDATE"
 
 ### 4. Set ports and compile
 
-Edit [production-ports.json](production-ports.json) before building if you need different ports. The build validates the file and records the selected settings in the package. IPX HTTP and its WebSocket relay share one port.
+Edit [production-ports.json](production-ports.json) before building if you need different ports. The build validates the file and records the selected settings in the package. The game page and IPX WebSocket relay share the main port.
 
-| Profile | One Player TCP | IPX and relay TCP | LiveKit control TCP | LiveKit media UDP |
-| --- | ---: | ---: | ---: | ---: |
-| Default | 8001 | 8074 | 7920 | 7922 |
-| Preview | 8016 | 8081 | 7934 | 7936 |
+| Profile | Game and IPX TCP | LiveKit control TCP | LiveKit media UDP |
+| --- | ---: | ---: | ---: |
+| Default | 8001 | 7920 | 7922 |
+| Preview | 8016 | 7934 | 7936 |
 
 ```sh
 ./build.sh                # Production, diagnostics disabled
@@ -130,7 +130,7 @@ Change to the package directory printed by the build, under `build/disc-*/nfs3-<
 ./service status
 ```
 
-Open [One Player](http://127.0.0.1:8001/nfs3hp.html) or [Dedicated IPX rooms](http://127.0.0.1:8074/nfs3hp.html). If you changed the ports, use the URLs reported by `./service status`. Choose **Connect Players → Network (IPX)** to create or join a game. Run `./service stop` from the same package when finished. The package includes Node and LiveKit and can run outside the clone.
+Open [NFS Recompiled](http://127.0.0.1:8001/nfs3hp.html). In **Game Setup**, choose **One Player** or **Connect Players → Network (IPX)**. You can return to **Game Setup** and switch modes in the same page. If you changed the ports, use the URL reported by `./service status`. Run `./service stop` from the same package when finished. The package includes Node and LiveKit. [Unified runtime and save migration](docs/unified-browser.md)
 
 An A/B test on macOS ARM64 reduced time to a visible IPX lobby from **4.41 to 2.27 s** on the first creation and from **4.20 to 2.23 s** at the warm median. Peak RAM per dedicated HOST fell from **4.0 to 1.05 GiB**. HOST processes start on demand. [Method and results](docs/ipx-create-production.md)
 
@@ -154,6 +154,8 @@ To build a diagnostic image under a separate local tag, run:
 NFS_DOCKER_IMAGE=nfs-recompiled:diagnostics ./build.sh --docker --diagnostics
 ```
 
+The old `/play/` link opens the unified page. [Upgrade an existing installation](docs/docker-deployment.md#upgrade-an-existing-installation)
+
 On the Ubuntu x86-64 host, install Docker Engine with Compose, Python 3 and OpenSSL. Replace the example IP with the host's IPv4 address.
 
 ```sh
@@ -164,7 +166,7 @@ gzip -dc nfs-recompiled-linux-amd64.tar.gz | docker image load
 docker compose up -d
 ```
 
-Trust `deployment/ca.pem` on your client devices. With the default HTTPS port, open `https://192.168.1.42:8083/play/` for One Player or `https://192.168.1.42:8083/nfs3hp.html` for IPX. Keep the image and archive private. The deployment guide covers custom ports, certificates, WebRTC, TURN and service operation. [Docker deployment guide](docs/docker-deployment.md)
+Trust `deployment/ca.pem` on your client devices. With the default HTTPS port, open `https://192.168.1.42:8083/nfs3hp.html` and choose a mode in **Game Setup**. Keep the image and archive private. The deployment guide covers custom ports, certificates, WebRTC, TURN and service operation. [Docker deployment guide](docs/docker-deployment.md)
 
 ## Origins, credits and permissions
 

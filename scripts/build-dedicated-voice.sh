@@ -7,10 +7,6 @@ revision="$(git rev-parse HEAD)"
 sdk="$(cd "${NFS_EMSDK:?Set the pinned Emscripten SDK}" && pwd -P)"
 export NFS_DIAGNOSTICS="${NFS_DIAGNOSTICS:-ON}"
 export NET_IPX_RELEASE_BUILD=1 NET_IPX_TOUCH_ROOM_AI=1
-# The dedicated client has its own temporary session; real saves belong to MAIN.
-export NET_IPX_RELEASE_PERSISTENT="${NET_IPX_RELEASE_PERSISTENT:-OFF}"
-case "$NET_IPX_RELEASE_PERSISTENT" in ON|OFF) ;; *)
-  printf 'NET_IPX_RELEASE_PERSISTENT must be ON or OFF\n' >&2; exit 2 ;; esac
 export NET_IPX_PURSUIT_RUSH=1 NET_IPX_DEDICATED_PORT="${NET_IPX_DEDICATED_PORT:-8074}" NET_IPX_BUILD_JOBS="${NFS_BUILD_JOBS:-4}"
 export NET_IPX_VOICE_SDK="${NET_IPX_VOICE_SDK:?Set the pinned LiveKit browser SDK path}"
 set +u
@@ -20,6 +16,8 @@ export EM_CACHE="$root/local/dedicated-ipx/emscripten-cache"
 export EM_PORTS="$root/local/dedicated-ipx/emscripten-ports"
 export NET_IPX_BUILD_PYTHON="${NET_IPX_BUILD_PYTHON:-$root/.build-tools/python/bin/python}"
 python="$NET_IPX_BUILD_PYTHON"
+sdk_digest="$("$python" -c 'from hashlib import file_digest; import sys; print(file_digest(sys.stdin.buffer, "sha256").hexdigest())' < "$NET_IPX_VOICE_SDK")"
+test "$sdk_digest" = "$(cat experiments/netipx1/voice/browser-sdk.sha256)"
 stage_args=()
 if [[ -n "${NFS_VOICE_PREPARED:-}" ]]; then
   inputs="$NFS_VOICE_PREPARED"
@@ -39,7 +37,6 @@ else
   version="voice-${revision:0:12}"
   stable="$(cd "${NFS_VOICE_BASE:?Set the consolidated reference directory}" && pwd -P)"
   export NET_IPX_PROJECT_INPUTS="$stable/inputs"
-  export NET_IPX_CLIENT_REFERENCE="$stable/inputs/client-template.json"
   export NET_IPX_GAME_DATA="$stable/assets/game"
   export PYTHONPATH="$stable/inputs/python"
   inputs="$root/build/release-inputs-$version"
@@ -82,17 +79,15 @@ emcmake cmake -S . -B "$output" -G Ninja -DCMAKE_BUILD_TYPE=Release -DNFS3_VARIA
   -DNFS3_WEB_DATA_DIR="$NET_IPX_GAME_DATA" \
   -DNFS_GLIDE3_GENERATED_DIR="$NET_IPX_DRIVER_GENERATION" \
   -DNFS_GLIDE3_GAME_PREVIEW=ON -DNFS_GLIDE3_IPX=ON -DNFS_GLIDE3_PERSISTENT_STORAGE=ON \
-  -DNFS_DEDICATED_ROOMS_PORT="$NET_IPX_DEDICATED_PORT" -DNFS_GLIDE3_TOUCH_UI=ON -DNFS_GLIDE3_DEDICATED_ENTRY=ON -DNFS_WEB_FLAVOR=glide3-fullhd-ipx-main \
+  -DNFS_GLIDE3_TOUCH_UI=ON -DNFS_GLIDE3_DEDICATED_VOICE=ON -DNFS_WEB_FLAVOR=glide3-fullhd-ipx-main \
   -DNFS_NETIPX16B=ON -DNFS_NETIPX17A=ON -DNFS_NETIPX17A_WIDE_START=ON -DNFS_NETIPX17B=ON \
   -DNFS_NETIPX18A_GRID=ON -DNFS_NETIPX18B_NATIVE_LOBBY=ON -DNFS_NETIPX17D_TRAFFIC_STORAGE=ON \
   -DNFS_DIAGNOSTICS="$NFS_DIAGNOSTICS" -DNFS_WEB_PERFORMANCE="$NFS_DIAGNOSTICS" -DNFS_WEB_API_TESTS="$NFS_DIAGNOSTICS" -DWITH_MMX=ON -DWITH_PEDANTIC_FPU=OFF
 cmake --build "$output" --target nfs3hp --parallel "$NET_IPX_BUILD_JOBS"
+cp "$NET_IPX_VOICE_SDK" "$output/livekit-client.umd.js"
+cp experiments/netipx1/voice/voice.js "$output/voice.js"
 "$python" -B scripts/stage-glide3-game-preview.py --main-manifest \
   --build "$output" ${stage_args[@]+"${stage_args[@]}"}
-if [[ -n "${NFS_VOICE_PREPARED:-}" ]]; then
-  export NET_IPX_CLIENT_MAIN_MANIFEST="$output/build-info.json"
-fi
 export NET_IPX_HOST_CORE="$output/libnfs_core.a"
 bash tests/dedicated-ipx/build.sh host "$version"
-bash tests/dedicated-ipx/build.sh client "$version"
 printf '%s\n' "$revision" > "$root/build/$version.revision"

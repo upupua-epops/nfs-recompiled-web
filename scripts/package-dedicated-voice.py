@@ -50,17 +50,14 @@ def check_room_files(root, contract):
             raise ValueError(f'Missing room asset: {name}')
 
 
-def copy_artifacts(source, destination, revision, shared_data=None):
+def copy_artifacts(source, destination, revision):
     info = read(source / 'build-info.json')
     destination.mkdir(parents=True)
     for name, record in info['artifacts'].items():
         file = source / name
         if file.stat().st_size != record['size'] or digest(file) != record['sha256']:
             raise ValueError(f'Build manifest mismatch at {file}')
-        if name == 'nfs3hp.data' and shared_data and digest(shared_data) == record['sha256']:
-            (destination / name).hardlink_to(shared_data)
-        else:
-            shutil.copy2(file, destination / name)
+        shutil.copy2(file, destination / name)
     info['revision'] = revision
     write(destination / 'build-info.json', info)
     shutil.copy2(source / 'web-build-id.txt', destination)
@@ -107,18 +104,16 @@ def main():
     destination = args.destination
     destination.mkdir()
     copy_artifacts(build / f'main-{version}', destination / 'main', revision)
-    copy_artifacts(build / f'ipx17b-client-{version}', destination / 'build/ipx17b-client-release',
-                   revision, destination / 'main/nfs3hp.data')
+    file = destination / 'main/build-info.json'
+    manifest = read(file)
+    if manifest.get('unified') is not True:
+        raise ValueError('The package requires the unified browser build')
     addon_file = args.resources / 'game/vehicle-addons.json'
     if addon_file.is_file():
-        addon = read(addon_file)
-        for folder in ('main', 'build/ipx17b-client-release'):
-            file = destination / folder / 'build-info.json'
-            manifest = read(file)
-            manifest['vehicleDataSha256'] = addon['sha256']
-            write(file, manifest)
+        manifest['vehicleDataSha256'] = read(addon_file)['sha256']
+        write(file, manifest)
     host = destination / 'build/ipx17b-host-release'
-    host.mkdir()
+    host.mkdir(parents=True)
     for name in ('simhts_probe.js', 'simhts_probe.wasm'):
         shutil.copy2(build / f'ipx17b-host-{version}' / name, host / name)
     for name in contract['sources']:
@@ -138,11 +133,9 @@ def main():
         shutil.copytree(args.resources / name, destination / 'assets' / name)
     if (args.resources / 'track-stock').is_dir():
         shutil.copytree(args.resources / 'track-stock', destination / 'assets/track-stock')
-    client = read(destination / 'build/ipx17b-client-release/build-info.json')
-    if 'diagnostics' in client:
-        if args.settings and configuration['diagnostics'] != client['diagnostics']:
-            raise ValueError('Package diagnostics differ from the compiled client')
-        configuration['diagnostics'] = client['diagnostics']
+    if args.settings and configuration['diagnostics'] != manifest['diagnostics']:
+        raise ValueError('Package diagnostics differ from the compiled browser')
+    configuration['diagnostics'] = manifest['diagnostics']
     write(destination / 'settings.json', configuration)
     check_room_files(destination, contract)
     write(destination / 'release.json', {

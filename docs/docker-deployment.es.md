@@ -38,7 +38,38 @@ Coloca tus MP3 en `music/menu/` y `music/race/`, junto a `compose.yaml`. Docker 
 
 `configure.sh` usa Python 3 y OpenSSL para crear una autoridad local y un certificado de servidor. Antes de entrar al juego, confía en `deployment/ca.pem` desde los dispositivos cliente. La clave temporal de firma se descarta. La clave del servidor queda en `deployment/` con permisos restringidos. Si ya tienes un certificado, indica en `deployment/lan.json` las rutas de contenedor de `certificate` y `key` dentro de `/etc/nfs3` y configura `hostname` con el nombre del certificado. El generador admite ese nombre como segundo argumento. El repositorio incluye `docker/lan.example.json` con valores de ejemplo y rutas de certificados.
 
-Con el puerto HTTPS predeterminado, abre **One Player** en `https://192.168.1.42:8083/play/` o **IPX** en `https://192.168.1.42:8083/nfs3hp.html`. IPX y la señalización de LiveKit usan WSS en ese mismo origen. Los guardados de One Player se almacenan en el navegador bajo ese origen. Las salas IPX usan almacenamiento temporal.
+Con el puerto HTTPS predeterminado, abre `https://192.168.1.42:8083/nfs3hp.html` y elige el modo en **Game Setup**. IPX y la señalización de LiveKit usan WSS en ese mismo origen. El perfil de One Player anterior sigue disponible en el mismo navegador y origen HTTPS, aunque antes accedieras mediante `/play/`.
+
+## Actualiza una instalación existente
+
+Copia el archivo comprimido nuevo y `SHA256SUMS` a `~/nfs3-unified`. Ajusta las rutas de ejemplo. Con la versión anterior en marcha y las salas vacías, guarda la etiqueta de reversión y carga la imagen. Se conservan `compose.yaml`, `.env`, `deployment/`, los certificados Let's Encrypt, los puertos y `music/`. `configure.sh` se reserva para instalaciones nuevas.
+
+```sh
+(
+  set -eu
+  bundle="$HOME/nfs3-unified"
+  cd "$HOME/nfs3-portable"
+  target=$(docker compose config --images nfs3)
+  current=$(docker compose ps -q nfs3)
+  rollback="nfs-recompiled:rollback-$(date -u +%Y%m%d%H%M%S)"
+  docker image tag "$(docker inspect --format '{{.Image}}' "$current")" "$rollback"
+  (cd "$bundle" && sha256sum -c SHA256SUMS)
+  docker image load -i "$bundle/nfs-recompiled-linux-amd64.tar.gz"
+  docker image tag nfs-recompiled:unified "$target"
+  docker compose up -d --no-deps --force-recreate --pull never --wait nfs3
+  docker compose ps nfs3
+  printf '%s\n' "$rollback"
+)
+```
+
+Abre `/nfs3hp.html` en el dominio y puerto HTTPS actuales. `/play/` redirige a esa misma página. El mismo navegador y origen recuperan los guardados. Las preferencias exclusivas de otro puerto u origen web permanecen en ese origen. Para volver, usa la etiqueta de reversión que imprimió el comando y ejecuta desde la instalación
+
+```sh
+rollback=nfs-recompiled:rollback-YYYYMMDDHHMMSS
+target=$(docker compose config --images nfs3)
+docker image tag "$rollback" "$target" &&
+  docker compose up -d --no-deps --force-recreate --pull never --wait nfs3
+```
 
 ## Puertos, operación y voz
 
@@ -50,6 +81,6 @@ La política de Compose reinicia el contenedor si cae el relay. El supervisor en
 
 ## Política de logs
 
-La imagen de producción desactiva la captura diagnóstica en One Player, CLIENT y HOST. Una sesión sana queda sin archivos de diagnóstico. Docker conserva los mensajes operativos con el controlador `local` y hasta tres archivos de 8 MiB.
+La imagen de producción desactiva la captura diagnóstica en el navegador y HOST dedicado. Una sesión sana queda sin archivos de diagnóstico. Docker conserva los mensajes operativos con el controlador `local` y hasta tres archivos de 8 MiB.
 
 El supervisor conserva hasta 64 KiB por sesión. En producción el relay y LiveKit usan un escritor de 64 KiB por proceso, y LiveKit registra a nivel de error. Cada reintento de LiveKit abre otro escritor sobre el mismo archivo y puede añadir otros 64 KiB. Los archivos de sesión comparten el `tmpfs` de 512 MiB montado en `/opt/nfs3/run`. Las builds diagnósticas activan la captura del navegador y usan hasta 16 MiB por escritor de relay, LiveKit o HOST dedicado.

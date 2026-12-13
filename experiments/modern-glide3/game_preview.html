@@ -425,25 +425,40 @@ var Module={canvas:document.querySelector('#canvas'),noInitialRun:true,
     installRoomDirectory(Module,document.querySelector('#game-toolbar'),record);
    const relay=new URL(info.netIpx1.url,location.href);
    if(info.netIpx1.sameOrigin)relay.protocol=location.protocol==='https:'?'wss:':'ws:';
-   const connection=Promise.resolve().then(async()=>{
-    if(relay.pathname==='/netipx1/ipx17b'){
-     const vehicleData=await checkIpxVehicleData(Module,info.vehicleDataSha256,diagnosticLog);
-     if(vehicleData)relay.searchParams.set('vehicleData',vehicleData);
-    }
+   const vehicleData=relay.pathname==='/netipx1/ipx17b'
+    ? checkIpxVehicleData(Module,info.vehicleDataSha256,diagnosticLog).then(value=>({value}),error=>({error}))
+    : Promise.resolve({});
+   const connect=async()=>{
+    const {value,error}=await vehicleData;
+    if(error)throw error;
+    if(value)relay.searchParams.set('vehicleData',value);
     return connectNetIpx(Module,relay.href,diagnosticLog,room,info.netIpx1.legacyRoomRoster===true,
      touchPreview&&info.netIpx1.sameOrigin===true,
      info.deployment==='dedicated' ? location.origin.replace(/^http/,'ws') : null);
-   });
-   if(info.netIpx1.defaultProvider==='IPX'){
-    connection.catch(error=>{
-     const status=document.querySelector('#net-ipx-status');
-     status.textContent=error.message.startsWith('IPX vehicle or track data mismatch')
-      ? 'Your game content does not match this server. Reload the game and try again.'
+   };
+   const connectionError=error=>{
+    const status=document.querySelector('#net-ipx-status');
+    status.textContent=error.message.startsWith('IPX vehicle or track data mismatch')
+     ? 'Your game content does not match this server. Reload the game and try again.'
+     : info.unified
+      ? 'Could not connect to Multiplayer. Return to Game Setup and try again.'
       : 'Could not connect to Multiplayer. Reload to try again.';
-     status.hidden=false;
-     record('[ipx-connect-error]',String(error));
-    });
-   }else await connection;
+    status.hidden=false;
+    record('[ipx-connect-error]',String(error));
+   };
+   if(info.unified){
+    Module._nfs_ipx_enable_deferred_provider();
+    const updateTransport=bindUnifiedIpxTransport(connect,connectionError);
+    Module.updateUnifiedIpxTransport=async wanted=>{
+     document.querySelector('#net-ipx-status').hidden=true;
+     try{await updateTransport(wanted);}
+     finally{if(wanted)Module._nfs_ipx_deferred_registration_finished();}
+    };
+   }else if(info.netIpx1.defaultProvider==='IPX'){
+    connect().catch(connectionError);
+   }else{
+    await connect();
+   }
   }
   const restored=await storageProfile.initialize(info);
   await musicCatalog;

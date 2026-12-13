@@ -1,5 +1,5 @@
 #include <lib/diagnostic_logging.h>
-// Included once by the opt-in MEMFS preview.
+// Included once by the browser game.
 #include "touch_preview_bridge.h"
 #if defined(NFS_NETIPX18B_NATIVE_LOBBY) && defined(NFS_NETIPX16B)
 #include "netipx1/guest.h"
@@ -11,6 +11,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstring>
+#include <emscripten/threading.h>
 #include <mutex>
 #include <string>
 
@@ -33,6 +34,7 @@ std::atomic<int> steering{0};
 std::atomic<uint32_t> gamepadAxes{0};
 std::array<std::atomic<uint32_t>, 13> gamepadBindings{};
 std::atomic<bool> gamepadMenu{false};
+std::atomic<bool> gameSetupPresented{false};
 std::atomic<unsigned> roomChoiceSound{0};
 constexpr uint32_t layoutUnit = 65535;
 std::atomic<uint32_t> hudTop{UINT32_MAX};
@@ -235,9 +237,15 @@ void presented(win32::WinApplication& app) {
     const uint32_t menu = app.getMemory<uint32_t>(0x559230);
     const uint32_t name = menu && win32::MemMap::containsRange(menu + 0x14, 4)
         ? uint32_t(app.getMemory<uint32_t>(menu + 0x14)) : 0;
-    constexpr char xboxMenu[] = "xboxpad";
-    gamepadMenu.store(name && win32::MemMap::containsRange(name, sizeof(xboxMenu)) &&
-        std::memcmp(&app.getMemory<char>(name), xboxMenu, sizeof(xboxMenu)) == 0, std::memory_order_relaxed);
+    const auto named = [&](const auto& expected) {
+        return name && win32::MemMap::containsRange(name, sizeof(expected)) &&
+            std::memcmp(&app.getMemory<char>(name), expected, sizeof(expected)) == 0;
+    };
+    gamepadMenu.store(named("xboxpad"), std::memory_order_relaxed);
+    const bool gameSetup = named("setup") || named("setux");
+    const bool wasGameSetup = gameSetupPresented.exchange(gameSetup, std::memory_order_relaxed);
+    if (gameSetup && !wasGameSetup)
+        MAIN_THREAD_ASYNC_EM_ASM({ Module.updateUnifiedIpxTransport?.(false); });
     publishCarList();
     const auto next = nameDialog(app);
     if (!next && !dialog) return;

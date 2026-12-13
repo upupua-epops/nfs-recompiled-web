@@ -34,11 +34,16 @@ el packager comparten la misma instantánea. `settings.json` queda fijado
 en el manifiesto del paquete. Vuelve a empaquetar con las herramientas de
 build para cambiar una configuración verificada.
 
-| Perfil | One Player TCP | IPX HTTP/WS y relay TCP | LiveKit HTTP/TCP | LiveKit media/UDP |
-|---|---:|---:|---:|---:|
-| production | 8001 | 8074 | 7920 | 7922 |
-| preview | 8016 | 8081 | 7934 | 7936 |
-| archivePreview, repaquetado histórico | 8014 | 8079 | 7920 | 7922 |
+| Perfil | Juego e IPX TCP | LiveKit HTTP/TCP | LiveKit media/UDP |
+|---|---:|---:|---:|
+| production | 8001 | 7920 | 7922 |
+| preview | 8016 | 7934 | 7936 |
+| archivePreview, repaquetado histórico | 8014 | 7920 | 7922 |
+
+`mainPort` publica `/nfs3hp.html`, los recursos compartidos y el relay
+WebSocket. `roomsPort` se reserva para aceptar los archivos de
+configuración anteriores. El servicio unificado no abre un listener en ese
+puerto.
 
 El HOST nativo usa el mismo relay de IPX. Se comprueba el origen y la ruta
 del WebSocket. La API de control del servicio usa un socket Unix privado.
@@ -54,7 +59,7 @@ localhost arrancan sin ese JSON. La configuración admite puertos entre
 
 ## Controles del lanzador
 
-One Player e IPX muestran Game Volume, Voice Chat Volume, Microphone Mute
+El lanzador muestra Game Volume, Voice Chat Volume, Microphone Mute
 y el silencio de recepción debajo del juego. Las preferencias de volumen
 y de escucha se guardan localmente por origen. LiveKit se conecta después
 de la admisión al lobby y solicita el micrófono mediante un gesto. La
@@ -96,7 +101,7 @@ siguen activos. Todas esas trazas se pueden consultar en desarrollo.
 
 ## Validación de los paquetes
 
-En macOS ARM64, un clon independiente de `port-web` con las entradas
+Antes de unificar la entrada web, en macOS ARM64 un clon independiente de `port-web` con las entradas
 documentadas generó los paquetes completos con `./build.sh --preview`
 y `./build.sh --preview --diagnostics`. Se usaron archivos alternativos
 mediante `NFS_PORTS_FILE` para comprobar que clientes, relay y voz respetan

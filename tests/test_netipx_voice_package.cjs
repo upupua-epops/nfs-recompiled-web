@@ -31,8 +31,11 @@ test('a release inventory cannot omit files required to create a room', t => {
     const destination = name === 'service.cjs' ? name : voice + name;
     write(destination, fs.readFileSync(path.join(__dirname, '..', voice, name)));
   }
-  for (const folder of ['main', 'build/ipx17b-client-release'])
-    write(folder + '/build-info.json', JSON.stringify({ revision, artifacts: {} }));
+  const browserArtifact = 'main/voice.js';
+  write(browserArtifact);
+  write('main/build-info.json', JSON.stringify({
+    revision, unified: true, artifacts: {'voice.js': {sha256: files[browserArtifact]}},
+  }));
   write('settings.json', JSON.stringify({
     mainPort: 8001, roomsPort: 8074, livekitHttpPort: 7920, livekitUdpPort: 7922, voiceStartupMs: 12000,
   }));
@@ -46,7 +49,7 @@ test('a release inventory cannot omit files required to create a room', t => {
   }
   const intact = verify();
   assert.equal(intact.status, 0, intact.stderr);
-  for (const name of [browser, entry, menu]) {
+  for (const name of [browser, entry, menu, browserArtifact]) {
     const file = path.join(root, name);
     const value = fs.readFileSync(file);
     fs.unlinkSync(file);

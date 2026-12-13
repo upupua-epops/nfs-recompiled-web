@@ -37,7 +37,7 @@ async function until(check, label, ms = 7000) {
 }
 
 async function portsFree(skipLivekit = false) {
-  for (const port of [settings.mainPort, settings.roomsPort, ...(skipLivekit ? [] : [settings.livekitHttpPort])]) {
+  for (const port of [settings.mainPort, ...(skipLivekit ? [] : [settings.livekitHttpPort])]) {
     const socket = net.createServer();
     await listen(socket, port);
     await close(socket);
@@ -50,21 +50,32 @@ async function portsFree(skipLivekit = false) {
   await new Promise(resolve => udp.close(resolve));
 }
 
-async function bothServices() {
-  const main = await fetch(`http://127.0.0.1:${settings.mainPort}/nfs3hp.html`, { signal: AbortSignal.timeout(2000) });
-  assert(main.ok && main.headers.get('Cross-Origin-Embedder-Policy') === 'require-corp');
-  assert((await main.text()).includes(`href='http://127.0.0.1:${settings.roomsPort}/nfs3hp.html'`));
-  const room = await fetch(`http://127.0.0.1:${settings.roomsPort}/build-info.json`, { signal: AbortSignal.timeout(2000) });
-  const info = await room.json();
+async function unifiedService() {
+  const origin = `http://127.0.0.1:${settings.mainPort}`;
+  const options = {redirect: 'manual', signal: AbortSignal.timeout(2000)};
+  const [page, response, legacy] = await Promise.all([
+    fetch(origin + '/nfs3hp.html', options),
+    fetch(origin + '/build-info.json', options),
+    fetch(origin + '/play/?compat=1', {...options, method: 'HEAD'}),
+  ]);
+  assert.equal(page.status, 200);
+  assert.equal(page.headers.get('Cross-Origin-Embedder-Policy'), 'require-corp');
+  assert.equal(response.status, 200);
+  assert.equal(legacy.status, 307);
+  assert.equal(legacy.headers.get('Location'), '/nfs3hp.html?compat=1');
+  const info = await response.json();
   const release = require('./release.json');
-  const manifest = require('./build/ipx17b-client-release/build-info.json');
+  const manifest = require('./main/build-info.json');
   assert.equal(release.revision, manifest.revision);
+  assert.equal(page.headers.get('X-NFS-Build-ID'), info.id);
   const runtimeFlags = {playerCreatesRoom: true, namedRooms: true, creatorControl: true};
-  assert.deepEqual(info, {...manifest, netIpx1: {...manifest.netIpx1, ...runtimeFlags,
-    url: `ws://127.0.0.1:${settings.roomsPort}/netipx1/ipx17b`}});
-  assert.equal(info.storage, manifest.storage);
-  assert.equal(info.storageRoot, manifest.storageRoot);
-  assert(info.lobbyVoice.scope === 'lobby-and-race');
+  assert.deepEqual(info, {...manifest, netIpx1: {...manifest.netIpx1, ...runtimeFlags}});
+  assert.equal(info.unified, true);
+  assert.equal(info.netIpx1.url, '/netipx1/ipx17b');
+  assert.equal(info.netIpx1.sameOrigin, true);
+  assert.equal(info.storageRoot, '/nfs3-glide3-user');
+  assert.equal(info.lobbyVoice.scope, 'lobby-and-race');
+  await page.body.cancel();
   return info.id;
 }
 
@@ -91,8 +102,8 @@ function sameOwnerExited(pid) {
     const a = await status();
     assert.equal(a.voice, 'ready');
     assert(a.pids.livekit);
-    await bothServices();
-    lobbySocket = new WebSocket(`ws://127.0.0.1:${settings.roomsPort}/netipx1/ipx17b`);
+    await unifiedService();
+    lobbySocket = new WebSocket(`ws://127.0.0.1:${settings.mainPort}/netipx1/ipx17b`);
     lobbySocket.binaryType = 'arraybuffer';
     const inbox = [];
     lobbySocket.addEventListener('message', event => inbox.push(Buffer.from(event.data)));
@@ -108,7 +119,7 @@ function sameOwnerExited(pid) {
       return row.voice === 'Voz no disponible' && row.pids.relay === a.pids.relay && row;
     }, 'LiveKit exit did not degrade independently');
     await outsideRoom(lobbySocket, inbox);
-    await bothServices();
+    await unifiedService();
     evidence.afterLivekitExit = { determinedBy: 'normal start, signal to owned LiveKit child, same IPX websocket',
       report: unavailable.voice, assignedNode: address.toString('hex'), log: a.logs };
     const closed = new Promise(resolve => lobbySocket.addEventListener('close', resolve, { once: true }));
@@ -129,9 +140,9 @@ function sameOwnerExited(pid) {
     const b = await status();
     assert.equal(b.voice, 'Voz no disponible');
     assert.equal(b.pids.livekit, null);
-    await bothServices();
+    await unifiedService();
     const native = settings.diagnostics !== false ? await run(process.execPath,
-      [path.join(root, 'probe-lobby.cjs'), String(settings.roomsPort), path.join(b.logs, 'relay.log'), b.logs],
+      [path.join(root, 'probe-lobby.cjs'), String(settings.mainPort), path.join(b.logs, 'relay.log'), b.logs],
       { cwd: root, timeout: 55000 }) : null;
     evidence.unavailableAtStartup = { readyMs,
       mode: b.voice, lobby: native ? JSON.parse(native.stdout) : null, log: b.logs };

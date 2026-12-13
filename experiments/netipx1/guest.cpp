@@ -182,6 +182,10 @@ Node node{};
 U nextSocket = 0x4000;
 unsigned startups = 0, drops = 0;
 thread_local int lastError = 0;
+#if !defined(SERVER_IPX17A_ROLE_PROBE)
+std::atomic<bool> deferredProvider{false};
+bool deferredRegistrationPending = false;
+#endif
 std::atomic<unsigned> traces{0};
 std::atomic<unsigned> joinPacketTraces{0};
 #if defined(NFS_NETIPX17B) && !defined(SERVER_IPX17A_ROLE_PROBE)
@@ -887,6 +891,33 @@ void receiverCheckpoint([[maybe_unused]] WinApplication* app, [[maybe_unused]] c
     audit->last = emscripten_get_now();
 #endif
 }
+#if !defined(SERVER_IPX17A_ROLE_PROBE)
+extern "C" EMSCRIPTEN_KEEPALIVE void nfs_ipx_enable_deferred_provider() {
+    deferredProvider.store(true, std::memory_order_relaxed);
+}
+extern "C" EMSCRIPTEN_KEEPALIVE void nfs_ipx_deferred_registration_finished() {
+    std::lock_guard<std::mutex> lock(mutex);
+    deferredRegistrationPending = false;
+    changed.notify_all();
+}
+
+void prepareUnifiedTransport(WinApplication* app, x86::CPU& cpu) {
+    if (!deferredProvider.load(std::memory_order_relaxed)) return;
+    std::unique_lock<std::mutex> lock(mutex);
+    if (online) return;
+    if (!deferredRegistrationPending) {
+        deferredRegistrationPending = true;
+        lock.unlock();
+        MAIN_THREAD_ASYNC_EM_ASM({ Module.updateUnifiedIpxTransport?.(true); });
+        lock.lock();
+    }
+    // This frontend provider check precedes the first native IPX socket.
+    // Use the existing socket wait to give back this thread's VM lease.
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(8500);
+    wait(app, cpu, lock, [] { return !deferredRegistrationPending; }, &deadline);
+}
+#endif
+
 extern "C" EMSCRIPTEN_KEEPALIVE uint8_t* nfs_ipx_buffer() {
     return browserBuffer.bytes.data();
 }

@@ -415,6 +415,15 @@ def main():
             translation = instrument(translation, unit, original)
             translation = translation.replace('#include "sc32_capacity.h"', '#include "server-1b/sc32_capacity.h"', 1)
         translation = patch_client(translation, unit, original)
+    if args.ipx18b_native_lobby_pe and output.name == 'nfs3hp.11.cpp':
+        host_builder = PROJECT / 'experiments/netipx1/server-1b/build_simhts_probe.py'
+        read_pe = runpy.run_path(str(host_builder))['pe_reader'](args.ipx18b_native_lobby_pe)
+        marker = '    // 0044061c  e83fdd0500             -call 0x49e360\n'
+        # Connect Players runs this real provider check before drawing its menu.
+        if translation.count(marker) != 2 or read_pe(0x44061c, 5).hex() != 'e83fdd0500':
+            raise ValueError('Unexpected native Connect Players provider check')
+        translation = translation.replace(marker, '    netipx1::prepareUnifiedTransport(app, cpu);\n'
+            '    if (cpu.terminate) return;\n' + marker)
     if args.web_menu_mouse_pe and output.name == 'nfs3hp.25.cpp':
         translation = bind_menu_mouse(translation, args.web_menu_mouse_pe)
     if args.ipx_car_catalogue_pe and output.name == 'nfs3hp.10.cpp':

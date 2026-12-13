@@ -21,6 +21,32 @@ async function checkIpxVehicleData(module, expected, log) {
   return digest;
 }
 
+function bindUnifiedIpxTransport(connect, onError) {
+  let requested = false, close = null, updating = false;
+  return async wanted => {
+    if (requested === wanted) return;
+    requested = wanted;
+    if (updating) return;
+    updating = true;
+    try {
+      while (requested !== Boolean(close)) {
+        if (requested) {
+          try { close = await connect(); }
+          catch (error) {
+            if (requested) onError(error);
+            return;
+          }
+        } else {
+          await close();
+          close = null;
+        }
+      }
+    } finally {
+      updating = false;
+    }
+  };
+}
+
 function connectNetIpx(module, url, log, room = null, legacyRoomRoster = false, touchPreview = false, packagedOrigin = null) {
   return new Promise((resolve, reject) => {
     const endpoint = new URL(url);
@@ -71,6 +97,8 @@ function connectNetIpx(module, url, log, room = null, legacyRoomRoster = false, 
         'dst=' + (egress ? remote : localNode) + ':' + dstPort, 'size=' + size,
         'id=' + (id >>> 0).toString(16).padStart(8, '0'), 'ms=' + performance.now().toFixed(3));
     });
+    let resolveClosed;
+    const closed = new Promise(resolve => { resolveClosed = resolve; });
     const deadline = setTimeout(() => socket.close(), 8000); // Connection setup only.
     module.netIpxDrain = () => {
       for (let size; (size = module._nfs_ipx_pop());) {
@@ -108,7 +136,7 @@ function connectNetIpx(module, url, log, room = null, legacyRoomRoster = false, 
           socket.send(packet);
           return true;
         });
-        resolve(() => socket.close(1000));
+        resolve(() => { socket.close(1000); return closed; });
       }
     };
     socket.onerror = () => socket.close();
@@ -116,6 +144,7 @@ function connectNetIpx(module, url, log, room = null, legacyRoomRoster = false, 
       clearTimeout(deadline);
       module._nfs_ipx_offline();
       room?.close?.();
+      resolveClosed();
       log?.('[netipx1] relay closed');
       if (!ready) reject(new Error('Connect the NET-IPX-1 relay before starting'));
     };

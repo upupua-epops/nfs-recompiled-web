@@ -51,8 +51,7 @@ if ! (set +u; . "$NFS_EMSDK/emsdk_env.sh" >/dev/null && emcc --version | head -n
 fi
 [[ "${NFS_BUILD_JOBS:-4}" =~ ^[1-9][0-9]*$ ]] || die 'NFS_BUILD_JOBS must be a positive integer.'
 
-# Both operational and preview rooms keep the documented temporary IPX session.
-export NET_IPX_RELEASE_PERSISTENT=OFF
+# Build the same browser runtime for production and isolated previews.
 export NFS_VOICE_BUILD_TAG="disc-$(date -u +%Y%m%d%H%M%S)-$$"
 export NFS_VOICE_PREPARED="$root/local/$NFS_VOICE_BUILD_TAG"
 work="$NFS_VOICE_PREPARED"
@@ -63,8 +62,6 @@ export NFS_PACKAGE_SETTINGS="$work/package-settings.json"
 "$NET_IPX_BUILD_PYTHON" -B scripts/production_settings.py \
     --file "${NFS_PORTS_FILE:-$root/production-ports.json}" --profile "$profile" \
     ${diagnostics[@]+"${diagnostics[@]}"} > "$NFS_PACKAGE_SETTINGS"
-export NET_IPX_DEDICATED_PORT
-NET_IPX_DEDICATED_PORT=$("$NET_IPX_BUILD_PYTHON" -c 'import json,sys; print(json.load(sys.stdin)["roomsPort"])' < "$NFS_PACKAGE_SETTINGS")
 "$NET_IPX_BUILD_PYTHON" -B scripts/prepare-disc-release.py --inputs "$root/inputs" --work "$work" --extractor "$extractor"
 "$NET_IPX_BUILD_PYTHON" -B scripts/fetch-release-runtime.py "$target" \
     --downloads "$root/.build-tools/downloads" --runtime "$work/runtime"

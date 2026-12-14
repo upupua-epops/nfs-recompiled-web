@@ -341,13 +341,14 @@ x86::sreg32 glideResolutions(win32::WinApplication* base,x86::CPU& cpu,win32::Pa
     auto& app=*static_cast<DriverApp*>(base);
     if(!app.glide.initialized() || app.glide.selected()!=0 || !app.glide.catalog().resourceProfileVerified())return 0;
     if(!pattern || !win32::MemMap::containsRange(pattern,16)) {dispatchError(base,cpu,"grQueryResolutions: invalid template",false);return 0;}
-    const auto matches=driver_glide3::resolutions(app.getMemory<driver_glide3::Resolution>(pattern));
+    const auto available=app.glide.catalog().availableModes();
+    const auto matches=driver_glide3::resolutions(app.getMemory<driver_glide3::Resolution>(pattern),available);
     const auto bytes=matches.size()*16;
     if(output && bytes) {
         if(!win32::MemMap::containsRange(output,bytes)) {dispatchError(base,cpu,"grQueryResolutions: output outside guest memory",false);return 0;}
         std::memcpy(&app.getMemory<char>(output),matches.data(),bytes);
     }
-    std::fprintf(stderr,"[glide3-resolutions] bytes=%zu output=0x%x modes=640x480,800x600,856x480,1280x720 packed720=0x%08x refresh=60Hz-enum0 colors=2 aux=0/1; real FBO allocation verified\n",bytes,x86::reg32(output),driver_glide3::Packed720);return x86::sreg32(bytes);
+    std::fprintf(stderr,"[glide3-resolutions] bytes=%zu output=0x%x modeMask=0x%02x refresh=60Hz-enum0 colors=2 aux=0/1\n",bytes,x86::reg32(output),available);return x86::sreg32(bytes);
 }
 x86::reg32 glideOpen(win32::WinApplication* base,x86::CPU& cpu,x86::reg32 window,x86::sreg32 resolution,x86::sreg32 refresh,x86::sreg32 color,x86::sreg32 origin,x86::sreg32 colors,x86::sreg32 aux) {
     checkPendingDraw(base,cpu,"grSstWinOpen");

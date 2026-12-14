@@ -32,6 +32,7 @@ class WebGLDevice {
     int m_width=0,m_height=0;
     OpenState m_open;
     bool m_verified=false;
+    ModeMask m_availableModes=0;
     bool m_testCleanup=false;
     SDL_ThreadID m_owner=0;
     SDL_ThreadID m_lastLease=0;
@@ -88,7 +89,8 @@ class WebGLDevice {
                 std::fprintf(stderr,"[controlled-failure-on-real-context] after first FBO; all partial objects deleted=%u; NOT an observed GPU allocation failure\n",unsigned(clean));
                 return false;
             }
-            complete=complete && glCheckFramebufferStatus(GL_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE;
+            const bool attached=glCheckFramebufferStatus(GL_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE;
+            complete=complete && attached;
         }
         const auto error=glGetError();
         if(!complete || error!=GL_NO_ERROR) {std::fprintf(stderr,"[webgl-open-failed] FBO complete=%u error=0x%x\n",unsigned(complete),error);releaseBuffers();return false;}
@@ -96,6 +98,38 @@ class WebGLDevice {
         GLint bits=0;glGetIntegerv(GL_DEPTH_BITS,&bits);
         if((aux && bits!=24) || (!aux && bits!=0)) {releaseBuffers();return false;}
         std::fprintf(stderr,"[webgl-storage] RGBA8 color targets, actualDepthBits=%d logicalDepthInput=16-bit-normalized error=0x%x\n",bits,glGetError());return true;
+    }
+    bool verifyModes(ModeMask candidates,bool scratch) {
+        m_availableModes=0;
+        for(size_t i=0;i<std::size(Modes);++i) {
+            if(!(candidates&modeBit(i)))continue;
+            const auto& mode=Modes[i];
+            // Validate the actual two-color/depth configuration. Allocation is
+            // sequential so 1440p and 2160p targets never coexist during discovery.
+            if(!allocate(mode.width,mode.height,1)) {
+                // A driver may flag more than one error for a failed allocation.
+                // Consume the probe's errors before attempting the next mode.
+                for(unsigned error=0;error<8 && glGetError()!=GL_NO_ERROR;++error) {}
+                if(m_open.lost())return false;
+                continue;
+            }
+            bool drawable=true;
+            if(scratch && mode.width>1920) {
+                int width=0,height=0;
+                // A browser may clamp its drawing buffer below WebGL's FBO limits.
+                drawable=emscripten_set_canvas_element_size("#glide3-canvas",mode.width,mode.height)==EMSCRIPTEN_RESULT_SUCCESS &&
+                    emscripten_webgl_get_drawing_buffer_size(m_context,&width,&height)==EMSCRIPTEN_RESULT_SUCCESS &&
+                    width==mode.width && height==mode.height;
+                if(emscripten_set_canvas_element_size("#glide3-canvas",640,480)!=EMSCRIPTEN_RESULT_SUCCESS) {
+                    releaseBuffers();
+                    return false;
+                }
+            }
+            releaseBuffers();
+            if(drawable && glGetError()==GL_NO_ERROR)m_availableModes|=modeBit(i);
+        }
+        // EA needs its 640x480 display mode even if a larger one is unavailable.
+        return (m_availableModes&modeBitFor(7))!=0;
     }
     void releaseBuffers() {
         if(current()) {glBindFramebuffer(GL_FRAMEBUFFER,0);glDeleteFramebuffers(2,m_fbo.data());glDeleteTextures(2,m_color.data());if(m_depth)glDeleteRenderbuffers(1,&m_depth);}
@@ -107,6 +141,7 @@ public:
     int maxTexture=0,maxRenderbuffer=0,maxViewport[2]={},textureUnits=0,depthBits=0;
     ~WebGLDevice() {destroy();}
     bool verified() const {return m_verified && !m_open.lost();}
+    ModeMask availableModes() const {return verified()?m_availableModes:0;}
     bool onOwnerThread() const {return owner();}
     bool borrowed() const {return bool(m_sharedContext);}
     // Only the integrated dispatcher calls this, after proving the VM lock is
@@ -273,17 +308,13 @@ public:
         std::fprintf(stderr,"[webgl-measured] owner=browser-main runtimeMain=1 proxy=disallowed WebGL=%d depth=%d depthBits=%d antialias=%d drawingBuffer=%dx%d maxTexture=%d maxRenderbuffer=%d maxViewport=%dx%d fragmentTextureUnits=%d error=0x%x\n",
             2,int(bool(actual&2)),depthBits,int(bool(actual&4)),width,height,maxTexture,maxRenderbuffer,maxViewport[0],maxViewport[1],textureUnits,error);
         if(error!=GL_NO_ERROR || !drawingBuffer || depthBits<16 || textureUnits<1 || maxTexture<856 || maxRenderbuffer<856 || maxViewport[0]<856 || maxViewport[1]<600) {destroy();return false;}
-        // Verify every advertised mode and both auxiliary-buffer configurations.
-        for(const auto& mode:Modes) for(int aux=0;aux<=1;++aux) {
-            if(!allocate(mode.width,mode.height,aux)) {destroy();return false;}
-            releaseBuffers();
-        }
+        if(!verifyModes(AllModes,true)) {destroy();return false;}
         m_verified=true;return true;
     }
     // Game preview: borrow SDL's existing context. Calls stay on its owning
     // pthread; Emscripten proxies GL to the browser through OFFSCREEN_FRAMEBUFFER.
     // Independently owned FBOs/state, no Glide2 renderer object or atlas reuse.
-    bool attachSDL(uint32_t window,SDL_Window* native,std::shared_ptr<void> context) {
+    bool attachSDL(uint32_t window,SDL_Window* native,std::shared_ptr<void> context,ModeMask candidates) {
         if(m_context || !native || !context)return false;
         m_owner=SDL_GetCurrentThreadID();m_sdlWindow=native;m_sharedContext=std::move(context);m_window=window;
         if(!SDL_GL_MakeCurrent(native,static_cast<SDL_GLContext>(m_sharedContext.get())))return false;
@@ -305,11 +336,11 @@ public:
         int width=0,height=0;const bool buffer=emscripten_webgl_get_drawing_buffer_size(m_context,&width,&height)==EMSCRIPTEN_RESULT_SUCCESS;
         std::fprintf(stderr,"[glide3-game-context] owner=%llu runtimeMain=%d browserMain=%d SDLshared=1 handle=%lu backing=%dx%d maxTexture=%d depthBits=%d proxy=existing-SDL error=0x%x\n",(unsigned long long)m_owner,emscripten_is_main_runtime_thread(),emscripten_is_main_browser_thread(),m_context,width,height,maxTexture,depthBits,glGetError());
         if(!buffer || !m_context || textureUnits<1 || maxTexture<856 || maxRenderbuffer<856 || maxViewport[0]<856 || maxViewport[1]<600)return false;
-        for(const auto& mode:Modes)for(int aux=0;aux<=1;++aux) {if(!allocate(mode.width,mode.height,aux))return false;releaseBuffers();}
+        if(!verifyModes(candidates,false))return false;
         m_verified=true;return true;
     }
     uint32_t open(uint32_t window,int32_t resolution,int32_t refresh,int32_t color,int32_t origin,int32_t colors,int32_t aux) {
-        if(!verified() || !owner() || window!=m_window || token() || !validOpen(resolution,refresh,color,origin,colors,aux))return 0;
+        if(!verified() || !owner() || window!=m_window || token() || !(availableModes()&modeBitFor(resolution)) || !validOpen(resolution,refresh,color,origin,colors,aux))return 0;
         const auto* mode=modeFor(resolution);
         int oldWidth=0,oldHeight=0;GLint oldViewport[4]{};
         if(m_sdlWindow){if(!SDL_GetWindowSize(m_sdlWindow,&oldWidth,&oldHeight))return 0;}

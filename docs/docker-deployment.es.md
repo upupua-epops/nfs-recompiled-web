@@ -42,18 +42,18 @@ Con el puerto HTTPS predeterminado, abre `https://192.168.1.42:8083/nfs3hp.html`
 
 ## Actualiza una instalación existente
 
-Copia el archivo comprimido nuevo y `SHA256SUMS` a `~/nfs3-unified`. Ajusta las rutas de ejemplo. Con la versión anterior en marcha y las salas vacías, guarda la etiqueta de reversión y carga la imagen. Se conservan `compose.yaml`, `.env`, `deployment/`, los certificados Let's Encrypt, los puertos y `music/`. `configure.sh` se reserva para instalaciones nuevas.
+Copia el archivo comprimido nuevo y `SHA256SUMS` a `~/nfs3-update`. Ajusta las rutas de ejemplo. Con la versión anterior en marcha y las salas vacías, guarda la etiqueta de reversión y carga la imagen. Se conservan `compose.yaml`, `.env`, `deployment/`, los certificados Let's Encrypt, los puertos y `music/`. `configure.sh` se reserva para instalaciones nuevas.
 
 ```sh
 (
   set -eu
-  bundle="$HOME/nfs3-unified"
-  cd "$HOME/nfs3-portable"
+  bundle="$HOME/nfs3-update"
+  cd /opt/nfshp_webport
+  (cd "$bundle" && sha256sum -c SHA256SUMS)
   target=$(docker compose config --images nfs3)
   current=$(docker compose ps -q nfs3)
   rollback="nfs-recompiled:rollback-$(date -u +%Y%m%d%H%M%S)"
   docker image tag "$(docker inspect --format '{{.Image}}' "$current")" "$rollback"
-  (cd "$bundle" && sha256sum -c SHA256SUMS)
   docker image load -i "$bundle/nfs-recompiled-linux-amd64.tar.gz"
   docker image tag nfs-recompiled:unified "$target"
   docker compose up -d --no-deps --force-recreate --pull never --wait nfs3

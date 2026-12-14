@@ -67,5 +67,19 @@ class WidescreenProjection(unittest.TestCase):
             self.assertAlmostEqual(full[key],hd[key])
         for value in full['focal']:self.assertAlmostEqual(value,720)
 
+    def test_qhd_and_uhd_keep_full_hd_projection_and_hud(self):
+        full=full_centered_projection(1920,1080)
+        for width,height in ((2560,1440),(3840,2160)):
+            with self.subTest(width=width,height=height):
+                mode=full_centered_projection(width,height)
+                self.assertEqual(mode['virtual'],[0,-height//6,width,height*4//3])
+                self.assertEqual(mode['clip'],[0,0,width,height])
+                self.assertEqual(mode['uiRect'],[width//8,0,width*3//4,height])
+                self.assertEqual(mode['center'],[width//2,height//2])
+                for key in ('aspect','autoHorizontalDegrees','visibleVerticalDegrees','normalizedHudXScale'):
+                    self.assertAlmostEqual(mode[key],full[key])
+                for value in mode['focal']:
+                    self.assertAlmostEqual(value,height*2/3)
+
 
 if __name__=='__main__':unittest.main()

@@ -16,11 +16,15 @@ static void driverVideoModeProbe(DriverApp& app,x86::CPU& cpu){
     app.registerMethod(0x448210,{"isolated native menu row insertion",&Methods::sub_448210});
     video_fixture::adapted=true;video_fixture::cancel=false;
     fragment(&Methods::sub_448320);NFS2_ASSERT(u(0xa18260)==modeCount);
-    unsigned hdIndex=~0u,fullIndex=~0u,lowIndex=~0u;
+    unsigned hdIndex=~0u,fullIndex=~0u,qhdIndex=~0u,uhdIndex=~0u,lowIndex=~0u;
     for(unsigned i=0;i<modeCount;++i){
         const auto row=0xa18330+i*0x114,id=u(row),w=u(row+4),h=u(row+8);
         NFS2_ASSERT(id>=1 && id<=modeCount && u(table+id*40)==w && u(table+id*40+4)==h);
-        if(w==1280 && h==720)hdIndex=i;if(w==1920 && h==1080)fullIndex=i;if(w==640 && h==480)lowIndex=i;
+        if(w==1280 && h==720)hdIndex=i;
+        if(w==1920 && h==1080)fullIndex=i;
+        if(w==2560 && h==1440)qhdIndex=i;
+        if(w==3840 && h==2160)uhdIndex=i;
+        if(w==640 && h==480)lowIndex=i;
         for(unsigned repeat=0;repeat<2;++repeat){
             put(0xa1825c,i);cpu.eax=menu;fragment(&Methods::sub_4484bc);
             fragment(&Methods::sub_448394);NFS2_ASSERT(u(0xa1825c)==i && u(0x6fd1e4)==w && u(0x6fd1e8)==h);
@@ -28,17 +32,17 @@ static void driverVideoModeProbe(DriverApp& app,x86::CPU& cpu){
         }
         std::printf("[video-menu-roundtrip] nativeId=%u %ux%u Done/reopen/native-getter twice PASS; UI services doubled, real DLL table\n",id,w,h);
     }
-    NFS2_ASSERT(hdIndex!=~0u && fullIndex!=~0u && lowIndex!=~0u);
+    NFS2_ASSERT(hdIndex!=~0u && fullIndex!=~0u && qhdIndex!=~0u && uhdIndex!=~0u && lowIndex!=~0u);
     put(0xa1825c,lowIndex);cpu.eax=menu;fragment(&Methods::sub_4484bc);
     const auto confirmed=u(0x6fbc18);
     for(unsigned i=0;i<16;++i)put(0x6627b0+4*i,u(0x6fbc10+4*i));
-    for(unsigned index:{hdIndex,fullIndex}){
+    for(unsigned index:{hdIndex,fullIndex,qhdIndex,uhdIndex}){
         put(0xa1825c,index);video_fixture::cancel=true;cpu.eax=menu;fragment(&Methods::sub_4484bc);
         NFS2_ASSERT(u(0x6fbc18)==confirmed && u(0x6fd1e4)==640 && !app.graphics->token());
         fragment(&Methods::sub_448394);NFS2_ASSERT(u(0xa1825c)==lowIndex);
     }
     video_fixture::cancel=false;
-    std::puts("[video-menu-cancel] changed pending720/1080, native cancellation restores confirmed640; no context opened PASS");
+    std::puts("[video-menu-cancel] changed pending720/1080/1440/2160, native cancellation restores confirmed640; no context opened PASS");
 
     auto* lib=win32::Library::findLibrary("glide3x.dll");NFS2_ASSERT(lib);
     auto glide=[&](const char* name,std::initializer_list<uint32_t> args){call(app,cpu,(*lib)[name].first,args);};
@@ -46,7 +50,7 @@ static void driverVideoModeProbe(DriverApp& app,x86::CPU& cpu){
     glide("_grGet@12",{0x0c,4,info});NFS2_ASSERT(cpu.eax==4 && u(info)==FramebufferBudgetBytes);
     call(app,cpu,0x1002ab0,{25,0x2001d});NFS2_ASSERT(cpu.eax==1);
     uint32_t priorToken=0;
-    for(unsigned index:{lowIndex,hdIndex,fullIndex,hdIndex,lowIndex}){
+    for(unsigned index:{lowIndex,hdIndex,fullIndex,qhdIndex,uhdIndex,hdIndex,lowIndex}){
         put(0xa1825c,index);cpu.eax=menu;fragment(&Methods::sub_4484bc);fragment(&Methods::sub_448394);
         fragment(&Methods::sub_448374);const auto id=cpu.eax;
         const uint32_t w=u(0x6fd1e4),h=u(0x6fd1e8);
@@ -116,5 +120,5 @@ static void driverVideoModeProbe(DriverApp& app,x86::CPU& cpu){
     int bw=0,bh=0;NFS2_ASSERT(emscripten_webgl_get_drawing_buffer_size(app.graphics->diagnosticContext(),&bw,&bh)==EMSCRIPTEN_RESULT_SUCCESS && bw==oldWidth && bh==oldHeight);
     call(app,cpu,0x1002400,{u(0xa18330+lowIndex*0x114),2,1});NFS2_ASSERT(cpu.eax==1 && app.graphics->width()==640);
     call(app,cpu,0x1002090,{});NFS2_ASSERT(!app.graphics->token() && !app.graphics->width() && !app.textures.allocations());
-    std::puts("DRIVER-VIDEO-MODES-PASS: real THRASH table + native menu fragments Done/reopen/cancel; real THRASH640->720->1080->720->640 GPU/LFB/depth/presentation; allocation rollback and cleanup; no game or native-input validation");
+    std::puts("DRIVER-VIDEO-MODES-PASS: real THRASH table + native menu fragments Done/reopen/cancel; real THRASH640->720->1080->1440->2160->720->640 GPU/LFB/depth/presentation; allocation rollback and cleanup; no game or native-input validation");
 }

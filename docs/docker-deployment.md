@@ -42,18 +42,18 @@ With the default HTTPS port, open `https://192.168.1.42:8083/nfs3hp.html` and ch
 
 ## Upgrade an existing installation
 
-Copy the new archive and `SHA256SUMS` to `~/nfs3-unified`. Adjust the example paths. While the previous version is running and its rooms are empty, tag it for rollback and load the image. This keeps `compose.yaml`, `.env`, `deployment/`, existing Let’s Encrypt certificates, ports, and `music/`. Use `configure.sh` for new installations.
+Copy the new archive and `SHA256SUMS` to `~/nfs3-update`. Adjust the example paths. While the previous version is running and its rooms are empty, tag it for rollback and load the image. This keeps `compose.yaml`, `.env`, `deployment/`, existing Let’s Encrypt certificates, ports, and `music/`. Use `configure.sh` for new installations.
 
 ```sh
 (
   set -eu
-  bundle="$HOME/nfs3-unified"
-  cd "$HOME/nfs3-portable"
+  bundle="$HOME/nfs3-update"
+  cd /opt/nfshp_webport
+  (cd "$bundle" && sha256sum -c SHA256SUMS)
   target=$(docker compose config --images nfs3)
   current=$(docker compose ps -q nfs3)
   rollback="nfs-recompiled:rollback-$(date -u +%Y%m%d%H%M%S)"
   docker image tag "$(docker inspect --format '{{.Image}}' "$current")" "$rollback"
-  (cd "$bundle" && sha256sum -c SHA256SUMS)
   docker image load -i "$bundle/nfs-recompiled-linux-amd64.tar.gz"
   docker image tag nfs-recompiled:unified "$target"
   docker compose up -d --no-deps --force-recreate --pull never --wait nfs3

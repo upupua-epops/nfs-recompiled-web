@@ -130,16 +130,38 @@ static void entryWithAttach(win32::WinApplication* base,x86::CPU& cpu) {
 #endif
     originalEntry(base,cpu);
 }
+static void maskUnavailableDisplayModes(DriverApp& app,driver_glide3::ModeMask rejected) {
+    if(!rejected)return;
+    // Pinned Modern THRASH_about publishes its cached table at info+0x40.
+    // EA's mode predicate at 0x4bee60 skips rows with bit 1 set at +0x10.
+    // Keep the driver IDs and count so its setvideomode ABI stays intact.
+    constexpr uint32_t info=0x100fd10,entrySize=40,tableBase=0x1013000;
+    NFS2_ASSERT(win32::MemMap::containsRange(info,0x44));
+    const auto count=uint32_t(app.getMemory<uint32_t>(info+0x3c));
+    const auto table=uint32_t(app.getMemory<uint32_t>(info+0x40));
+    NFS2_ASSERT(table==tableBase && count<=101 && win32::MemMap::containsRange(table,(count+1)*entrySize));
+    for(uint32_t i=1;i<count;++i) {
+        const auto row=table+i*entrySize;
+        const auto width=app.getMemory<uint32_t>(row),height=app.getMemory<uint32_t>(row+4);
+        for(size_t mode=0;mode<std::size(driver_glide3::Modes);++mode) {
+            const auto& candidate=driver_glide3::Modes[mode];
+            if((rejected&driver_glide3::modeBit(mode)) && width==uint32_t(candidate.width) && height==uint32_t(candidate.height))
+                app.getMemory<uint32_t>(row+0x10)|=2;
+        }
+    }
+}
 void prepareGameGraphics(DriverApp& app,x86::CPU& cpu) {
     if(app.graphics && app.graphics->verified())return;
     const uint32_t handle=app.getMemory<uint32_t>(0x100fcb8); // pinned state25 store
     auto* window=dynamic_cast<win32::Window*>(app.getResource(handle));
-    if(!window || !app.graphics || !app.graphics->attachSDL(handle,window->nativeWindow(),window->acquireWebContext())) {
+    const auto discovered=app.glide.catalog().availableModes();
+    if(!window || !app.graphics || !app.graphics->attachSDL(handle,window->nativeWindow(),window->acquireWebContext(),discovered)) {
         std::fprintf(stderr,"[glide3-game-context-failed] window=0x%x SDL=\"%s\"\n",handle,SDL_GetError());
         unsupportedDraw("grGlideInit",&app,cpu,"could not attach/verify the real SDL owner context");
     }
     NFS2_ASSERT(app.graphics->verified() && app.graphics->maxTexture>=256);
     auto actual=driver_glide3::BackendCatalog::measured(*app.graphics,app.textures.budget());
+    maskUnavailableDisplayModes(app,discovered&~app.graphics->availableModes());
     NFS2_ASSERT(actual && app.glide.attachVerifiedCatalog(std::move(*actual)));
     NFS_DIAGNOSTIC(std::fputs("[glide3-game-context] actual SDL/FBO provider meets previously verified discovery profile; lifecycle and callback retained\n",stderr));
 }

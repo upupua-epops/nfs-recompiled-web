@@ -34,6 +34,7 @@ private:
     Evidence m_evidence=Evidence::HarnessNoContext;
     std::vector<DeviceCapabilities> m_devices;
     const WebGLDevice* m_realDevice=nullptr;
+    ModeMask m_availableModes=0;
 public:
     BackendCatalog()=default;
     // Test data can never be promoted to VerifiedWebGL or an operational backend.
@@ -51,7 +52,8 @@ public:
         BackendCatalog result;result.m_evidence=Evidence::VerifiedWebGL;result.m_realDevice=&device;
         // Backend budgets, NOT measured VRAM. Only the resource-address and
         // framebuffer contracts are implemented; operational() remains false.
-        result.m_devices.push_back({1,int32_t(FramebufferBudgetBytes),0,int32_t(textureBudget),
+        result.m_availableModes=device.availableModes();
+        result.m_devices.push_back({1,int32_t(framebufferBudget(result.m_availableModes)),0,int32_t(textureBudget),
                                     std::min(device.maxTexture, TextureArena::MaxEdge)});return result;
     }
     // Owned snapshot of actual scratch-context/FBO measurements. This supports
@@ -62,6 +64,7 @@ public:
         result->m_evidence=Evidence::VerifiedDiscovery;result->m_realDevice=nullptr;return result;
     }
     Evidence evidence() const {return m_evidence;}
+    ModeMask availableModes() const {return resourceProfileVerified()?m_availableModes:0;}
     bool operational() const {return false;}
     bool contextVerified() const {return m_evidence==Evidence::VerifiedWebGL && m_realDevice && m_realDevice->verified();}
     bool resourceProfileVerified() const {return contextVerified() || m_evidence==Evidence::VerifiedDiscovery;}

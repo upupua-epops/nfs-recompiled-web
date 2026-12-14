@@ -222,14 +222,15 @@ function bindNfsTouch({window: win, document: doc, canvas, stage, mode, state, p
       el.addEventListener(type, end);
   }
   doc.addEventListener('pointerdown', event => {
-    if (event.isTrusted && event.pointerType === 'touch' && !touched) {
+    if (event.isTrusted && event.pointerType === 'touch' && !touched &&
+        !event.target?.closest?.('#voice-participants')) {
       touched = true;
       update();
       startSampling();
     }
   }, {capture: true, passive: true});
   for (const type of ['keydown', 'keyup']) win.addEventListener(type, event => {
-    if (!event.isTrusted || !tracked.has(event.code)) return;
+    if (!event.isTrusted || !tracked.has(event.code) || event.target?.closest?.('#voice-participants')) return;
     if (type === 'keydown') hardware.add(event.code);
     else hardware.delete(event.code);
     if (event.code === 'Escape' && type === 'keydown') {

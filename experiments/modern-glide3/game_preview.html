@@ -133,7 +133,23 @@
 <button id="capture" disabled>Capture mirror frame</button><span id="capture-status">Capture disabled until runtime is ready.</span>
 <!-- NFS_DEV_END -->
 <p id="fullscreen-status" role="status" hidden></p>
-<div id="storage-controls" hidden><p id="storage-status" role="status"></p><button id="storage-persist" disabled>Request durable local storage</button><button id="storage-retry" hidden>Retry saving</button><button id="storage-temporary" hidden>Continue without saving</button><p id="storage-fog-note" hidden></p></div><p id="status" class="visually-hidden" role="status"></p></div>
+<div id="storage-controls" hidden><p id="storage-status" role="status"></p><button id="storage-persist" disabled>Request durable local storage</button><button id="storage-retry" hidden>Retry saving</button><button id="storage-temporary" hidden>Continue without saving</button><p id="storage-fog-note" hidden></p></div><p id="status" class="visually-hidden" role="status"></p>
+<section id="voice-participants" aria-labelledby="voice-participants-title" hidden>
+  <h2 id="voice-participants-title">Voice Chat Participants</h2>
+  <div class="voice-participants-list">
+    <table aria-labelledby="voice-participants-title"><tbody></tbody></table>
+  </div>
+  <template>
+    <tr>
+      <th scope="row"><span class="voice-speaking" role="img" aria-label="Speaking"></span><span class="voice-name"></span></th>
+      <td><input type="range" min="0" max="100" step="1" value="100"></td>
+      <td><output></output></td>
+      <td><button type="button" class="voice-participant-mute" aria-pressed="false">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-speaker"/><path d="M4 20 20 4"/></svg>
+      </button></td>
+    </tr>
+  </template>
+</section></div>
 </section>
 <p id="storage-description">@NFS_GLIDE3_STORAGE_DESCRIPTION@</p>
 <canvas id="glide3-canvas" width="640" height="480" hidden></canvas>
@@ -323,7 +339,7 @@ if(drivingInputAudit){
 // Observe only pause navigation. Do not consume or synthesize game input.
 for(const type of ['keydown','keyup'])window.addEventListener(type,event=>{
  if(event.target?.id==='voice-volume'||event.target?.id==='game-volume'||event.target?.id==='fullscreen'||
-    event.target?.closest?.('#game-toolbar'))return;
+    event.target?.closest?.('#game-toolbar,#voice-participants'))return;
  if(!diagnosticsReady || (!Module._nfs_pause_active?.() && !Module._nfs_passive_keys_active?.()))return;
  const key={ArrowUp:38,ArrowDown:40,Enter:13,Escape:27}[event.key];
  if(key)Module._nfs_pause_browser_key?.(type==='keydown'?256:257,key);

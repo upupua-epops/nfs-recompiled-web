@@ -16,9 +16,10 @@ function configFromFile(path) {
 
 const encode = value => Buffer.from(JSON.stringify(value)).toString('base64url');
 
-function sign(config, video, identity, ttl = 30, now = Math.floor(Date.now() / 1000)) {
+function sign(config, video, identity, ttl = 30, metadata) {
+  const now = Math.floor(Date.now() / 1000);
   const token = encode({ alg: 'HS256', typ: 'JWT' }) + '.' +
-    encode({ iss: config.key, sub: identity, nbf: now - 2, exp: now + ttl, video });
+    encode({ iss: config.key, sub: identity, nbf: now - 2, exp: now + ttl, video, metadata });
   return token + '.' + createHmac('sha256', config.secret).update(token).digest('base64url');
 }
 
@@ -126,7 +127,8 @@ function createLobbyVoice(config, log, api = roomService(config)) {
       player.lastRequest = now;
       player.granted = true;
       const token = sign(config, { roomJoin: true, room: player.channel, canSubscribe: true,
-        canPublish: true, canPublishSources: ['microphone'], canPublishData: false }, player.identity);
+        canPublish: true, canPublishSources: ['microphone'], canPublishData: false,
+        canUpdateOwnMetadata: true }, player.identity, 30, 'nfs-ipx:' + player.node);
       send(output, client, { id, state: 'token', revision: player.revision,
         url: config.clientUrl ?? config.url.replace(/^http:/, 'ws:'), token });
       log({ event: 'voice-grant', game: player.state.id, channel: player.channel, node: player.node });

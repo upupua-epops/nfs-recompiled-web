@@ -92,6 +92,83 @@
 }
 #player-voice button:disabled { opacity: .55; }
 #player-voice button[aria-pressed="true"] { border-color: #a5d6e2; }
+#voice-participants {
+  flex: 1 1 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: .35rem .65rem;
+  background: #151e28;
+  border: 1px solid #465767;
+  border-radius: .35rem;
+}
+#voice-participants[hidden] { display: none; }
+#voice-participants h2 { margin: 0 0 .15rem; font-size: .9rem; }
+.voice-participants-list { max-height: 12rem; overflow-y: auto; overscroll-behavior-y: contain; touch-action: pan-y; }
+#voice-participants table { width: 100%; table-layout: fixed; border-collapse: collapse; }
+#voice-participants th {
+  width: 34%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+  font-size: .875rem;
+  font-weight: 500;
+}
+#voice-participants td { padding: .1rem .25rem; }
+#voice-participants td:nth-child(3) { width: 4ch; text-align: right; font-variant-numeric: tabular-nums; }
+#voice-participants td:last-child { width: 2.5rem; }
+#voice-participants tr + tr { border-top: 1px solid #343e49; }
+#voice-participants input { width: 100%; min-width: 0; margin: 0; accent-color: #a5d6e2; }
+.voice-speaking {
+  display: inline-block;
+  width: .45rem;
+  height: .45rem;
+  margin-inline-end: .4rem;
+  border-radius: 50%;
+  background: #465767;
+}
+[data-speaking] .voice-speaking { background: #a5e2b7; }
+.voice-participant-mute {
+  display: grid;
+  place-items: center;
+  width: 2.5rem;
+  height: 2rem;
+  padding: 0;
+  color: inherit;
+  background: #1e2935;
+  border: 1px solid #465767;
+  border-radius: .35rem;
+  touch-action: manipulation;
+}
+.voice-participant-mute svg { width: 1rem; height: 1rem; fill: none; stroke: currentColor; stroke-width: 2; }
+.voice-participant-mute path { display: none; stroke: currentColor; stroke-width: 2.5; }
+.voice-participant-mute[aria-pressed="true"] { color: #e9c898; }
+.voice-participant-mute[aria-pressed="true"] path { display: initial; }
+.voice-participant-mute:is(:hover, :focus-visible) { border-color: #a5d6e2; }
+@media (pointer: coarse) {
+  .voice-participant-mute { height: 2.5rem; }
+}
+#game-surface:fullscreen > #voice-participants:not([hidden]) {
+  /* Use the existing strip beneath the canvas, without changing its fit. */
+  position: absolute;
+  inset-inline: max(.5rem, env(safe-area-inset-left)) calc(3.5rem + env(safe-area-inset-right));
+  bottom: 0;
+  height: max(3rem, env(safe-area-inset-bottom));
+  max-width: 960px;
+  margin-inline: auto;
+  display: grid;
+  grid-template-columns: minmax(5rem, 10rem) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  align-items: center;
+  gap: .4rem;
+  padding-block: 0;
+}
+#game-surface:fullscreen #voice-participants h2 { margin: 0; font-size: .8rem; line-height: 1.1; }
+#game-surface:fullscreen .voice-participants-list { max-height: 100%; }
+@media (max-width: 600px) {
+  #game-surface:fullscreen > #voice-participants:not([hidden]) { grid-template-columns: 5rem minmax(0, 1fr); }
+  #game-surface:fullscreen #voice-participants th { width: 29%; }
+}
 .player-release #dedicated-ipx-rooms { color: #a5d6e2; white-space: nowrap; }
 .player-release #storage-controls:not([hidden]) { display: flex; flex-basis: 100%; align-items: center; flex-wrap: wrap; gap: .35rem; }
 .player-release #storage-description { margin: .2rem auto; max-width: 960px; }

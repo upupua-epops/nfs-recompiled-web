@@ -111,6 +111,7 @@ function connectNetIpx(module, url, log, room = null, legacyRoomRoster = false, 
         const bytes = module.HEAPU8.slice(buffer, buffer + size);
         module.netIpxObserveSend?.(bytes);
         socket.send(bytes);
+        room?.observeNativeSend?.(bytes);
         traceJoin?.('ws-sent', bytes, true);
       }
     };
@@ -369,6 +370,7 @@ function createIpxRoomControls(module, toolbar, log, playerCreatesRoom = false, 
     if (request(5)) create.disabled = true;
   };
   return {
+    observeNativeSend: voice?.observeNativeSend,
     open(output) {
       send = output;
       voice?.open(output);

@@ -30,6 +30,122 @@ function installNativeVoiceRow(module, lists = false) {
   module.FS.writeFile(path, menu);
 }
 
+function nativeVoicePlayerName(bytes) {
+  // IPX17B sends EA's 96-byte type-3 player profile in a reliable DAT
+  // frame (11-byte port wrapper, 10-byte DAT header, 9 bytes before the name).
+  if (bytes.length !== 117 || bytes[15] !== 0xfe || bytes[16] !== 96 || bytes[21] !== 3) return '';
+  const data = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (data.getUint32(6) !== 0x40004000 || data.getUint32(11) !== 0xea646174 ||
+      data.getUint32(25, true) >= 16) return '';
+  return new TextDecoder('windows-1252').decode(bytes.subarray(30, 41)).split('\0', 1)[0]
+    .replace(/[\u0000-\u001f\u007f]/g, '').trim();
+}
+
+function bindVoiceParticipants(panel, preference, updatePlayback) {
+  const table = panel.querySelector('tbody');
+  const template = panel.querySelector('template');
+  const toolbar = panel.parentElement;
+  const doc = panel.ownerDocument;
+  const surface = doc.getElementById('game-surface');
+  const canvas = surface.querySelector('canvas');
+  const rows = new Map();
+  let sequence = 0, events;
+
+  function placePanel() {
+    const container = doc.fullscreenElement === surface ? surface : toolbar;
+    if (panel.parentElement !== container) container.append(panel);
+  }
+  function focusGame() {
+    if (!doc.hidden) canvas?.focus({preventScroll: true});
+  }
+  function show() {
+    panel.hidden = false;
+    placePanel();
+    events = new AbortController();
+    const options = {signal: events.signal};
+    let sliderPointer;
+    doc.addEventListener('fullscreenchange', placePanel, options);
+    panel.addEventListener('pointerdown', event => {
+      if (event.target.matches('input[type="range"]')) sliderPointer = event.pointerId;
+    }, options);
+    doc.defaultView.addEventListener('pointercancel', event => {
+      if (event.pointerId === sliderPointer) sliderPointer = undefined;
+    }, options);
+    doc.defaultView.addEventListener('pointerup', event => {
+      if (event.pointerId !== sliderPointer) return;
+      sliderPointer = undefined;
+      // A range commits its final change after release.
+      setTimeout(() => { if (!options.signal.aborted && panel.contains(doc.activeElement)) focusGame(); }, 0);
+    }, options);
+    panel.addEventListener('click', event => {
+      if (event.detail && event.target.closest('.voice-participant-mute')) focusGame();
+    }, options);
+    for (const type of ['keydown', 'keyup', 'keypress']) {
+      panel.addEventListener(type, event => {
+        event.stopPropagation();
+        if (event.key !== 'Escape') return;
+        event.preventDefault();
+        if (type === 'keydown') focusGame();
+      }, options);
+    }
+  }
+
+  return participants => {
+    for (const [identity, row] of rows) {
+      if (participants.some(remote => remote.identity === identity)) continue;
+      if (row.contains(doc.activeElement)) focusGame();
+      row.remove();
+      rows.delete(identity);
+    }
+    if (!participants.length) {
+      if (events) {
+        events.abort();
+        events = undefined;
+        panel.querySelector('.voice-participants-list').scrollTop = 0;
+        panel.hidden = true;
+        toolbar.append(panel);
+      }
+      return;
+    }
+    if (panel.hidden) show();
+    for (const remote of participants) {
+      let row = rows.get(remote.identity);
+      const settings = preference(remote);
+      if (!row) {
+        row = template.content.firstElementChild.cloneNode(true);
+        const range = row.querySelector('input');
+        range.id = 'voice-participant-volume-' + ++sequence;
+        row.querySelector('output').htmlFor.add(range.id);
+        range.oninput = () => {
+          preference(remote, { ...preference(remote), volume: range.valueAsNumber });
+          updatePlayback();
+        };
+        row.querySelector('button').onclick = () => {
+          const current = preference(remote);
+          preference(remote, { ...current, muted: !current.muted });
+          updatePlayback();
+        };
+        rows.set(remote.identity, row);
+        table.append(row);
+      }
+      const name = remote.name || 'Player';
+      row.querySelector('.voice-name').textContent = name;
+      row.querySelector('th').title = name;
+      row.toggleAttribute('data-speaking', remote.isSpeaking);
+      row.querySelector('.voice-speaking').setAttribute('aria-hidden', String(!remote.isSpeaking));
+      const range = row.querySelector('input');
+      range.setAttribute('aria-label', 'Voice volume for ' + name);
+      range.value = settings.volume;
+      row.querySelector('output').value = settings.volume + '%';
+      const button = row.querySelector('button');
+      const label = (settings.muted ? 'Unmute ' : 'Mute ') + name;
+      button.setAttribute('aria-label', label);
+      button.setAttribute('aria-pressed', String(settings.muted));
+      button.title = label;
+    }
+  };
+}
+
 function createIpxLobbyVoice(module, toolbar, log, english = false, lobby = null) {
   const messages = {
     'Voz multijugador': 'Multiplayer voice chat',
@@ -70,9 +186,10 @@ function createIpxLobbyVoice(module, toolbar, log, english = false, lobby = null
   const volumeControl = module.nfsVoiceVolume;
   const webAudioMix = Boolean(volumeControl && (window.AudioContext || window.webkitAudioContext));
   const tracks = new Map();
+  const playbackPreferences = new Map();
   const trace = log && ((event, ...values) => log('[multiplayer-voice]', event, ...values));
 
-  let send, room, pending, watchMic;
+  let send, room, pending, watchMic, removeRoomListeners;
   let view = { state: 'outside' };
   let id = 0, settingId = 0, pendingSetting;
   const listeners = new Set();
@@ -87,11 +204,48 @@ function createIpxLobbyVoice(module, toolbar, log, english = false, lobby = null
   let playbackVolume = 1;
   let cleanup = Promise.resolve();
   let spatialPeers = new Map(), spatialUntil = 0, spatialTimer, appliedPermissions;
+  let nativeName = '', namingRoom;
 
-  function applyPlayback(track, { element, proximity }) {
+  function preference(participant, value) {
+    const key = /^nfs-ipx:[0-9a-f]{12}$/.test(participant.metadata) ? participant.metadata : participant.identity;
+    if (value) playbackPreferences.set(key, value);
+    return playbackPreferences.get(key) ?? { volume: 100, muted: false };
+  }
+
+  function applyPlayback(track, { element, proximity, participant }) {
     // Web Audio playback already keeps the HTML element silent.
     if (!webAudioMix) element.muted = listenMuted;
-    track.setVolume(listenMuted ? 0 : playbackVolume * proximity);
+    const individual = preference(participant);
+    track.setVolume(listenMuted || individual.muted ? 0 : playbackVolume * proximity * individual.volume / 100);
+  }
+
+  const participantsPanel = toolbar.querySelector?.('#voice-participants');
+  const renderParticipants = participantsPanel && bindVoiceParticipants(participantsPanel, preference, () => {
+    for (const [track, entry] of tracks) applyPlayback(track, entry);
+    updateParticipants();
+  });
+  function updateParticipants() {
+    if (!renderParticipants) return;
+    const inSession = view.state === 'available' && view.mode !== 3 &&
+      ['lobby', 'starting', 'race'].includes(view.phase) && room?.state === 'connected';
+    renderParticipants(inSession ? Array.from(room.remoteParticipants.values()).slice(0, 15) : []);
+  }
+
+  async function publishNativeName() {
+    const current = room;
+    if (!nativeName || current?.state !== 'connected' || current === namingRoom) return;
+    namingRoom = current;
+    try {
+      while (room === current && nativeName && current.localParticipant.name !== nativeName) {
+        const name = nativeName;
+        await current.localParticipant.setName(name);
+        if (name === nativeName) break;
+      }
+    } catch (error) {
+      trace?.('player-name', error.name);
+    } finally {
+      if (namingRoom === current) namingRoom = undefined;
+    }
   }
 
   volumeControl?.subscribe(value => {
@@ -139,6 +293,7 @@ function createIpxLobbyVoice(module, toolbar, log, english = false, lobby = null
     }
     if (legacyPlay) legacyPlay.hidden = !connected || listenMuted || (!playbackBlocked && room.canPlaybackAudio);
     const state = voiceState();
+    updateParticipants();
     module.nfsTouchVoiceChanged?.(state);
     for (const listener of listeners) listener(state);
   }
@@ -150,6 +305,8 @@ function createIpxLobbyVoice(module, toolbar, log, english = false, lobby = null
     pending = undefined;
     watchMic?.();
     watchMic = undefined;
+    removeRoomListeners?.();
+    removeRoomListeners = undefined;
     const previous = room;
     room = undefined;
     mute.disabled = false;
@@ -335,13 +492,21 @@ function createIpxLobbyVoice(module, toolbar, log, english = false, lobby = null
     }
     room = current;
     const active = () => room === current && view.state === 'available' && view.revision === revision;
+    const handlers = [];
+    const on = (event, listener) => {
+      current.on(event, listener);
+      handlers.push([event, listener]);
+    };
+    removeRoomListeners = () => {
+      for (const [event, listener] of handlers) current.off?.(event, listener);
+    };
     let stage = 'ticket';
     const iceTimers = [];
     render('Conectando voz');
-    current.on(sdk.RoomEvent.TrackSubscribed, (track, publication, participant) => {
+    on(sdk.RoomEvent.TrackSubscribed, (track, publication, participant) => {
       if (!active() || track.kind !== 'audio' || publication.source !== sdk.Track.Source.Microphone) return;
       const element = track.attach();
-      const entry = { element, identity: participant.identity, proximity: view.spatial ? 0 : 1 };
+      const entry = { element, identity: participant.identity, participant, proximity: view.spatial ? 0 : 1 };
       tracks.set(track, entry);
       applyPlayback(track, entry);
       media.append(element);
@@ -353,7 +518,7 @@ function createIpxLobbyVoice(module, toolbar, log, english = false, lobby = null
       });
       trace?.('pista-recibida', publication.trackSid);
     });
-    current.on(sdk.RoomEvent.TrackUnsubscribed, track => {
+    on(sdk.RoomEvent.TrackUnsubscribed, track => {
       const entry = tracks.get(track);
       if (!entry) return;
       const { element } = entry;
@@ -361,19 +526,27 @@ function createIpxLobbyVoice(module, toolbar, log, english = false, lobby = null
       element.remove();
       tracks.delete(track);
     });
-    current.on(sdk.RoomEvent.AudioPlaybackStatusChanged, () => {
+    on(sdk.RoomEvent.AudioPlaybackStatusChanged, () => {
       if (active()) {
         playbackBlocked = !current.canPlaybackAudio;
         render();
       }
     });
-    current.on(sdk.RoomEvent.Reconnecting, () => {
+    on(sdk.RoomEvent.Reconnecting, () => {
       if (active()) render('Reconectando voz');
     });
-    current.on(sdk.RoomEvent.Reconnected, () => {
-      if (active()) watch(current, sdk);
+    on(sdk.RoomEvent.Reconnected, () => {
+      if (!active()) return;
+      void publishNativeName();
+      watch(current, sdk);
     });
-    current.on(sdk.RoomEvent.SignalConnected, () => {
+    if (renderParticipants) {
+      for (const event of [sdk.RoomEvent.ParticipantConnected, sdk.RoomEvent.ParticipantDisconnected,
+        sdk.RoomEvent.ParticipantNameChanged, sdk.RoomEvent.ActiveSpeakersChanged]) {
+        on(event, () => { if (active()) updateParticipants(); });
+      }
+    }
+    on(sdk.RoomEvent.SignalConnected, () => {
       if (!active() || stage !== 'rtc') return;
       stage = 'ice';
       trace?.('signal-connected', view.phase, revision);
@@ -383,7 +556,7 @@ function createIpxLobbyVoice(module, toolbar, log, english = false, lobby = null
         }, elapsed));
       }
     });
-    current.on(sdk.RoomEvent.Disconnected, () => {
+    on(sdk.RoomEvent.Disconnected, () => {
       if (!active()) return;
       trace?.('disconnect', stage);
       if (stage !== 'connected') return; // The pending connect reports its own error.
@@ -406,6 +579,7 @@ function createIpxLobbyVoice(module, toolbar, log, english = false, lobby = null
       if (!active()) { await current.disconnect(true); return; }
       stage = 'connected';
       retries = 0;
+      void publishNativeName();
       render(muted ? 'Voz conectada con el micrófono silenciado' : 'Voz conectada');
       traceIce(current, 'connected');
       if (view.spatial) {
@@ -527,6 +701,8 @@ function createIpxLobbyVoice(module, toolbar, log, english = false, lobby = null
       module._nfs_ipx_lobby_voice(0, 0, 0);
       pendingSetting = undefined;
       muted = true;
+      nativeName = '';
+      playbackPreferences.clear();
       retries = 0;
       disconnect();
       render('');
@@ -552,6 +728,13 @@ function createIpxLobbyVoice(module, toolbar, log, english = false, lobby = null
     voiceState, toggleMicrophone, toggleListening, resumePlayback, modeChoices, setMode,
     subscribe(listener) { listeners.add(listener); listener(voiceState()); },
     open(output) { send = output; },
+    observeNativeSend(bytes) {
+      if (!renderParticipants) return;
+      const name = nativeVoicePlayerName(bytes);
+      if (!name || name === nativeName) return;
+      nativeName = name;
+      void publishNativeName();
+    },
     close() { send = undefined; receiveView({ state: 'outside' }); },
     receive(bytes) {
       if (bytes[0] !== 0x17 || bytes[1] !== 0x42) return false;

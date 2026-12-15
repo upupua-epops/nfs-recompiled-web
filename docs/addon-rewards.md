@@ -18,8 +18,17 @@ Las altas que todavía no figuran en la referencia obtienen dos condiciones
 por su ID, con objetivos apropiados para su categoría y rol. Dos máscaras
 de circuitos y dos máscaras de variantes codifican cada ID sin depender
 de los demás coches. Una de las máscaras incluye Hometown y la otra lo
-excluye, de modo que intercambiar las cláusulas tampoco crea una colisión.
-Los ocho circuitos de la política nueva están disponibles en el juego base.
+excluye. Los ocho circuitos de la política nueva están disponibles en el
+juego base.
+
+La clase A exige dos circuitos distintos por cláusula. Cuando el sorteo
+original solo ofrece uno, se añade exactamente un circuito del juego base:
+Redrock Ridge junto a Hometown en la primera máscara, o el siguiente
+circuito en la segunda (de Summit se vuelve a Redrock Ridge). Así el
+circuito original sigue siendo obligatorio y los resultados que ya
+constaban en el historial conservan su crédito. Solo cambian las
+cláusulas inalcanzables y se mantienen los umbrales de A. Los premios
+concedidos se conservan por ID, aunque dos coches compartan un requisito.
 El empaquetador conserva el formato de manifiesto que entienden los
 ejecutables anteriores.
 
@@ -57,8 +66,9 @@ dificultad y variante. Las victorias antiguas sin historial no se deducen
 de los récords. Los formatos y rutas de los guardados nativos de EA se
 conservan. Se reutilizan las transacciones y la exclusión IDBFS existentes.
 
-El [Garaje de One Player](addon-garage.md) muestra el requisito y su progreso
-para cada coche adicional instalado. **Player Car** muestra primero los
+El [Garaje de One Player](addon-garage.md) muestra el requisito, el número
+de circuitos distintos, las variantes de sentido y espejo admitidas, y el
+progreso para cada coche adicional instalado. **Player Car** muestra primero los
 coches elegibles y agrupa los deshabilitados al final. Cada grupo mantiene
 el orden relativo de EA. Al volver al menú tras un premio, la lista usa
 la elegibilidad recalculada por EA con los filtros activos de clase, rol
@@ -83,6 +93,11 @@ node tests/addon_rewards_persistence.cjs
 La matriz cubre 0, 1, 10, 49 y 80 altas y seis colecciones extremas de
 80 coches, una por cada combinación de clase y rol. También compara
 reordenación, retirada, reinstalación y requisitos compartidos.
+La prueba exhaustiva recorre los 1.679.616 IDs sintácticos por categoría y
+rol. Comprueba que cada cláusula tenga suficientes circuitos, que las
+cláusulas previas alcanzables se conserven y que se mantenga la progresión
+de C a A. El fixture de carrera cubre también el progreso y los premios
+al pasar del manifiesto anterior al corregido, volver y reinstalar.
 `./build.sh --preview` produjo los paquetes completos de **0, 1, 10, 49
 y 80 altas**, con One Player persistente y cliente IPX temporal.
 `service verify` comprobó los archivos de cada paquete. Los cinco

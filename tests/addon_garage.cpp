@@ -78,7 +78,26 @@ int main()
     alphabeticalGroups();
     notifications();
     const career::Clause podium{'F', 1, 1, 2, 2, 3, 1};
-    assert(garage::condition(podium) == "Finish in the top 3 in Single Race at Hometown on Expert in reverse");
+    assert(garage::condition(podium) ==
+        "Finish in the top 3 in Single Race on Expert. 1 track from: Hometown. Variants: Reverse");
+    const career::Clause repaired{'F', 1, 24, 2, 8, 1, 2};
+    assert(garage::condition(repaired) ==
+        "Win in Single Race on Expert. 2 distinct tracks from: Rocky Pass, Country Woods. Variants: Reverse + Mirror");
+    const career::Clause quotas{'Q', 8, 511, 3, 15, 0, 5};
+    assert(garage::condition(quotas) ==
+        "Meet the police quota in Hot Pursuit. Any 5 distinct tracks. Variants: Any available");
+    const std::array<const char*, 15> variantLabels{
+        "Normal", "Reverse", "Normal, Reverse", "Mirror", "Normal, Mirror",
+        "Reverse, Mirror", "Normal, Reverse, Mirror", "Reverse + Mirror",
+        "Normal, Reverse + Mirror", "Reverse, Reverse + Mirror", "Normal, Reverse, Reverse + Mirror",
+        "Mirror, Reverse + Mirror", "Normal, Mirror, Reverse + Mirror",
+        "Reverse, Mirror, Reverse + Mirror", "Any available"};
+    for (unsigned mask = 1; mask <= variantLabels.size(); ++mask) {
+        auto clause = repaired;
+        clause.variants = mask;
+        const auto text = garage::condition(clause);
+        assert(text.substr(text.find("Variants: ") + 10) == variantLabels[mask - 1]);
+    }
     assert(career::countTracks(career::progress(podium)) == 0);
     career::remember({'F', 0, 0, 1, 1}, 3);
     assert(career::countTracks(career::progress(podium)) == 1);

@@ -69,9 +69,18 @@ def new_conditions(car_id, klass, police):
     event, modes = ('Q', 8) if police else ('F', 1)
     rank = 0 if police else (1, 3, 4)[klass]
     count = (2, 1, 1)[klass]
+    first_tracks = 2 * first_tracks + 1
+    second_tracks = 2 * (second_tracks + 1)
+    if count == 2:
+        # A singleton could never reach two distinct circuits. Keep that
+        # circuit mandatory by adding exactly one, in the same track pool.
+        if first_tracks == 1:
+            first_tracks |= 2
+        if second_tracks.bit_count() == 1:
+            second_tracks |= 2 if second_tracks == 128 else second_tracks << 1
     return 2 - klass, [
-        (event, modes, 2 * first_tracks + 1, 2 if klass == 0 else 3, first_variants + 1, rank, count),
-        (event, modes, 2 * (second_tracks + 1), 3 if klass == 2 else 2, second_variants + 1, rank, count),
+        (event, modes, first_tracks, 2 if klass == 0 else 3, first_variants + 1, rank, count),
+        (event, modes, second_tracks, 3 if klass == 2 else 2, second_variants + 1, rank, count),
     ]
 
 

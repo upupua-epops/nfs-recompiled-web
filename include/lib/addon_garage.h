@@ -384,25 +384,36 @@ inline void render(win32::WinApplication* app, const x86::CPU& cpu)
     const auto reward = addon_career::rewards.find(car->id);
     if (reward == addon_career::rewards.end())
         return;
-    int y = 309;
+    struct RequirementLine {
+        std::string text;
+        std::string progress;
+        bool complete = false;
+    };
+    std::vector<RequirementLine> lines;
     for (const auto& clause : reward->second.clauses) {
         const auto count = std::min(clause.count,
             addon_career::countTracks(addon_career::progress(clause)));
         std::string sentence = condition(clause);
-        while (draw.width(sentence) > 280) {
+        while (draw.width(sentence) > 300) {
             auto split = sentence.rfind(' ');
-            while (split != std::string::npos && draw.width(sentence.substr(0, split)) > 280)
+            while (split != std::string::npos && draw.width(sentence.substr(0, split)) > 300)
                 split = split ? sentence.rfind(' ', split - 1) : std::string::npos;
             if (split == std::string::npos)
                 break;
-            draw.line(sentence.substr(0, split), 258, y, blue);
+            lines.push_back({sentence.substr(0, split), {}});
             sentence.erase(0, split + 1);
-            y += 15;
         }
-        draw.line(sentence, 258, y, blue);
-        draw.line(std::to_string(count) + "/" + std::to_string(clause.count), 565, y,
-                  count == clause.count ? yellow : grey);
-        y += 17;
+        lines.push_back({sentence, std::to_string(count) + "/" + std::to_string(clause.count),
+                         count == clause.count});
+    }
+    constexpr int top = 309, bottom = 405;
+    const int step = lines.size() <= 1 ? 15 : std::min(15, (bottom - top) / int(lines.size() - 1));
+    int y = top;
+    for (const auto& line : lines) {
+        draw.line(line.text, 258, y, blue);
+        if (!line.progress.empty())
+            draw.line(line.progress, 565, y, line.complete ? yellow : grey);
+        y += step;
     }
 }
 

@@ -2,7 +2,9 @@
 
 from collections import Counter
 from contextlib import redirect_stdout
+from hashlib import sha256
 import io
+from itertools import product
 import json
 from pathlib import Path
 from shutil import copytree
@@ -11,7 +13,7 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from test_car_addons import apply_addons, fedata, model, performance, texture, viv
-from addon_rewards import assign, compile_manifest, load_policy, new_conditions
+from addon_rewards import REFERENCE_PATH, assign, compile_manifest, load_policy, new_conditions
 
 
 class RewardPolicy(unittest.TestCase):
@@ -30,6 +32,11 @@ class RewardPolicy(unittest.TestCase):
             compile_manifest({'a002':supra})
         with self.assertRaisesRegex(ValueError, 'published ID'):
             compile_manifest({'z003':supra})
+
+        catalogue = json.loads(REFERENCE_PATH.read_text(encoding='utf-8'))
+        self.assertEqual(len(catalogue), 49)
+        self.assertEqual(sha256(compile_manifest(catalogue)).hexdigest(),
+                         '9fd4f2a2e6c1fd633c10a0feb8a8fdb2f3ef2d08640fb65aa1a669c93a8a1609')
 
     def test_published_assignments(self):
         # A policy version applies equally across machines and repository revisions.
@@ -61,6 +68,44 @@ class RewardPolicy(unittest.TestCase):
                             self.assertEqual(event == 'Q', police)
                 for tier, fraction in enumerate(self.policy['weights']):
                     self.assertLess(abs(counts[tier] / 10 - fraction), 6.0)
+
+    def test_every_id_has_reachable_progressive_requirements(self):
+        alphabet = '0123456789abcdefghijklmnopqrstuvwxyz'
+        repaired = 0
+        for serial, car_id in enumerate(map(''.join, product(alphabet, repeat=4))):
+            # Decode the 9dad913 assignment directly for comparison. The
+            # first mask has the Hometown bit. The other has seven bits.
+            encoded = (serial * 65537 + 13579) % (128 * 127 * 225)
+            original = (2 * (encoded % 128) + 1, 2 * (encoded // 128 % 127 + 1))
+            directions = (encoded // (128 * 127) % 15 + 1, encoded // (128 * 127 * 15) + 1)
+            repaired += any(mask.bit_count() == 1 for mask in original)
+            for police in (False, True):
+                for klass, counts, skills, rank in (
+                    (2, 1, (3, 3), 4), (1, 1, (3, 2), 3), (0, 2, (2, 2), 1)
+                ):
+                    tier, clauses = new_conditions(car_id, klass, police)
+                    if tier != 2 - klass or len(clauses) != 2:
+                        self.fail((car_id, klass, police, tier, clauses))
+                    for slot, (event, mode, tracks, skill, variant, place, count) in enumerate(clauses):
+                        expected = ('Q', 8, 0) if police else ('F', 1, rank)
+                        if (event, mode, place) != expected or (skill, variant, count) != (
+                            skills[slot], directions[slot], counts
+                        ):
+                            self.fail((car_id, klass, police, clauses))
+                        old = original[slot]
+                        if old.bit_count() >= count:
+                            if tracks != old:
+                                self.fail(f'{car_id}: changed a reachable clause {old:#x} to {tracks:#x}')
+                        elif (
+                            tracks & old != old or tracks.bit_count() != count
+                            or tracks & ~255 or bool(tracks & 1) != (slot == 0)
+                        ):
+                            self.fail(f'{car_id}: invalid repair {old:#x} to {tracks:#x}')
+                        # A successful result set for the harder tier must
+                        # still include a qualifying circuit from C/B.
+                        if (tracks & ~old).bit_count() >= count:
+                            self.fail(f'{car_id}: higher tier can skip the original pool')
+        self.assertEqual(repaired, 104976)
 
     def test_import_catalogues_extremes_and_stable_rewards(self):
         with TemporaryDirectory() as tmp, redirect_stdout(io.StringIO()):

@@ -55,6 +55,9 @@ inline constexpr std::array<const char*, 9> tracks{
     "Hometown", "Redrock Ridge", "Atlantica", "Rocky Pass", "Country Woods",
     "Lost Canyons", "Aquatica", "Summit", "Empire City"};
 
+inline constexpr std::array<const char*, 4> variants{
+    "Normal", "Reverse", "Mirror", "Reverse + Mirror"};
+
 inline std::string condition(const addon_career::Clause& clause)
 {
     if (clause.event == 'T') {
@@ -83,28 +86,40 @@ inline std::string condition(const addon_career::Clause& clause)
     case 'E': text = "Win Hot Pursuit as the pursued racer without arrest"; break;
     default: return {};
     }
-    if (clause.tracks != 511) {
-        text += " at ";
+    if (clause.skills == 1)
+        text += " on Beginner";
+    if (clause.skills == 2)
+        text += " on Expert";
+    const std::string trackCount = std::to_string(clause.count) +
+        (clause.count == 1 ? " track" : " distinct tracks");
+    if (clause.tracks == 511) {
+        text += ". Any " + trackCount;
+    } else {
+        text += ". " + trackCount + " from: ";
         bool first = true;
         for (unsigned i = 0; i < tracks.size(); ++i) {
             if (!(clause.tracks & (1u << i)))
                 continue;
             if (!first)
-                text += " or ";
-            text += tracks[i];
+                text += ", ";
             first = false;
+            text += tracks[i];
         }
-    } else if (clause.count > 1) {
-        text += " on " + std::to_string(clause.count) + " different tracks";
     }
-    if (clause.skills == 1)
-        text += " on Beginner";
-    if (clause.skills == 2)
-        text += " on Expert";
-    if (clause.variants == 2)
-        text += " in reverse";
-    if (clause.variants == 4)
-        text += " with mirror on";
+    text += ". Variants: ";
+    if (clause.variants == 15) {
+        text += "Any available";
+    } else {
+        bool first = true;
+        for (unsigned i = 0; i < variants.size(); ++i) {
+            if (!(clause.variants & (1u << i)))
+                continue;
+            if (!first)
+                text += ", ";
+            first = false;
+            text += variants[i];
+        }
+    }
     return text;
 }
 

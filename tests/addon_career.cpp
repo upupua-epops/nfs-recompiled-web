@@ -208,6 +208,57 @@ static void observePursuitAndTrophies()
         assert(career::grants.count(id));
 }
 
+static void upgradeReachableRewards()
+{
+    // One eligible Expert result on each old singleton was already stored.
+    // The save also carries legacy marks, a published grant and an absent ID.
+    const std::string oldProfile =
+        "NFS3-CAREER-1\n1 2 4\nU a003\nU z001\n"
+        "F 0 2 1 0 1\nF 0 3 1 3 1\n"
+        "Q 3 0 1 2 1\nQ 3 3 1 2 1\nQ 3 4 1 0 1\n";
+    const auto manifest = [](unsigned civil, unsigned police) {
+        return "NFS3-REWARDS-1\tnfs3-addon-rewards-v1\n"
+            "\tx037\t2\t2\nF\t1\t125\t2\t15\t1\t2\nF\t1\t" + std::to_string(civil) +
+            "\t2\t8\t1\t2\n\tx038\t2\t2\nQ\t8\t127\t2\t4\t0\t2\nQ\t8\t" +
+            std::to_string(police) + "\t2\t9\t0\t2\n";
+    };
+    assert(career::writeText(career::profilePath, oldProfile) && career::loadProfile());
+    const auto before = career::results;
+    const std::string oldBytes = career::profileText();
+    const auto install = [&](const std::string& requirements) {
+        career::rewards.clear();
+        assert(career::writeText(career::manifestPath, requirements));
+        assert(career::loadRewards());
+        career::settle(true);
+    };
+    install(manifest(8, 16));   // 9dad913
+    install(manifest(24, 48)); // next initial circuit
+    assert(career::profileText() == oldBytes);
+    assert(career::countTracks(career::progress(career::rewards.at("x037").clauses[1])) == 1);
+    assert(career::countTracks(career::progress(career::rewards.at("x038").clauses[1])) == 1);
+    assert(!career::grants.count("x037") && !career::grants.count("x038"));
+
+    career::remember({'F', 0, 4, 1, 3}, 1);
+    career::remember({'Q', 3, 5, 1, 3}, 1);
+    career::settle();
+    assert((career::latestAwards == std::vector<std::string>{"x037", "x038"}));
+    const std::string updated = career::profileText();
+
+    // Reopening, rolling back, removing the cars and reinstalling keep
+    // grants by ID, independent of the currently installed requirements.
+    career::results.clear();
+    career::grants.clear();
+    assert(career::loadProfile());
+    install(manifest(8, 16));
+    install("NFS3-REWARDS-1\tnfs3-addon-rewards-v1\n");
+    install(manifest(24, 48));
+    assert(career::profileText() == updated);
+    assert((career::grants == std::set<std::string>{"a003", "x037", "x038", "z001"}));
+    for (const auto& [result, place] : before)
+        assert(career::results.at(result) == place);
+    assert(career::legacyTrophies == 1 && career::legacyQuotas == 2 && career::legacyEscapes == 4);
+}
+
 int main()
 {
     std::filesystem::create_directories("/game/fedata/save");
@@ -285,6 +336,7 @@ int main()
     career::settle();
     career::grants.clear();
     assert(career::loadProfile() && career::grants.count("z001"));
+    upgradeReachableRewards();
     assert(career::writeText(career::profilePath, "NFS3-CAREER-1\n0 0 0\nF 0 0 0 0 3\nF 0 0 0 0 1\n"));
     assert(!career::loadProfile());
     std::puts("PASS addon career classification, Knockout, Hot Pursuit, trophies, native saves, migration, and retention");

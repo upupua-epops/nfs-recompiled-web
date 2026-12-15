@@ -34,6 +34,12 @@ El perfil dedicado admite **16 plazas para jugadores humanos**, además del HOST
 
 La prueba de Hometown con 76 vehículos llegó a GO y ejercitó los controles y el tráfico con **dos clientes Safari y 14 clientes ligeros de prueba** en loopback. Las builds de producción y diagnóstico pasaron pruebas focalizadas con dos clientes Chromium. El resultado de 16 plazas corresponde a la configuración mixta. Una carrera con 16 navegadores completos y el juego por Internet quedan fuera de la cobertura verificada. [Capacidad y resultados](docs/net-ipx-pursuit-rush-hour.md)
 
+## Descarga y caché del navegador
+
+La build de producción precomprime los recursos iniciales con Brotli y Gzip. Los bloques identificados por contenido permiten reutilizar los datos que no cambian mediante la caché HTTP habitual. La primera visita tras actualizar desde una build anterior descarga los bloques nuevos. El navegador gestiona su retención. El progreso y las preferencias siguen usando el almacenamiento existente del mismo origen web.
+
+En Chromium a 100 Mbit/s, la descarga en frío bajó de 474,52 a 467,80 MB. Una actualización posterior que desplazó los recursos necesitó 4,11 MB frente a 218,95 MB. Las cifras dependen del contenido, el navegador y la red. [Mediciones y limitaciones](docs/startup-transfer.md)
+
 ## Música personalizada
 
 El paquete privado de Docker incluye las carpetas vacías `music/menu/` y `music/race/` junto a `compose.yaml`. En el paquete tradicional, puedes crearlas junto a `service`. Copia tus MP3 en esas carpetas, reemplaza una canción con el mismo nombre para conservar su selección o elimina el archivo para retirarla. Reabre el juego para actualizar la colección. El servidor y el contenedor recogen los cambios sin recompilar ni reiniciar. En **Options → Audio**, usa **Menu Tune** y **Racing Tune** por separado. Sirve únicamente música que tengas permiso para compartir. [Guía de música personalizada](docs/custom-music.md)

@@ -165,6 +165,7 @@
 @NFS_WEB_PLAYER_JS@
 @NFS_WEB_CUSTOM_MUSIC_JS@
 @NFS_WEB_FULLSCREEN_JS@
+@NFS_WEB_STARTUP_JS@
 @NFS_WEB_MENU_MOUSE_JS@
 @NFS_WEB_TOUCH_JS@
 @NFS_WEB_TOUCH_LAUNCHER_JS@
@@ -354,6 +355,21 @@ record('[page-build]',previewBuild,storageMode,navigator.userAgent,'crossOriginI
 window.addEventListener('error',e=>record('[browser-error]',e.message));window.addEventListener('unhandledrejection',e=>record('[unhandled-rejection]',String(e.reason)));
 @NFS_NETIPX1_SCRIPT@
 const loading=bindNfsLoading(document);
+let startupManifest;
+async function readNfsStartupManifest(){
+ if(!crossOriginIsolated)throw Error('Cross-origin isolation required');
+ const response=await fetch('build-info.json',{cache:'no-store'});
+ if(!response.ok)throw Error('Could not load build manifest');
+ const info=await response.json();
+ if(info.id!==previewBuild||info.storage!==storageMode)throw Error('Preview identity/storage mismatch');
+ return {response,info};
+}
+function startNfsPackagedRuntime(){
+ startupManifest=readNfsStartupManifest();
+ const voiceScripts=startupManifest.then(({info})=>info.lobbyVoice?['livekit-client.umd.js','voice.js']:[]);
+ void voiceScripts.then(scripts=>loadNfsStartup({Module,document,loading,readManifest:()=>startupManifest,voiceScripts:scripts}))
+  .catch(error=>{record('[coherence-error]',String(error));loading.fail('Could not prepare the game. Reload to try again.');});
+}
 const diagnosticLog=diagnostics?record:null;
 function nativeError(message){
  if(/^(?:Aborted\b|\[(?:messagebox|glide3-game-route-error|glide3-game-context-failed|graphics)\])/.test(String(message)))
@@ -380,13 +396,11 @@ var Module={canvas:document.querySelector('#canvas'),noInitialRun:true,
    record('[diagnostics]',detail?'verbose (explicit opt-in)':'aggregate (default; first states and errors retained)');
   }
   // NFS_DEV_END
-  if(!crossOriginIsolated)throw Error('Cross-origin isolation required');
-  const response=await fetch('build-info.json',{cache:'no-store'}),info=await response.json();
-  if(info.id!==previewBuild||info.storage!==storageMode)throw Error('Preview identity/storage mismatch');
+  const {response,info}=await (startupManifest??readNfsStartupManifest());
   // NFS_DEV_BEGIN
   trafficStorageProbe=Boolean(info.netIpx1?.trafficStorage);
   // NFS_DEV_END
-  for(const [name,artifact] of Object.entries(info.artifacts)){
+  if(!info.transfer)for(const [name,artifact] of Object.entries(info.artifacts)){
    // The data package is checked on staging/HTTP; avoid an additional 480MB
    // browser copy for hashing it. WASM/JS/symbols are checked here explicitly.
    if(name.endsWith('.data')||name.endsWith('.html'))continue;
@@ -603,4 +617,4 @@ document.querySelector('#download').onclick=()=>{
  return logDownload.save();
 };
 // NFS_DEV_END
-</script>{{{ SCRIPT }}}</body></html>
+</script>@NFS_WEB_RUNTIME_SCRIPT@</body></html>

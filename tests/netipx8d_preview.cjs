@@ -7,6 +7,7 @@ const path = require('node:path');
 const { performance } = require('node:perf_hooks');
 const { configFromFile, createLobbyVoice } = require('../experiments/netipx1/voice/voice.cjs');
 const { readLanVoice, startLanVoiceGateway } = require('../experiments/netipx1/voice/lan-voice.cjs');
+const { createStartupRoutes } = require('../experiments/netipx1/voice/startup-routes.cjs');
 const { createLab } = require('./netipx7_loopback.cjs');
 const music = require('../experiments/netipx1/voice/music-routes.cjs')(path.resolve(__dirname, '../music'));
 const { createRoomFrames } = require('./netipx17a_room_frames.cjs');
@@ -207,6 +208,7 @@ async function main() {
   const info = Buffer.from(JSON.stringify(manifest));
   const lanInfo = lan && Buffer.from(JSON.stringify({...manifest,
     netIpx1: {...manifest.netIpx1, sameOrigin: true, url: '/netipx1/ipx17b'}}));
+  const startup = createStartupRoutes(directory, manifest, types);
   let sawNavigation = false;
   relay.server.removeAllListeners('request');
   relay.server.on('request', (request, response) => {
@@ -228,6 +230,7 @@ async function main() {
         'Cross-Origin-Resource-Policy': 'same-origin'}).end(body);
       return;
     }
+    if (name.startsWith('nfs-assets/') && startup(request, response, pathname)) return;
     const metadata = name === 'build-info.json';
     const servedManifest = lanInfo && request.socket.encrypted ? lanInfo : info;
     if (!['GET', 'HEAD'].includes(request.method) ||
@@ -239,6 +242,7 @@ async function main() {
       sawNavigation = true;
       log({ event: 'first-preview-navigation' });
     }
+    if (startup(request, response, pathname)) return;
     response.writeHead(200, {
       'Content-Type': metadata ? 'application/json' : types[name],
       'Content-Length': metadata ? servedManifest.length : manifest.artifacts[name].size,

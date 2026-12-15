@@ -173,10 +173,18 @@ function musicRoutes(root) {
     if (!opened) return res.writeHead(404, headers).end();
     try {
       if (opened.version !== version) return res.writeHead(404, headers).end();
-      const span = range(req.headers.range, opened.size);
-      const partial = req.headers.range !== undefined;
-      const media = {...headers, 'Content-Type':'audio/mpeg', 'Accept-Ranges':'bytes'};
-      if (!span) return res.writeHead(416, {...media, 'Content-Range': 'bytes */' + opened.size}).end();
+      const tag = '"' + opened.version + '"';
+      const requested = req.headers['if-range'] && req.headers['if-range'] !== tag
+        ? undefined : req.headers.range;
+      const span = range(requested, opened.size);
+      const partial = requested !== undefined;
+      const media = {...headers, 'Cache-Control':'private, max-age=86400, immutable',
+        'Content-Type':'audio/mpeg', 'Accept-Ranges':'bytes', ETag:tag};
+      if (!partial && req.headers['if-none-match']?.split(',').some(value => {
+        const candidate = value.trim().replace(/^W\//, '');
+        return candidate === '*' || candidate === tag;
+      })) return res.writeHead(304, media).end();
+      if (!span) return res.writeHead(416, {...media, 'Cache-Control':'no-store', 'Content-Range': 'bytes */' + opened.size}).end();
       const [start,end] = span;
       if (partial) media['Content-Range'] = `bytes ${start}-${end}/${opened.size}`;
       res.writeHead(partial ? 206 : 200, {...media, 'Content-Length': end - start + 1});

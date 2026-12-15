@@ -137,6 +137,8 @@ def main():
         raise ValueError('Package diagnostics differ from the compiled browser')
     configuration['diagnostics'] = manifest['diagnostics']
     write(destination / 'settings.json', configuration)
+    subprocess.run([str(destination / 'bin/node'), str(ROOT / 'scripts/prepare-startup-assets.cjs'),
+                    str(destination / 'main')], check=True)
     check_room_files(destination, contract)
     write(destination / 'release.json', {
         'target': args.target, 'revision': revision, 'sourceModified': modified,

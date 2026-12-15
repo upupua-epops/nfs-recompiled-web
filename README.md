@@ -34,6 +34,12 @@ The dedicated profile implements **16 human player slots**, plus the dedicated H
 
 The 76-vehicle Hometown test reached GO and exercised controls and traffic with **two Safari clients and 14 lightweight test clients** on loopback. The production and diagnostic packages were smoke-tested with two Chromium clients. The 16-slot result covers the mixed test setup. A race with 16 full browsers and public Internet play are outside the verified coverage. [Capacity and test results](docs/net-ipx-pursuit-rush-hour.md)
 
+## Download and browser cache
+
+The production build precompresses startup assets with Brotli and Gzip. Content-addressed blocks let the browser reuse unchanged data through its standard HTTP cache. The first visit after moving from an older build downloads the new blocks. The browser manages their retention. Player progress and preferences continue to use the existing storage for the same web origin.
+
+In the Chromium test at 100 Mbit/s, cold transfer fell from 474.52 to 467.80 MB. A later update that shifted asset offsets needed 4.11 MB instead of 218.95 MB. Results depend on the assets, browser and network. [Measurements and limitations](docs/startup-transfer.md)
+
 ## Custom music
 
 The private Docker bundle includes empty `music/menu/` and `music/race/` folders beside `compose.yaml`. On a traditional package, create them beside `service` if needed. Copy your MP3s into those folders, replace a song under the same filename to keep its selection, or remove the file to retire it. Reopen the game to refresh the collection. The running server and Docker container pick up these changes without a rebuild or restart. In **Options → Audio**, use **Menu Tune** and **Racing Tune** independently. Only serve tracks you have permission to share. [Custom music guide](docs/custom-music.md)

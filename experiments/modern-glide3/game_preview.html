@@ -39,6 +39,7 @@
 </div>
 <p id="native-room-start-note" role="status" hidden></p>
 <div id="native-room-roster" role="region" tabindex="0" aria-label="Players" hidden><span aria-hidden="true"></span></div>
+<div id="native-room-ping" aria-label="Player latency" hidden></div>
 <section id="xbox-settings" aria-label="Xbox controller settings" hidden>
   <p id="xbox-status" role="status">Press a button on your Xbox controller.</p>
   <div id="xbox-fields"></div>
@@ -107,7 +108,7 @@
   <button type="button" class="touch-pedal" data-touch="brake" aria-label="Brake or reverse"><svg aria-hidden="true"><use href="#icon-brake"/></svg></button>
   <button type="button" class="touch-pedal" data-touch="accelerator" aria-label="Accelerator"><svg aria-hidden="true"><use href="#icon-accelerator"/></svg></button>
 </div>
-</div></div></div>
+</div><div id="game-fullscreen-panels"></div></div></div>
 <div id="game-toolbar">
 @NFS_NET1_NOTICE@
 <div data-volume>
@@ -149,6 +150,12 @@
       </button></td>
     </tr>
   </template>
+</section>
+<section id="global-chat" aria-labelledby="global-chat-title" hidden>
+  <header><h2 id="global-chat-title">Global Chat</h2><span id="global-chat-count" role="status"></span></header>
+  <ol aria-label="Recent messages" tabindex="0"></ol>
+  <form><input type="text" aria-label="Message" maxlength="240" autocomplete="off" enterkeyhint="send"><button type="submit">Send</button></form>
+  <p id="global-chat-status" role="status"></p>
 </section></div>
 </section>
 <p id="storage-description">@NFS_GLIDE3_STORAGE_DESCRIPTION@</p>
@@ -163,6 +170,7 @@
 @NFS_FRAME_CAPTURE_JS@
 // NFS_DEV_END
 @NFS_WEB_PLAYER_JS@
+@NFS_WEB_GLOBAL_CHAT_JS@
 @NFS_WEB_CUSTOM_MUSIC_JS@
 @NFS_WEB_FULLSCREEN_JS@
 @NFS_WEB_STARTUP_JS@
@@ -340,7 +348,7 @@ if(drivingInputAudit){
 // Observe only pause navigation. Do not consume or synthesize game input.
 for(const type of ['keydown','keyup'])window.addEventListener(type,event=>{
  if(event.target?.id==='voice-volume'||event.target?.id==='game-volume'||event.target?.id==='fullscreen'||
-    event.target?.closest?.('#game-toolbar,#voice-participants'))return;
+    event.target?.closest?.('#game-toolbar,#voice-participants,#global-chat'))return;
  if(!diagnosticsReady || (!Module._nfs_pause_active?.() && !Module._nfs_passive_keys_active?.()))return;
  const key={ArrowUp:38,ArrowDown:40,Enter:13,Escape:27}[event.key];
  if(key)Module._nfs_pause_browser_key?.(type==='keydown'?256:257,key);
@@ -397,6 +405,7 @@ var Module={canvas:document.querySelector('#canvas'),noInitialRun:true,
   }
   // NFS_DEV_END
   const {response,info}=await (startupManifest??readNfsStartupManifest());
+  Module.globalChatEnabled=info.unified===true;
   // NFS_DEV_BEGIN
   trafficStorageProbe=Boolean(info.netIpx1?.trafficStorage);
   // NFS_DEV_END
@@ -503,7 +512,7 @@ var Module={canvas:document.querySelector('#canvas'),noInitialRun:true,
   document.querySelector('#status').textContent='The game stopped';
   loading.fail('@NFS_WEB_ABORT_MESSAGE@');
  },
- onExit:code=>{customMusic.stop();diagnosticsStopped=true;record('[preview-exit]',code);document.querySelector('#status').textContent='Exited '+code;}
+ onExit:code=>{globalChat.stop();customMusic.stop();diagnosticsStopped=true;record('[preview-exit]',code);document.querySelector('#status').textContent='Exited '+code;}
 };
 const touchPreview=document.body.classList.contains('touch-preview');
 const gameSurface=document.getElementById('game-surface');
@@ -513,6 +522,8 @@ const fullscreen=createNfsFullscreen({window,document,canvas:Module.canvas,log:r
  root:touchPreview?gameSurface:document.getElementById('game-shell'),stage:gameSurface,
  button:fullscreenButton,touchMode:touchPreview,message:document.getElementById('fullscreen-status')});
 const nativeInputReady=()=>diagnosticsReady&&!diagnosticsStopped;
+const globalChat=bindNfsGlobalChat(window,document,Module);
+Module.nfsLobbyPing=createNfsLobbyPing(document);
 const gameVolume=bindNfsGameVolume(window,document.getElementById('game-volume'),
  document.getElementById('game-volume-percent'),percent=>nativeInputReady()&&Module._nfs_touch_game_volume?.(percent));
 const customMusic=createNfsCustomMusic({window,document,Module,gameVolume});
@@ -604,7 +615,8 @@ document.querySelector('#start').onclick=event=>{
   skipKey:type=>{Module.canvas.focus({preventScroll:true});nfsSendKey(window,Module.canvas,type,nfsTouchKeys.pause);}});
  Module.canvas.focus();record('[preview-start] real NFS, '+storageProfile.session());
  document.querySelector('#status').textContent='Running — '+storageProfile.session();
- try{Module.callMain(['/game']);}catch(e){record('[preview-caught]',e.stack||e);loading.fail('Could not start the game');}
+ try{Module.callMain(['/game']);if(Module.globalChatEnabled)globalChat.start();}
+ catch(e){record('[preview-caught]',e.stack||e);loading.fail('Could not start the game');}
 };
 // NFS_DEV_BEGIN
 document.querySelector('#capture').onclick=()=>{if(Module.nfsPixelCapture){const pending=Module.nfsPixelCapture.toggle();document.querySelector('#capture').textContent=pending?'Cancel capture':'Capture mirror frame';document.querySelector('#canvas').focus();}};

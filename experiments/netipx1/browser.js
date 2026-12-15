@@ -79,7 +79,8 @@ function connectNetIpx(module, url, log, room = null, legacyRoomRoster = false, 
       reject(new Error('Dedicated IPX requires the matching preview endpoint'));
       return;
     }
-    const socket = new WebSocket(url);
+    const lobbyPing = Boolean(module.nfsLobbyPing && packagedLobby);
+    const socket = lobbyPing ? new WebSocket(url, 'nfs-ipx-ui-v1') : new WebSocket(url);
     socket.binaryType = 'arraybuffer';
     const buffer = module._nfs_ipx_buffer();
     let ready = false;
@@ -118,6 +119,10 @@ function connectNetIpx(module, url, log, room = null, legacyRoomRoster = false, 
     socket.onmessage = (event) => {
       if (!(event.data instanceof ArrayBuffer)) { socket.close(); return; }
       const bytes = new Uint8Array(event.data);
+      if (ready && lobbyPing && bytes[0] === 0x17 && bytes[1] === 0x43) {
+        module.nfsLobbyPing.receive(bytes);
+        return;
+      }
       if (ready && room && bytes[0] === 0x17 && (bytes[1] === 0x41 || bytes[1] === 0x42)) {
         room.receive(bytes);
         return;
@@ -130,7 +135,8 @@ function connectNetIpx(module, url, log, room = null, legacyRoomRoster = false, 
       if (!ready) {
         clearTimeout(deadline);
         ready = true;
-        if (log) localNode = formatNode(bytes);
+        if (log || lobbyPing) localNode = formatNode(bytes);
+        if (lobbyPing) module.nfsLobbyPing.open(localNode);
         log?.('[netipx1] ready', new URL(url).pathname, 'node=' + localNode);
         room?.open(packet => {
           if (socket.readyState !== WebSocket.OPEN || socket.bufferedAmount > 128 * 1024) return false;
@@ -144,6 +150,7 @@ function connectNetIpx(module, url, log, room = null, legacyRoomRoster = false, 
     socket.onclose = () => {
       clearTimeout(deadline);
       module._nfs_ipx_offline();
+      if (lobbyPing) module.nfsLobbyPing.close();
       room?.close?.();
       resolveClosed();
       log?.('[netipx1] relay closed');

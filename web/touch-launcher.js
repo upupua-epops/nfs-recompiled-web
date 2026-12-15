@@ -136,6 +136,8 @@ function bindNfsLobbyRoster(window, document, module, ready) {
       const carList = count > 0 && module._nfs_touch_car_list();
       picture.toggleAttribute('data-native-car-list', Boolean(carList &&
         new DataView(module.HEAPU8.buffer, carList, 4).getUint32(0, true)));
+      module.nfsLobbyPing?.update(module.HEAPU8.subarray(address + 16, address + 112),
+        x, y, count > 0 && !picture.hasAttribute('data-native-car-list'));
       panel.hidden = count <= 8 || picture.hasAttribute('data-native-car-list');
       const signature = `${count}:${first}:${x}:${y}`;
       if (signature !== current) {

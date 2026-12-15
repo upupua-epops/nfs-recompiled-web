@@ -8,6 +8,7 @@ const { performance } = require('node:perf_hooks');
 const { configFromFile, createLobbyVoice } = require('../experiments/netipx1/voice/voice.cjs');
 const { readLanVoice, startLanVoiceGateway } = require('../experiments/netipx1/voice/lan-voice.cjs');
 const { createStartupRoutes } = require('../experiments/netipx1/voice/startup-routes.cjs');
+const { createGlobalChat } = require('../experiments/netipx1/voice/global-chat.cjs');
 const { createLab } = require('./netipx7_loopback.cjs');
 const music = require('../experiments/netipx1/voice/music-routes.cjs')(path.resolve(__dirname, '../music'));
 const { createRoomFrames } = require('./netipx17a_room_frames.cjs');
@@ -201,7 +202,9 @@ async function main() {
   const origins = [origin];
   if (lan) origins.push(lan.origin);
   if (allowNode) origins.push(undefined);
+  const onlineChat = unified ? createGlobalChat() : null;
   const relay = createLab({ profile, port, deferred, origins, log, maxEndpoints, ipxNine, dedicatedIpx, expandedIpx, roomFrames, vehicleData, packaged,
+    onlineChat,
     diagnostics, observe: creditTrace ? observe : null, trace: event => { if (event.event === 'drop') log(event); } });
   if (!unified) manifest.netIpx1.url = `ws://127.0.0.1:${port}/netipx1/${expandedIpx ? 'ipx17b' : dedicatedIpx ? 'ipx17a' : ipxNine ? 'ipx9' : 'ipx2'}`;
   manifest.netIpx1.capacity = maxEndpoints;
@@ -272,6 +275,8 @@ async function main() {
     if (!relay.arm()) log({ event: 'arm-rejected', profile });
   });
   const voiceTimer = setInterval(() => voice?.maintain(), 250);
+  const pingTimer = unified ? setInterval(() => relay.publishPing?.(), 3000) : null;
+  const chatTimer = onlineChat ? setInterval(() => onlineChat.maintain(), 7000) : null;
   const timer = diagnostics ? setInterval(() => {
     drainTrace();
     const snapshot = relay.snapshot();
@@ -280,6 +285,8 @@ async function main() {
   async function stop() {
     clearInterval(timer);
     clearInterval(voiceTimer);
+    clearInterval(pingTimer);
+    clearInterval(chatTimer);
     drainTrace();
     await service?.stop();
     await relay.close();

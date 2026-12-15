@@ -3,8 +3,11 @@
 import hashlib
 import json
 from pathlib import Path
+import re
+import unicodedata
 
 POLICY_PATH = Path(__file__).with_name('policies') / 'addon-rewards-v1.json'
+REFERENCE_PATH = POLICY_PATH.with_name('addon-rewards-d1f8075.json')
 MANIFEST = Path('addon-rewards.tsv')
 
 
@@ -51,11 +54,44 @@ def assign(policy, car_id, klass, police):
     return tier, rows
 
 
+def model_name(name):
+    return ' '.join(unicodedata.normalize('NFKC', name).casefold().split())
+
+
+def new_conditions(car_id, klass, police):
+    # 128 * 127 * 15 * 15 combinations exceed 36**4. Partition the
+    # two masks by the Hometown bit so even unordered clauses are unique.
+    # The multiplier is coprime to the product and spreads sequential IDs.
+    value = (int(car_id, 36) * 65537 + 13579) % (128 * 127 * 15 * 15)
+    value, first_tracks = divmod(value, 128)
+    value, second_tracks = divmod(value, 127)
+    second_variants, first_variants = divmod(value, 15)
+    event, modes = ('Q', 8) if police else ('F', 1)
+    rank = 0 if police else (1, 3, 4)[klass]
+    count = (2, 1, 1)[klass]
+    return 2 - klass, [
+        (event, modes, 2 * first_tracks + 1, 2 if klass == 0 else 3, first_variants + 1, rank, count),
+        (event, modes, 2 * (second_tracks + 1), 3 if klass == 2 else 2, second_variants + 1, rank, count),
+    ]
+
+
 def compile_manifest(entries):
-    policy = load_policy()
-    lines = ['NFS3-REWARDS-1\t' + policy['version']]
+    reference = json.loads(REFERENCE_PATH.read_text(encoding='utf-8'))
+    published = {(model_name(row['name']), row['police']): car_id for car_id, row in reference.items()}
+    lines = ['NFS3-REWARDS-1\tnfs3-addon-rewards-v1']
     for car_id, entry in sorted(entries.items()):
-        tier, rows = assign(policy, car_id, entry['class'], entry['police'])
+        if not re.fullmatch('[a-z0-9]{4}', car_id):
+            raise ValueError(f'invalid reward ID {car_id}')
+        identity = model_name(entry['name']), entry['police']
+        baseline = reference.get(car_id)
+        if baseline:
+            if identity != (model_name(baseline['name']), baseline['police']):
+                raise ValueError(f'{car_id} is reserved for {baseline["name"]}')
+            tier, rows = baseline['tier'], baseline['clauses']
+        else:
+            if identity in published:
+                raise ValueError(f'{entry["name"]} must keep its published ID {published[identity]}')
+            tier, rows = new_conditions(car_id, entry['class'], entry['police'])
         lines.append(f'\t{car_id}\t{len(rows)}\t{tier}')
         lines.extend('\t'.join(map(str, row)) for row in rows)
     return ('\n'.join(lines) + '\n').encode('ascii')

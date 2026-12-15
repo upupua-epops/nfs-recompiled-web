@@ -47,6 +47,7 @@ int requestedHudTop(win32::WinApplication& app) {
 }
 std::mutex nameMutex;
 NameView view;
+std::array<char, 11> playerName{};
 uint32_t dialog = 0, generation = 0;
 std::array<float, 4> fieldRect{};
 uint32_t fieldDialog = 0;
@@ -63,7 +64,13 @@ uint32_t drawnWidget = 0, visibleWidget = 0, carListGeneration = 0;
 int carListSteps = 0;
 struct LobbyRosterView {
     int32_t count = 0, first = 0, x = 0, y = 0;
+    struct Row {
+        uint8_t slot = 255;
+        std::array<uint8_t, 11> name{};
+    };
+    std::array<Row, 8> players{};
 };
+static_assert(offsetof(LobbyRosterView, players) == 16 && sizeof(LobbyRosterView::Row) == 12);
 std::mutex rosterMutex;
 LobbyRosterView drawnRoster, visibleRoster;
 int rosterFirst = 0, rosterSteps = 0;
@@ -148,6 +155,15 @@ LobbyRosterLayout::LobbyRosterLayout([[maybe_unused]] win32::WinApplication& app
         // The unscrolled EA counter is read by the Hot Pursuit menu. Rendering
         // a different window must not change that decision.
         policeCount = police;
+    }
+    for (unsigned row = 0; row < rows.size(); ++row) {
+        if (count <= rows.size() &&
+            std::find(occupied.begin(), occupied.begin() + count, rows[row]) == occupied.begin() + count)
+            continue;
+        auto& player = drawnRoster.players[row];
+        player.slot = rows[row];
+        const auto entry = ipx16b::readyRows + ipx16b::readyRowSize * player.slot;
+        std::memcpy(player.name.data(), &app.getMemory<char>(entry + 9), player.name.size());
     }
 #endif
 }
@@ -234,6 +250,11 @@ void presented(win32::WinApplication& app) {
     }
     if (!frontend.load(std::memory_order_relaxed)) return;
     menuPresented.store(true, std::memory_order_relaxed);
+    {
+        std::lock_guard<std::mutex> lock(nameMutex);
+        if (win32::MemMap::containsRange(0x6fd2fc, playerName.size() - 1))
+            std::memcpy(playerName.data(), &app.getMemory<char>(0x6fd2fc), playerName.size() - 1);
+    }
     const uint32_t menu = app.getMemory<uint32_t>(0x559230);
     const uint32_t name = menu && win32::MemMap::containsRange(menu + 0x14, 4)
         ? uint32_t(app.getMemory<uint32_t>(menu + 0x14)) : 0;
@@ -436,6 +457,14 @@ extern "C" EMSCRIPTEN_KEEPALIVE const void* nfs_touch_room_roster() {
     const std::lock_guard<std::mutex> lock(rosterMutex);
     copy = visibleRoster;
     return &copy;
+}
+
+extern "C" EMSCRIPTEN_KEEPALIVE const void* nfs_global_player_name() {
+    using namespace glide3_touch;
+    static std::array<char, 11> copy;
+    const std::lock_guard<std::mutex> lock(nameMutex);
+    copy = playerName;
+    return copy.data();
 }
 
 extern "C" EMSCRIPTEN_KEEPALIVE void nfs_touch_scroll_roster(int rows) {

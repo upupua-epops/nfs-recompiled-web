@@ -52,8 +52,13 @@ function bindVoiceParticipants(panel, preference, updatePlayback) {
   let sequence = 0, events;
 
   function placePanel() {
-    const container = doc.fullscreenElement === surface ? surface : toolbar;
-    if (panel.parentElement !== container) container.append(panel);
+    const strip = doc.getElementById('game-fullscreen-panels');
+    const container = doc.fullscreenElement === surface ? strip ?? surface : toolbar;
+    if (panel.parentElement !== container) {
+      const chat = container.querySelector?.('#global-chat');
+      if (chat) container.insertBefore(panel, chat);
+      else container.append(panel);
+    }
   }
   function focusGame() {
     if (!doc.hidden) canvas?.focus({preventScroll: true});

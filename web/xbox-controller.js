@@ -291,6 +291,7 @@ function installNfsXbox(win, doc, module, ready, touch, names) {
     }
   });
   function context() {
+    if (doc.activeElement?.closest?.('#global-chat')) return 'chat';
     const visible = ready() && module._nfs_gamepad_menu?.() && !(module._nfs_touch_state?.() & 1);
     if (panel.hidden === Boolean(visible)) panel.hidden = !visible;
     if (visible) return 'settings';
@@ -302,7 +303,10 @@ function installNfsXbox(win, doc, module, ready, touch, names) {
     return ready() ? 'native' : 'loading';
   }
   function navigate(action, target) {
-    if (target === 'start') {
+    if (target === 'chat') {
+      if (action === 'back') canvas.focus({preventScroll: true});
+      return true;
+    } else if (target === 'start') {
       if (action === 'accept' || action === 'done') start.click();
     } else if (target === 'settings') {
       const focused = controls.indexOf(doc.activeElement);

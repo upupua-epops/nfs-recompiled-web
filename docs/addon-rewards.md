@@ -6,15 +6,33 @@ La clase y el rol se validan en FEDATA. La receta genera `addon-rewards.tsv`
 aunque no haya altas, para que One Player pueda registrar logros con el juego
 base. Los descriptores antiguos se aceptan y reciben la política automática.
 
-La [política v1](../scripts/policies/addon-rewards-v1.json) fija pesos
-55/35/10, plantillas y parámetros. SHA-256 separa las selecciones de tramo,
-plantilla, circuito y variante. La serialización está ordenada por ID.
-Un cambio de colección, de fecha o de orden de archivos no cambia un
-requisito. Una identidad publicada conserva su clase y rol. Los parámetros
-publicados de v1 se congelan. Un cambio de política exige retener v1 para
-los IDs que la usen.
+Los 49 IDs publicados conservan las condiciones exactas del
+[catálogo de referencia d1f8075](../scripts/policies/addon-rewards-d1f8075.json).
+El empaquetador rechaza reutilizar esos IDs para otros modelos o renumerar
+un modelo publicado. El ID de cuatro caracteres es permanente y se declara
+en el manifiesto del addon. El importador conserva también el serial y el
+GUID nativo. Cambiar clase, fecha u orden de catálogo no reasigna un
+requisito de referencia.
 
-Las clases C y B tienen objetivos de posiciones, fases o cuotas.
+Las altas que todavía no figuran en la referencia obtienen dos condiciones
+por su ID, con objetivos apropiados para su categoría y rol. Dos máscaras
+de circuitos y dos máscaras de variantes codifican cada ID sin depender
+de los demás coches. Una de las máscaras incluye Hometown y la otra lo
+excluye, de modo que intercambiar las cláusulas tampoco crea una colisión.
+Los ocho circuitos de la política nueva están disponibles en el juego base.
+El empaquetador conserva el formato de manifiesto que entienden los
+ejecutables anteriores.
+
+El cambio histórico de la asignación manual de r9 a las
+[plantillas dinámicas v1](../scripts/policies/addon-rewards-v1.json) sustituyó
+los requisitos de los dos modelos aunque ambos conservaron sus IDs. r9
+pedía Redrock Ridge para el Honda S2000 (`a002`) y Atlantica para el Toyota
+Supra RZ (`a003`). En d1f8075, el Honda requiere terminar entre los cuatro
+primeros en Hometown y el Supra requiere completar un Knockout. La
+recompilación de d1f8075 con el mismo catálogo y en orden inverso reprodujo
+el manifiesto publicado byte por byte.
+
+En la política v1 histórica, las clases C y B tienen objetivos de posiciones, fases o cuotas.
 Los A civiles piden tres podios Expert en circuitos diferentes y al
 menos una victoria Expert. Sus tramos superiores incorporan variantes
 o hitos de campaña. Los A policiales piden entre cinco y nueve cuotas.

@@ -245,6 +245,8 @@ if(NFS_GLIDE3_GAME_PREVIEW)
         "${launcher_template}" "${CMAKE_SOURCE_DIR}/web/player-controls.js"
         "${CMAKE_SOURCE_DIR}/web/player-controls.css" "${CMAKE_SOURCE_DIR}/web/player-critical-record.js")
     file(READ "${CMAKE_SOURCE_DIR}/web/player-controls.js" NFS_WEB_PLAYER_JS)
+    file(READ "${CMAKE_SOURCE_DIR}/web/global-chat.js" NFS_WEB_GLOBAL_CHAT_JS)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/web/global-chat.js")
     file(READ "${CMAKE_SOURCE_DIR}/web/custom-music.js" NFS_WEB_CUSTOM_MUSIC_JS)
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/web/custom-music.js")
     file(READ "${CMAKE_SOURCE_DIR}/web/player-controls.css" NFS_WEB_PLAYER_CSS)

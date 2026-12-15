@@ -12,6 +12,7 @@
     "experiments/netipx1/voice/lan-voice.cjs",
     "experiments/netipx1/voice/bounded-log.cjs",
     "experiments/netipx1/voice/music-routes.cjs",
+    "experiments/netipx1/voice/global-chat.cjs",
     "experiments/netipx1/voice/startup-routes.cjs",
     "experiments/netipx1/voice/room-package-files.json",
     "experiments/netipx1/voice/voice-proximity.cjs",

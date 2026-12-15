@@ -223,14 +223,14 @@ function bindNfsTouch({window: win, document: doc, canvas, stage, mode, state, p
   }
   doc.addEventListener('pointerdown', event => {
     if (event.isTrusted && event.pointerType === 'touch' && !touched &&
-        !event.target?.closest?.('#voice-participants')) {
+        !event.target?.closest?.('#voice-participants,#global-chat')) {
       touched = true;
       update();
       startSampling();
     }
   }, {capture: true, passive: true});
   for (const type of ['keydown', 'keyup']) win.addEventListener(type, event => {
-    if (!event.isTrusted || !tracked.has(event.code) || event.target?.closest?.('#voice-participants')) return;
+    if (!event.isTrusted || !tracked.has(event.code) || event.target?.closest?.('#voice-participants,#global-chat')) return;
     if (type === 'keydown') hardware.add(event.code);
     else hardware.delete(event.code);
     if (event.code === 'Escape' && type === 'keydown') {

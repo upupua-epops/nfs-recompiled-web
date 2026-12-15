@@ -148,7 +148,7 @@
 @media (pointer: coarse) {
   .voice-participant-mute { height: 2.5rem; }
 }
-#game-surface:fullscreen > #voice-participants:not([hidden]) {
+#game-surface:fullscreen > #game-fullscreen-panels {
   /* Use the existing strip beneath the canvas, without changing its fit. */
   position: absolute;
   inset-inline: max(.5rem, env(safe-area-inset-left)) calc(3.5rem + env(safe-area-inset-right));
@@ -156,19 +156,54 @@
   height: max(3rem, env(safe-area-inset-bottom));
   max-width: 960px;
   margin-inline: auto;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+#game-fullscreen-panels { display: none; }
+#game-surface:fullscreen > #game-fullscreen-panels { display: block; }
+#game-fullscreen-panels > #voice-participants:not([hidden]) {
   display: grid;
   grid-template-columns: minmax(5rem, 10rem) minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
   align-items: center;
+  height: 100%;
   gap: .4rem;
   padding-block: 0;
 }
 #game-surface:fullscreen #voice-participants h2 { margin: 0; font-size: .8rem; line-height: 1.1; }
 #game-surface:fullscreen .voice-participants-list { max-height: 100%; }
 @media (max-width: 600px) {
-  #game-surface:fullscreen > #voice-participants:not([hidden]) { grid-template-columns: 5rem minmax(0, 1fr); }
+  #game-fullscreen-panels > #voice-participants:not([hidden]) { grid-template-columns: 5rem minmax(0, 1fr); }
   #game-surface:fullscreen #voice-participants th { width: 29%; }
 }
+#global-chat {
+  box-sizing: border-box;
+  flex: 1 1 100%;
+  padding: .35rem .65rem;
+  min-width: 0;
+  background: #151e28;
+  border: 1px solid #465767;
+  border-radius: .35rem;
+}
+#global-chat [hidden], #global-chat[hidden], #global-chat-status:empty { display: none; }
+#global-chat header, #global-chat form { display: flex; align-items: center; gap: .55rem; }
+#global-chat header { justify-content: space-between; flex-wrap: wrap; }
+#global-chat h2 { margin: 0; font-size: 1rem; }
+#global-chat-count, #global-chat time { color: #a5d6e2; font-size: .85em; font-variant-numeric: tabular-nums; }
+#global-chat ol {
+  list-style: none; padding: 0; margin: .35rem 0; max-height: 7rem;
+  overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y;
+}
+#global-chat li { display: flex; align-items: baseline; flex-wrap: wrap; gap: .15em .55em; }
+#global-chat li span { overflow-wrap: anywhere; }
+#global-chat input, #global-chat button {
+  min-height: 2.25rem; padding: .25rem .55rem;
+  background: #1e2935; border: 1px solid #465767; color: inherit; border-radius: .35rem;
+}
+#global-chat input { flex: 1 1 auto; min-width: 0; font-size: 16px; }
+#global-chat :focus-visible { outline: 2px solid #a5d6e2; }
+#global-chat-status { color: #e9c898; }
+#game-fullscreen-panels #global-chat { max-width: 960px; }
 .player-release #dedicated-ipx-rooms { color: #a5d6e2; white-space: nowrap; }
 .player-release #storage-controls:not([hidden]) { display: flex; flex-basis: 100%; align-items: center; flex-wrap: wrap; gap: .35rem; }
 .player-release #storage-description { margin: .2rem auto; max-width: 960px; }

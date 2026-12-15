@@ -21,6 +21,8 @@ function createNamedRooms(startHost, log, options = {}) {
   const byNode = new Map();
   const byKey = new Map();
   const pending = new Map();
+  const pingFrames = new WeakMap();
+  const pingProfiles = new WeakMap();
 
   function reply(output, client, op, id, value) {
     output(client, Buffer.from([0x17, 0x41, op, id, value]));
@@ -49,6 +51,7 @@ function createNamedRooms(startHost, log, options = {}) {
     bySocket.get(client)?.members.delete(client);
     bySocket.delete(client);
     pending.delete(client);
+    pingProfiles.delete(client);
   }
 
   function currentRoom(client) {
@@ -121,6 +124,32 @@ function createNamedRooms(startHost, log, options = {}) {
   }
 
   return {
+    publishPing(peers, output) {
+      const now = performance.now();
+      for (const room of rooms.values()) {
+        if (!room.admitted || !room.host || !room.frames.joinable()) continue;
+        const players = [...room.members].filter(client =>
+          client !== room.host && !pending.has(client) && peers.has(client));
+        const profiles = players.filter(client => pingProfiles.has(client));
+        const frame = Buffer.alloc(3 + profiles.length * 14);
+        frame.set([0x17, 0x43, profiles.length]);
+        for (const [row, client] of profiles.entries()) {
+          const offset = 3 + row * 14;
+          const profile = pingProfiles.get(client);
+          frame[offset] = profile.slot;
+          profile.name.copy(frame, offset + 1);
+          frame.writeUInt16BE(client.latency?.() ?? 0, offset + 12);
+        }
+        for (const client of players) client.probe?.();
+        const signature = frame.toString('hex');
+        for (const client of players) {
+          const previous = pingFrames.get(client);
+          if (!client.lobbyUi || (previous?.signature === signature && now - previous.at < 12000)) continue;
+          output(client, frame);
+          pingFrames.set(client, {signature, at: now});
+        }
+      }
+    },
     listRooms(id) {
       return [...rooms.values()].filter(room => (!id || id === room.id) && joinable(room))
         .map(room => ({id: room.id, name: room.name, host: room.hostNode,
@@ -195,6 +224,21 @@ function createNamedRooms(startHost, log, options = {}) {
     },
 
     beforeNative(client, packet, peers, output) {
+      // The authenticated socket already forwards EA's type-3 lobby profile
+      // to this room's dedicated HOST. Read its row and name for display only.
+      const profileRoom = bySocket.get(client);
+      if (profileRoom && profileRoom.host !== client && profileRoom.hostNode &&
+          isNative(packet, 106, 0xea646174) && packet[15] === 0xfe && packet[16] === 96 &&
+          packet.readUInt32LE(21) === 3 &&
+          packet.subarray(0, 6).toString('hex') === profileRoom.hostNode) {
+        const slot = packet.readUInt32LE(25);
+        if (slot < playerCapacity) {
+          const name = Buffer.alloc(11);
+          const bytes = packet.subarray(30, 41);
+          bytes.copy(name, 0, 0, bytes.indexOf(0) < 0 ? 11 : bytes.indexOf(0));
+          pingProfiles.set(client, {slot, name});
+        }
+      }
       const ownerRoom = directCreate ? currentRoom(client) : undefined;
       if (ownerRoom?.host === client && !ownerRoom.creatorReady && !ownerRoom.admitted &&
           peers.has(ownerRoom.creator) && isNative(packet, 66, 0x000208be, servicePort, servicePort) &&

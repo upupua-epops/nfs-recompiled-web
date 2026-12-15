@@ -1,6 +1,7 @@
 'use strict';
 // Loopback-only NET-1 byte relay. No game state, physics, public rooms or TCP proxy.
 const http=require('node:http'),crypto=require('node:crypto');
+const {performance}=require('node:perf_hooks');
 const MAGIC=0x3154454e,WINDOW=65536,CHUNK=16384;
 const OP={HELLO:1,LISTEN:2,CONNECT:3,DATA:4,CREDIT:5,FIN:6,CLOSE:7,READY:8,LISTENING:9,CONNECTED:10,ACCEPTED:11,FAILURE:12,RESET:13,ROLE:14,ROLE_READY:15};
 function pack(op,id=0,a=0,b=0,data=Buffer.alloc(0)){
@@ -8,7 +9,7 @@ function pack(op,id=0,a=0,b=0,data=Buffer.alloc(0)){
 }
 function unpack(p){if(p.length<24||p.length>24+CHUNK||p.readUInt32LE(0)!==MAGIC||p.readUInt32LE(20)!==p.length-24)throw Error('Invalid envelope');return {op:p.readUInt32LE(4),id:p.readUInt32LE(8),a:p.readUInt32LE(12),b:p.readUInt32LE(16),data:p.subarray(24)};}
 function frame(p,opcode=2){const header=Buffer.alloc(p.length<126?2:4);header[0]=0x80|opcode;if(p.length<126)header[1]=p.length;else{header[1]=126;header.writeUInt16BE(p.length,2);}return Buffer.concat([header,p]);}
-function createRelay({port=8002,origins=['http://127.0.0.1:8001'],log=console.log,maxEndpoints=2,experimental=false,ipxSession=null,ipxNine=false,vehicleData=null,packaged=false}={}){
+function createRelay({port=8002,origins=['http://127.0.0.1:8001'],log=console.log,maxEndpoints=2,experimental=false,ipxSession=null,ipxNine=false,vehicleData=null,packaged=false,onlineChat=null}={}){
  // Explicit transport-only NET-4A profile. Historical callers retain two peers.
  if(ipxNine&&(!experimental||ipxSession!=='ipx9'||![8,9].includes(maxEndpoints)))throw Error('IPX9 requires its isolated 8/9 endpoint profile');
  const ipxDedicated=ipxSession==='ipx17a', ipxExpanded=ipxSession==='ipx17b';
@@ -27,6 +28,7 @@ function createRelay({port=8002,origins=['http://127.0.0.1:8001'],log=console.lo
  const roleTaken=(role,c)=>role!==0&&!(multipleClients&&role===2)&&roles.has(role)&&roles.get(role)!==c;
  const trackRole=c=>{if(c.role&&!(multipleClients&&c.role===2))roles.set(c.role,c);};
  const clients=new Set(),roles=new Map(),listeners=new Map();let nextAccepted=0x10000;
+ const chatClients=new Set();
  const server=http.createServer((q,r)=>{r.writeHead(404);r.end();});
  function output(c,p){if(c.socket.destroyed||(experimental&&c.socket.writableEnded))return;if(c.socket.writableLength>2*WINDOW){c.socket.destroy();return;}c.socket.write(frame(p));}
  const ipx=ipxSession===null?null:require('../netipx1/relay.cjs').createSession({name:ipxSession,output});
@@ -96,27 +98,60 @@ function createRelay({port=8002,origins=['http://127.0.0.1:8001'],log=console.lo
  server.on('upgrade',(req,socket,head)=>{
   const endpoint=ipx?.path||'/net1';
   const requestPath=vehicleData ? req.url.split('?',1)[0] : req.url;
+  const requestedProtocol=req.headers['sec-websocket-protocol'];
+  const chat=Boolean(packaged&&onlineChat&&requestedProtocol==='nfs-chat-v1');
+  const lobbyUi=Boolean(packaged&&requestedProtocol==='nfs-ipx-ui-v1');
   if(requestPath!==endpoint||!origins.includes(req.headers.origin)||req.headers['sec-websocket-version']!=='13'||! /^[A-Za-z0-9+/]{22}==$/.test(req.headers['sec-websocket-key']||'')){socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');return;}
-  if(vehicleData && req.url!==endpoint+'?vehicleData='+vehicleData){
+  if(chat&&(!req.headers.origin||req.url!==endpoint)){socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');return;}
+  if(!chat&&vehicleData && req.url!==endpoint+'?vehicleData='+vehicleData){
    log('Vehicle or track data mismatch at IPX admission');
    socket.end('HTTP/1.1 409 Conflict\r\nConnection: close\r\n\r\n');return;
   }
-  if(clients.size>=maxEndpoints){socket.end('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n');return;}
+  if(chat ? chatClients.size>=onlineChat.limit : clients.size>=maxEndpoints){socket.end('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n');return;}
   const accept=crypto.createHash('sha1').update(req.headers['sec-websocket-key']+'258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
-  socket.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: '+accept+'\r\n\r\n');
-  const c={socket,role:0,links:new Map(),buffer:Buffer.alloc(0),parts:[],partBytes:0};clients.add(c);
-  if(ipx)ipx.open(c);
+  const protocol=chat||lobbyUi?'Sec-WebSocket-Protocol: '+requestedProtocol+'\r\n':'';
+  socket.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: '+accept+'\r\n'+protocol+'\r\n');
+  const c={socket,role:0,links:new Map(),buffer:Buffer.alloc(0),parts:[],partBytes:0,lobbyUi};
+  if(chat||lobbyUi){
+   let pending=null,rtt=null,measuredAt=0;
+   c.probe=()=>{
+    if(socket.destroyed||socket.writableEnded||socket.writableLength>0)return;
+    const at=performance.now();
+    if(pending&&at-pending.at<5000)return;
+    pending={at,nonce:crypto.randomBytes(8)};
+    socket.write(frame(pending.nonce,9));
+   };
+   c.pong=payload=>{
+    if(!pending||!payload.equals(pending.nonce))return;
+    const now=performance.now(),sample=now-pending.at;
+    pending=null;
+    if(sample>5000)return;
+    rtt=rtt===null||now-measuredAt>20000?sample:rtt*.7+sample*.3;
+    measuredAt=now;
+   };
+   c.latency=()=>rtt!==null&&performance.now()-measuredAt<20000?Math.max(1,Math.round(rtt)):null;
+  }
+  function disconnect(){
+   if(!chat){detach(c);return;}
+   if(chatClients.delete(c))onlineChat.close(c);
+  }
+  if(chat){chatClients.add(c);onlineChat.open(c,bytes=>output(c,bytes));}
+  else{clients.add(c);if(ipx)ipx.open(c);}
   const consume=data=>{try{c.buffer=Buffer.concat([c.buffer,data]);if(c.buffer.length>4*WINDOW)throw Error('Frame buffer bound');
    for(;;){let b=c.buffer;if(b.length<2)break;const fin=!!(b[0]&128),op=b[0]&15;if((b[0]&112)||!(b[1]&128))throw Error('Masked client frames required');let n=b[1]&127,h=2;if(n===127)throw Error('Frame too large');if(n===126){if(b.length<4)break;n=b.readUInt16BE(2);h=4;}
     if(n>CHUNK+24||(op>=8&&(!fin||n>125)))throw Error('Invalid frame');if(b.length<h+4+n)break;const mask=b.subarray(h,h+4),payload=Buffer.from(b.subarray(h+4,h+4+n));for(let i=0;i<n;i++)payload[i]^=mask[i%4];c.buffer=b.subarray(h+4+n);
-    if(op===8){socket.end(frame(payload,8));detach(c);break;}if(op===9){socket.write(frame(payload,10));continue;}if(op===10)continue;
+    if(op===8){socket.end(frame(payload,8));disconnect();break;}if(op===9){socket.write(frame(payload,10));continue;}if(op===10){c.pong?.(payload);continue;}
     if(op===2){if(c.parts.length)throw Error('Nested fragments');}else if(op!==0||!c.parts.length)throw Error('Binary messages only');
-    c.parts.push(payload);c.partBytes+=payload.length;if(c.partBytes>CHUNK+24)throw Error('Message bound');if(fin){(ipx?ipx.message:message)(c,Buffer.concat(c.parts));c.parts=[];c.partBytes=0;}
+    c.parts.push(payload);c.partBytes+=payload.length;if(c.partBytes>(chat?1024:CHUNK+24))throw Error('Message bound');if(fin){
+     const bytes=Buffer.concat(c.parts);c.parts=[];c.partBytes=0;
+     if(chat){if(!onlineChat.receive(c,bytes)){socket.destroy();return;}}
+     else (ipx?ipx.message:message)(c,bytes);
+    }
    }
-  }catch(e){log('[net1-relay-error] '+e.message);socket.destroy();}};
-  socket.on('data',consume);socket.on('end',()=>{detach(c);socket.end();});socket.on('close',()=>detach(c));socket.on('error',()=>detach(c));if(head.length)consume(head);
+  }catch(e){if(!chat)log('[net1-relay-error] '+e.message);socket.destroy();}};
+  socket.on('data',consume);socket.on('end',()=>{disconnect();socket.end();});socket.on('close',disconnect);socket.on('error',disconnect);if(head.length)consume(head);
  });
- return {server,listen:()=>new Promise((resolve,reject)=>{server.once('error',reject);server.listen(port,'127.0.0.1',()=>resolve(server.address().port));}),close:()=>new Promise(resolve=>{for(const c of clients)c.socket.destroy();server.close(resolve);})};
+ return {server,listen:()=>new Promise((resolve,reject)=>{server.once('error',reject);server.listen(port,'127.0.0.1',()=>resolve(server.address().port));}),close:()=>new Promise(resolve=>{for(const c of clients)c.socket.destroy();for(const c of chatClients)c.socket.destroy();server.close(resolve);})};
 }
 module.exports={createRelay,pack,unpack,OP,WINDOW,CHUNK};
 if(require.main===module)createRelay().listen().then(p=>console.log('[net1-relay] ws://127.0.0.1:'+p+'/net1; isolated two-client experiment')).catch(e=>{console.error(e);process.exitCode=1;});

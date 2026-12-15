@@ -5,17 +5,31 @@ from contextlib import redirect_stdout
 import io
 import json
 from pathlib import Path
+from shutil import copytree
 import struct
 from tempfile import TemporaryDirectory
 import unittest
 
 from test_car_addons import apply_addons, fedata, model, performance, texture, viv
-from addon_rewards import assign, compile_manifest, load_policy
+from addon_rewards import assign, compile_manifest, load_policy, new_conditions
 
 
 class RewardPolicy(unittest.TestCase):
     def setUp(self):
         self.policy = load_policy()
+
+    def test_published_vehicle_identity_and_conditions_are_frozen(self):
+        supra = {'name':'Toyota Supra RZ', 'class':2, 'police':False}
+        honda = {'name':'Honda S2000', 'class':2, 'police':False}
+        result = compile_manifest({'a003':supra, 'a002':honda}).decode('ascii')
+        self.assertIn('\ta003\t1\t2\nK\t4\t511\t3\t15\t0\t1\n', result)
+        self.assertIn('\ta002\t1\t0\nF\t1\t1\t3\t15\t4\t1\n', result)
+        self.assertEqual(compile_manifest({'a003':{**supra, 'class':0}}),
+                         compile_manifest({'a003':supra}))
+        with self.assertRaisesRegex(ValueError, 'reserved'):
+            compile_manifest({'a002':supra})
+        with self.assertRaisesRegex(ValueError, 'published ID'):
+            compile_manifest({'z003':supra})
 
     def test_published_assignments(self):
         # A policy version applies equally across machines and repository revisions.
@@ -57,13 +71,13 @@ class RewardPolicy(unittest.TestCase):
             for number, (count, mix) in enumerate(cases):
                 with self.subTest(count=count, mix=mix):
                     case = root/f'case-{number}'
-                    inputs, game = case/'addons', case/'game'
-                    original = game/'gamedata/carmodel'
+                    inputs, stock = case/'addons', case/'stock'
+                    original = stock/'gamedata/carmodel'
                     for i in range(16):
-                        stock = original/f's{i:03}'
-                        stock.mkdir(parents=True)
-                        (stock/'car.viv').write_bytes(b'Stock fixture')
-                    (game/'nfs3.ini').write_bytes(b'AllowHugeTextures=0\nOwnHeapLimitMb=32\n')
+                        vehicle = original/f's{i:03}'
+                        vehicle.mkdir(parents=True)
+                        (vehicle/'car.viv').write_bytes(b'Stock fixture')
+                    (stock/'nfs3.ini').write_bytes(b'AllowHugeTextures=0\nOwnHeapLimitMb=32\n')
                     for i in reversed(range(count)):
                         identity = f'x{i:03}'
                         klass, police = mix[i % len(mix)]
@@ -72,11 +86,11 @@ class RewardPolicy(unittest.TestCase):
                         (pack/'addon.json').write_text(json.dumps({
                             'schema':1, 'type':'new-car', 'id':identity, 'serial':80+i
                         }))
-                        meta = bytearray(fedata(b'q', b'Car name', b'Red'))
+                        meta = bytearray(fedata(b'q', f'Car {i}'.encode(), b'Red'))
                         struct.pack_into('<4H', meta, 10, klass, 3, 0, police)
                         viv(pack/'CAR.VIV', **{'car.fce':model(1.0), 'car00.tga':texture(256),
                                              'fedata.eng':bytes(meta), 'carp.txt':performance(1,1,1400)})
-                    entries = apply_addons(inputs, game)
+                    entries = apply_addons(inputs, copytree(stock, case/'game'))
                     self.assertEqual(len(entries), count)
                     result = compile_manifest(entries)
                     self.assertEqual(result, compile_manifest(dict(reversed(list(entries.items())))))
@@ -85,7 +99,19 @@ class RewardPolicy(unittest.TestCase):
                         single = compile_manifest({k:entry}).splitlines()[1:]
                         self.assertIn(b'\n'.join(single) + b'\n', result)
                         self.assertIn(b'\n'.join(single) + b'\n', compile_manifest(retained))
-                    self.assertEqual(result, compile_manifest(entries))
-                    if count == 80 and len(mix) == 1:
-                        self.assertLess(len({tuple(assign(self.policy,k,v['class'],v['police'])[1])
-                                             for k,v in entries.items()}), 80)
+                    # Reinstall into a fresh package after removing half the inputs,
+                    # then put them back under a different folder order.
+                    removed = case/'removed'
+                    removed.mkdir()
+                    for i, pack in enumerate(sorted(inputs.glob('package-*'))):
+                        if i % 2 == 0:
+                            pack.rename(removed/pack.name)
+                    subset = apply_addons(inputs, copytree(stock, case/'subset'))
+                    self.assertEqual(compile_manifest(subset),
+                                     compile_manifest({key: entries[key] for key in subset}))
+                    for i, pack in enumerate(sorted(removed.iterdir(), reverse=True)):
+                        pack.rename(inputs/f'reinstalled-{i:02}')
+                    reinstalled = apply_addons(inputs, copytree(stock, case/'reinstalled'))
+                    self.assertEqual(result, compile_manifest(reinstalled))
+                    self.assertEqual(len({tuple(new_conditions(k,v['class'],v['police'])[1])
+                                          for k,v in entries.items()}), count)

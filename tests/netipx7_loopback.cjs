@@ -18,7 +18,8 @@ const profiles = {
 
 function createLab({ profile = 'control', port = 0, deferred = false, origins = [undefined], log = () => {},
                      trace = () => {}, observe = null, maxEndpoints = 2, ipxNine = false,
-                     dedicatedIpx = false, expandedIpx = false, roomFrames = null, vehicleData = null, packaged = false, diagnostics = true } = {}) {
+                     dedicatedIpx = false, expandedIpx = false, roomFrames = null, vehicleData = null, packaged = false, diagnostics = true,
+                     onlineChat = null } = {}) {
   if (!Object.hasOwn(profiles, profile)) throw Error('Unknown IPX test profile');
   if (dedicatedIpx && (ipxNine || profile !== 'control' || deferred))
     throw Error('Dedicated IPX requires the loopback control profile');
@@ -27,8 +28,10 @@ function createLab({ profile = 'control', port = 0, deferred = false, origins = 
   const links = new Map();
   let assigned = 0;
   let armed = !deferred;
+  let publishPing;
 
   function instrument({ name, output }) {
+    if (packaged) publishPing = () => roomFrames?.publishPing?.(peers, output);
     const session = nativeIpx.createSession({ name, output(destination, packet) {
       if (packet.length === 6) {
         const id = packet.toString('hex');
@@ -147,12 +150,13 @@ function createLab({ profile = 'control', port = 0, deferred = false, origins = 
   let relay;
   try {
     relay = createRelay({ port, origins, maxEndpoints, experimental: true, ipxNine, vehicleData, packaged,
+                          onlineChat,
                           ipxSession: expandedIpx ? 'ipx17b' : dedicatedIpx ? 'ipx17a' : ipxNine ? 'ipx9' : 'ipx2',
                           log: error => log({ event: 'error', error }) });
   } finally {
     entry.exports = nativeIpx;
   }
-  return { ...relay, arm() {
+  return { ...relay, publishPing, arm() {
     if (!deferred || armed || peers.size !== maxEndpoints) return false;
     if ([...peers.values()].some((peer, index) => peer.slot !== index + 1)) return false;
     armed = true;

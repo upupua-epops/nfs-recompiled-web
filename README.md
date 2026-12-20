@@ -43,7 +43,7 @@ In the Chromium test at 100 Mbit/s, cold transfer fell from 474.52 to 467.80 MB.
 
 ## Custom music
 
-The private Docker bundle includes empty `music/menu/` and `music/race/` folders beside `compose.yaml`. On a traditional package, create them beside `service` if needed. Copy your MP3s into those folders, replace a song under the same filename to keep its selection, or remove the file to retire it. Reopen the game to refresh the collection. The running server and Docker container pick up these changes without a rebuild or restart. In **Options → Audio**, use **Menu Tune** and **Racing Tune** independently. Only serve tracks you have permission to share. [Custom music guide](docs/custom-music.md)
+The private Docker bundle includes empty `music/menu/` and `music/race/` folders beside `compose.yaml`. On a traditional package, create them beside `service` if needed. Copy your MP3s into those folders, replace a song under the same filename to keep its selection, or remove the file to retire it. Reopen the game to refresh the collection. The running server and Docker container pick up these changes without a rebuild or restart. In **Options → Audio**, use **Menu Tune** and **Racing Tune** independently. Only serve tracks you have permission to share. The tune lists and expanded car selectors use separate reserved text IDs, including with the full 80-addon catalogue. [Custom music guide](docs/custom-music.md)
 
 ## Build and run
 

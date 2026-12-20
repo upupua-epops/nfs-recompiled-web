@@ -30,6 +30,18 @@ Titles and artists come from ID3 when available. Untagged files use the filename
 
 The same-origin catalogue reads bounded ID3 metadata. Audio uses byte-range requests and a reusable browser media element. The game opens one track at a time. The dedicated HOST uses its original asset and audio paths and does not enumerate or read the music mount.
 
+The frontend reserves disjoint 16-bit text IDs for the port's native menu extensions. `include/lib/frontend_text_ids.h` defines and checks the complete intervals at compile time.
+
+| Resolver | Reserved IDs |
+| --- | --- |
+| Menu Tune | `0x6000–0x67ff` |
+| Racing Tune | `0x6800–0x6fff` |
+| Expanded car selector | `0x7000–0x705f` (96 entries) |
+| Garage | `0x7e00–0x7e53` (4 fixed labels and 80 addons) |
+| Web Controls | `0x7f20–0x7f3f` |
+
+Previously the expanded car selector shared the Menu Tune base, so the IPX list could display music modes and MP3 titles in place of car names. Both native car-list producers and the car text resolver use the separate car range. Vehicle IDs, native selection indices, rewards, music selection persistence and the resource manifest are independent of these transient frontend text IDs.
+
 The browser build extends the original EA tune lists through the existing list and text resolver hooks. Native tune indices remain within their original label arrays. On the client, once the browser reports active MP3 playback, the EA mixer continues executing the original calls, callbacks, cursors and gains. It routes the identified soundtrack voice's additions to a scratch output while continuing to mix other voices normally. Playback timing and shuffle stay in the browser. Voice Chat uses its existing LiveKit audio path.
 
 An empty folder, unavailable catalogue, invalid track or blocked playback leaves native music available. A subsequent trusted interaction can resume the browser audio context. Only use audio you have rights to serve. The server offers these files to people who can reach the game origin. The repository and Docker build context exclude the local `music/` tree.

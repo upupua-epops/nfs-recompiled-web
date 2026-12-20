@@ -1,5 +1,7 @@
 #pragma once
 
+#include <lib/frontend_text_ids.h>
+
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -15,13 +17,15 @@
 namespace custom_music {
 
 using Word = uint32_t;
-constexpr unsigned maxTracks = 2045, titleWidth = 112, maxOriginal = 32;
-constexpr unsigned labelBase = 0x6000, labelStride = 2048;
+constexpr unsigned titleWidth = 112, maxOriginal = 32;
+constexpr unsigned labelBase = frontend_text_ids::musicBase;
+constexpr unsigned labelStride = frontend_text_ids::musicStride;
 constexpr std::array<Word, 2> nativeSelection{0x6fbbe4, 0x6fbbe0};
 constexpr std::array<Word, 2> nativeVolume{0x6fbbe8, 0x6fbbf0};
 constexpr std::array<Word, 2> nativeLabels{0x556336, 0x556314};
 constexpr std::array<std::string_view, 3> modes{"Original", "Custom - Shuffle", "Mixed - Shuffle"};
 constexpr unsigned firstTrack = modes.size();
+constexpr unsigned maxTracks = labelStride - firstTrack;
 constexpr unsigned listBytes = 4 + 2 * (labelStride + maxOriginal + 1);
 constexpr unsigned mixBytes = 256 * 2 * sizeof(float);
 
@@ -38,8 +42,8 @@ class Library final : public win32::GenericResource {
 public:
     static inline Library* active = nullptr;
 
-    Library(win32::WinApplication* app, std::array<Group, 2> groups)
-        : groups_(std::move(groups)), area_(2 * (listBytes + labelStride * titleWidth) + mixBytes)
+    Library(win32::WinApplication* app, std::array<Group, frontend_text_ids::musicGroups> groups)
+        : groups_(std::move(groups)), area_(frontend_text_ids::musicGroups * (listBytes + labelStride * titleWidth) + mixBytes)
     {
         for (unsigned group = 0; group < groups_.size(); ++group) {
             auto& entry = groups_[group];
@@ -75,7 +79,7 @@ public:
     }
     Word list(unsigned group) const { return selection(group) + 4; }
     Word title(unsigned group, unsigned row) const { return selection(group) + listBytes + row * titleWidth; }
-    Word mix() const { return area_.getBlockStart() + 2 * (listBytes + labelStride * titleWidth); }
+    Word mix() const { return area_.getBlockStart() + frontend_text_ids::musicGroups * (listBytes + labelStride * titleWidth); }
 
     void open(win32::WinApplication* app)
     {
@@ -124,7 +128,7 @@ private:
         saved.store(groups_[0].preference | (groups_[1].preference << 16), std::memory_order_relaxed);
     }
 
-    std::array<Group, 2> groups_;
+    std::array<Group, frontend_text_ids::musicGroups> groups_;
     win32::MemMap area_;
     bool editing_ = false;
 };
@@ -136,7 +140,7 @@ inline void load(win32::WinApplication* app)
     attempted = true;
     auto* file = std::fopen("/game/custom-music.tsv", "rb");
     if (!file) return;
-    std::array<Group, 2> groups;
+    std::array<Group, frontend_text_ids::musicGroups> groups;
     unsigned menu = 0, race = 0;
     char line[titleWidth + 4];
     if (std::fgets(line, sizeof(line), file) && std::sscanf(line, "%u\t%u", &menu, &race) == 2) {
@@ -223,7 +227,7 @@ inline bool text(x86::CPU& cpu)
 {
     auto* library = Library::active;
     const Word id = cpu.eax;
-    if (!library || id < labelBase || id >= labelBase + 2 * labelStride) return false;
+    if (!library || id < labelBase || id >= labelBase + frontend_text_ids::musicGroups * labelStride) return false;
     const unsigned group = (id - labelBase) / labelStride, row = (id - labelBase) % labelStride;
     if (library->group(group).labels.empty() || row >= firstTrack + library->group(group).labels.size()) return false;
     cpu.eax = library->title(group, row);

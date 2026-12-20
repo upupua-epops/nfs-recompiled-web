@@ -1,5 +1,7 @@
 #pragma once
 
+#include <lib/frontend_text_ids.h>
+
 #include <lib/winapp.h>
 
 #include <cstring>
@@ -8,8 +10,8 @@
 
 namespace web_controls {
 
-inline constexpr unsigned firstText = 0x7f20;
-inline constexpr unsigned capacity = 32;
+inline constexpr unsigned firstText = frontend_text_ids::controlsBase;
+inline constexpr unsigned capacity = frontend_text_ids::controlsCapacity;
 
 class Text final : public win32::GenericResource {
 public:

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <lib/frontend_text_ids.h>
+
 #include <lib/winapp.h>
 #ifdef NFS_ADDON_CAREER
 #include <lib/addon_career.h>
@@ -22,9 +24,9 @@
 
 namespace car_catalogue {
 
-inline constexpr uint32_t capacity = 96;
+inline constexpr uint32_t capacity = frontend_text_ids::carCapacity;
 // Native 0x7bd+50 falls into other frontend string IDs.
-inline constexpr uint32_t labelBase = 0x6000;
+inline constexpr uint32_t labelBase = frontend_text_ids::carBase;
 inline constexpr uint32_t sectionBase = 0xb80000;
 inline constexpr uint32_t sectionSize = 0x2000;
 inline constexpr uint32_t cache = sectionBase;

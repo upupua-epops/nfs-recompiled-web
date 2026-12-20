@@ -43,7 +43,7 @@ En Chromium a 100 Mbit/s, la descarga en frío bajó de 474,52 a 467,80 MB. Una 
 
 ## Música personalizada
 
-El paquete privado de Docker incluye las carpetas vacías `music/menu/` y `music/race/` junto a `compose.yaml`. En el paquete tradicional, puedes crearlas junto a `service`. Copia tus MP3 en esas carpetas, reemplaza una canción con el mismo nombre para conservar su selección o elimina el archivo para retirarla. Reabre el juego para actualizar la colección. El servidor y el contenedor recogen los cambios sin recompilar ni reiniciar. En **Options → Audio**, usa **Menu Tune** y **Racing Tune** por separado. Sirve únicamente música que tengas permiso para compartir. [Guía de música personalizada](docs/custom-music.md)
+El paquete privado de Docker incluye las carpetas vacías `music/menu/` y `music/race/` junto a `compose.yaml`. En el paquete tradicional, puedes crearlas junto a `service`. Copia tus MP3 en esas carpetas, reemplaza una canción con el mismo nombre para conservar su selección o elimina el archivo para retirarla. Reabre el juego para actualizar la colección. El servidor y el contenedor recogen los cambios sin recompilar ni reiniciar. En **Options → Audio**, usa **Menu Tune** y **Racing Tune** por separado. Sirve únicamente música que tengas permiso para compartir. Las listas de música y los selectores del catálogo ampliado utilizan rangos de IDs de texto independientes, incluso con 80 addons. [Guía de música personalizada](docs/custom-music.md)
 
 ## Compilar y jugar
 

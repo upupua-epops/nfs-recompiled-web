@@ -1,5 +1,7 @@
 #pragma once
 
+#include <lib/frontend_text_ids.h>
+
 #include <lib/addon_garage_data.h>
 #include <lib/car_catalogue.h>
 
@@ -10,12 +12,13 @@
 namespace addon_garage {
 
 using Word = uint32_t;
-inline constexpr unsigned textBase = 0x7e00;
-inline constexpr unsigned maxCars = 80;
+inline constexpr unsigned textBase = frontend_text_ids::garageBase;
+inline constexpr unsigned maxCars = frontend_text_ids::garageCarCapacity;
 inline constexpr unsigned emptyText = textBase + 3;
-inline constexpr unsigned firstCarText = emptyText + 1;
+inline constexpr unsigned firstCarText = textBase + frontend_text_ids::garageFixedLabels;
 inline constexpr std::array<const char*, 4> labels{
     "Garage", "Locked Cars", "Unlocked Cars", "No cars in this group"};
+static_assert(labels.size() == frontend_text_ids::garageFixedLabels);
 
 inline bool equals(win32::WinApplication* app, Word address, std::string_view name)
 {

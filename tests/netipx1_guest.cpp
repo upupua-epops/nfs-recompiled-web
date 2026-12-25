@@ -16,6 +16,7 @@ extern "C" uint8_t* nfs_ipx_buffer();
 extern "C" void nfs_ipx_input(unsigned);
 extern "C" void nfs_ipx_offline();
 extern "C" unsigned nfs_ipx_pop();
+extern "C" uint8_t* nfs_ipx_output_buffer();
 
 namespace {
 using namespace win32;
@@ -552,9 +553,19 @@ void check(WinApplication* app, x86::CPU& cpu) {
     app->getMemory<uint8_t>(sapAddress+2)=255;
     assert(nfs_ipx_pop()==0);
     assert(call(0x400a90,{handle,payload,2,0,sapAddress,14})==2);
+    // The pending receive and a proxied drain may overlap during a main-thread
+    // mutex wait. Neither staging area may overwrite the other datagram.
+    const std::array<uint8_t,13> ingress{2,0,0,0,0,3,0x12,0x34,4,0x52,0,'C','D'};
+    std::copy(ingress.begin(), ingress.end(), nfs_ipx_buffer());
     assert(nfs_ipx_pop()==13);
     const std::array<uint8_t,13> emitted{255,255,255,255,255,255,4,0x52,4,0x52,0,'A','B'};
-    assert(std::memcmp(nfs_ipx_buffer(),emitted.data(),emitted.size())==0 && nfs_ipx_pop()==0);
+    assert(std::memcmp(nfs_ipx_output_buffer(),emitted.data(),emitted.size())==0 && nfs_ipx_pop()==0);
+    nfs_ipx_input(ingress.size());
+    app->getMemory<uint32_t>(len)=14;
+    assert(call(0x400a97,{handle,received,2,0,addr,len})==2);
+    assert(std::memcmp(&app->getMemory<uint8_t>(received),"CD",2)==0);
+    assert(app->getMemory<uint8_t>(addr+11)==3 &&
+           app->getMemory<uint8_t>(addr+12)==0x12 && app->getMemory<uint8_t>(addr+13)==0x34);
 
     app->getMemory<uint32_t>(len)=1;
     assert(call(0x400a87,{handle,0x8004667e,len})==0);

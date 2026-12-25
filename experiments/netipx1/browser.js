@@ -82,7 +82,8 @@ function connectNetIpx(module, url, log, room = null, legacyRoomRoster = false, 
     const lobbyPing = Boolean(module.nfsLobbyPing && packagedLobby);
     const socket = lobbyPing ? new WebSocket(url, 'nfs-ipx-ui-v1') : new WebSocket(url);
     socket.binaryType = 'arraybuffer';
-    const buffer = module._nfs_ipx_buffer();
+    const receiveBuffer = module._nfs_ipx_buffer();
+    const sendBuffer = module._nfs_ipx_output_buffer();
     let ready = false;
     let localNode = '', joinTraces = 0;
     const netIpx2 = endpoint.pathname.endsWith('/ipx2') || ipxNine || dedicatedLobby;
@@ -101,7 +102,8 @@ function connectNetIpx(module, url, log, room = null, legacyRoomRoster = false, 
     let resolveClosed;
     const closed = new Promise(resolve => { resolveClosed = resolve; });
     const deadline = setTimeout(() => socket.close(), 8000); // Connection setup only.
-    module.netIpxDrain = () => {
+    const drainOutgoing = () => {
+      if (module.netIpxDrain !== scheduleDrain) return;
       for (let size; (size = module._nfs_ipx_pop());) {
         if (socket.readyState !== WebSocket.OPEN || socket.bufferedAmount > 128 * 1024) {
           module._nfs_ipx_offline();
@@ -109,13 +111,17 @@ function connectNetIpx(module, url, log, room = null, legacyRoomRoster = false, 
           break;
         }
         // Copy out of shared WASM memory before calling WebSocket.send.
-        const bytes = module.HEAPU8.slice(buffer, buffer + size);
+        const bytes = module.HEAPU8.slice(sendBuffer, sendBuffer + size);
         module.netIpxObserveSend?.(bytes);
         socket.send(bytes);
         room?.observeNativeSend?.(bytes);
         traceJoin?.('ws-sent', bytes, true);
       }
     };
+    // Emscripten can deliver the worker's wakeup during a socket-mutex wait
+    // in a main-thread WASM call. Drain after that call unwinds.
+    const scheduleDrain = () => queueMicrotask(drainOutgoing);
+    module.netIpxDrain = scheduleDrain;
     socket.onmessage = (event) => {
       if (!(event.data instanceof ArrayBuffer)) { socket.close(); return; }
       const bytes = new Uint8Array(event.data);
@@ -130,7 +136,7 @@ function connectNetIpx(module, url, log, room = null, legacyRoomRoster = false, 
       if ((!ready && (bytes.length !== 6 || bytes[0] !== 2 || bytes[1] !== 0)) ||
           (ready && (bytes.length < 11 || bytes.length > 1477))) { socket.close(); return; }
       if (ready) traceJoin?.('ws-received', bytes, false);
-      module.HEAPU8.set(bytes, buffer);
+      module.HEAPU8.set(bytes, receiveBuffer);
       module._nfs_ipx_input(bytes.length);
       if (!ready) {
         clearTimeout(deadline);

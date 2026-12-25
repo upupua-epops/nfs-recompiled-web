@@ -23,6 +23,7 @@ test('The native Join preview accepts its dedicated loopback endpoint', async ()
   const module = {
     _nfs_ipx17a_lobby_capacity_enable: () => 1,
     _nfs_ipx_buffer: () => 0,
+    _nfs_ipx_output_buffer: () => 6,
     _nfs_ipx_input: size => assert.equal(size, 6),
     HEAPU8: new Uint8Array(6),
   };
@@ -30,6 +31,57 @@ test('The native Join preview accepts its dedicated loopback endpoint', async ()
   assert.ok(socket);
   socket.onmessage({data: Uint8Array.of(2, 0, 0, 0, 0, 1).buffer});
   assert.equal(typeof await connected, 'function');
+});
+
+test('The proxied IPX drain runs only after the current input call returns', async () => {
+  let socket;
+  const sent = [];
+  const callbacks = [];
+  const context = vm.createContext({
+    URL, ArrayBuffer, setTimeout() {}, clearTimeout() {},
+    queueMicrotask: callback => callbacks.push(callback),
+    WebSocket: class {
+      static OPEN = 1;
+      readyState = 1;
+      bufferedAmount = 0;
+      constructor() { socket = this; }
+      send(packet) { sent.push(Array.from(packet)); }
+    },
+  });
+  vm.runInContext(source, context);
+
+  const receiveBuffer = 0;
+  const sendBuffer = 32;
+  const pending = [[1, 2, 3], [4, 5, 6]];
+  let inInput = false;
+  const module = {
+    _nfs_ipx17a_lobby_capacity_enable: () => 1,
+    _nfs_ipx_buffer: () => receiveBuffer,
+    _nfs_ipx_output_buffer: () => sendBuffer,
+    _nfs_ipx_input: size => {
+      if (size === 6) return;
+      inInput = true;
+      module.netIpxDrain();
+      assert.deepEqual(sent, []);
+      inInput = false;
+    },
+    _nfs_ipx_pop: () => {
+      assert.equal(inInput, false);
+      const packet = pending.shift();
+      if (!packet) return 0;
+      module.HEAPU8.set(packet, sendBuffer);
+      return packet.length;
+    },
+    HEAPU8: new Uint8Array(64),
+  };
+  const connected = context.connectNetIpx(module, 'ws://127.0.0.1:8077/netipx1/ipx17b', () => {});
+  socket.onmessage({data: Uint8Array.of(2, 0, 0, 0, 0, 1).buffer});
+  await connected;
+  socket.onmessage({data: new Uint8Array(14).buffer});
+  assert.deepEqual(sent, []);
+  assert.equal(callbacks.length, 1);
+  callbacks.shift()();
+  assert.deepEqual(sent, [[1, 2, 3], [4, 5, 6]]);
 });
 
 test('Hot Pursuit gives actionable lobby feedback and enables Start only on approval', () => {

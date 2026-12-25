@@ -130,18 +130,35 @@ def main():
             text = text.replace(arrow_call, f'    glide3_touch::carListArrow(glide3_touch::CarList::{kind},'
                                 f' cpu.esi, cpu.edx, cpu.ebx, {step});\n' + arrow_call)
     if source.name == 'nfs3hp.22.cpp':
-        for call in ('00482e3b  e810eeffff', '0048368b  e8c0e5ffff'):
-            marker = f'    // {call}'
-            if text.count(marker) != 1:
-                raise ValueError(f'Unexpected timing panel call: {call}')
-            boundary = '    sub_481c50(app, cpu);'
-            start = text.index(marker)
-            end = text.index(boundary, start) + len(boundary)
-            text = text[:start] + '    {\n    glide3_touch::TimingLayout timing(*app);\n' + text[start:end] + '\n    }' + text[end:]
-        marker = '    // 00481e52  '
-        if text.count(marker) != 1:
-            raise ValueError('Unexpected timing panel placement')
-        text = text.replace(marker, '    glide3_touch::placeTiming(*app, cpu.esi);\n' + marker)
+        for panel, text_draw in (('00482e3b  e810eeffff', '00482e6a  e801800000'),
+                                 ('0048368b  e8c0e5ffff', '004836bf  e8ac770000')):
+            first, last = f'    // {panel}', f'    // {text_draw}'
+            if text.count(first) != 1 or text.count(last) != 1:
+                raise ValueError(f'Unexpected timing panel call: {panel}')
+            start = text.index(first)
+            end = text.index('    if (cpu.terminate) return;', text.index(last))
+            end += len('    if (cpu.terminate) return;')
+            text = (text[:start] + '    {\n    glide3_touch::TimingLayout timing(*app, cpu.eax);\n'
+                    + text[start:end] + '\n    }' + text[end:])
+        for marker, code in (
+            ('00481dbc  0fafca', 'cpu.edx = glide3_touch::visibleTimingRows(cpu.edx);'),
+            ('00481e52  8d04b500000000', 'glide3_touch::placeTiming(*app, cpu.esi);'),
+        ):
+            if text.count(f'    // {marker}') != 1:
+                raise ValueError(f'Unexpected timing panel placement at {marker}')
+            insert(marker, f'    {code}\n')
+
+    if source.name == 'nfs3hp.23.cpp':
+        marker = '0048af0a  3b05f8547200'
+        if text.count(f'    // {marker}') != 1:
+            raise ValueError('Unexpected timing text row iterator')
+        # Advance the draw cursor only. EA still reads the original row for
+        # text, gap, colors and hitbox identity, and counts visible rows itself.
+        insert(marker, '    {\n    const auto timingRow = glide3_touch::nextTimingRow(cpu.eax);\n'
+               '    if (timingRow != cpu.eax) {\n'
+               '        cpu.eax = timingRow;\n'
+               '        app->getMemory<x86::reg32>(cpu.ebp - 0x10) = timingRow;\n'
+               '    }\n    }\n')
 
     if source.name in edits:
         anchor, hook = edits[source.name]

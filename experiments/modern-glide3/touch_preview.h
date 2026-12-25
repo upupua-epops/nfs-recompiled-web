@@ -39,6 +39,7 @@ std::atomic<unsigned> roomChoiceSound{0};
 constexpr uint32_t layoutUnit = 65535;
 std::atomic<uint32_t> hudTop{UINT32_MAX};
 int timingTop = -1;
+race_timing::Rows timingRows;
 
 int requestedHudTop(win32::WinApplication& app) {
     const auto fraction = hudTop.load(std::memory_order_relaxed);
@@ -334,10 +335,29 @@ void sampleDrivingInput(win32::WinApplication& app) {
     sampledBrake = std::max(uint8_t(sampledBrake), uint8_t(axes >> 16));
 }
 
-TimingLayout::TimingLayout(win32::WinApplication& app) : previous(timingTop) {
+TimingLayout::TimingLayout(win32::WinApplication& app, uint32_t view)
+    : previous(timingTop), previousRows(timingRows) {
     timingTop = requestedHudTop(app);
+    timingRows = {};
+    const auto count = app.getMemory<uint32_t>(0x7254f8);
+    if (view != 0 || count <= race_timing::rowLimit || count > 16) return;
+
+    // 47ee80 has built the native timing rows in race order. The slot
+    // at +20 is the native racer identity used by the text hitboxes.
+    const auto local = app.getMemory<uint32_t>(0x6fd4f4);
+    unsigned row = 0;
+    while (row < count && app.getMemory<uint32_t>(0x725510 + 24 * row) != local)
+        ++row;
+    timingRows = race_timing::select(count, row);
 }
-TimingLayout::~TimingLayout() { timingTop = previous; }
+
+TimingLayout::~TimingLayout() {
+    timingTop = previous;
+    timingRows = previousRows;
+}
+
+unsigned visibleTimingRows(unsigned nativeCount) { return timingRows.visible(nativeCount); }
+unsigned nextTimingRow(unsigned nativeRow) { return timingRows.next(nativeRow); }
 
 void placeTiming(win32::WinApplication& app, uint32_t view) {
     if (view != 0) return;

@@ -212,7 +212,10 @@ bool createdRoomReady = false, createdRoomPublished = false;
 thread_local const x86::CPU* resolvedRoomJoin = nullptr;
 #endif
 MethodPtr originalMetrics, originalReceiver;
-Packet browserBuffer;
+// A main-thread mutex wait can run the proxied transmit drain. Keep its
+// staging memory separate from the WebSocket frame being passed to input.
+Packet browserReceiveBuffer;
+Packet browserSendBuffer;
 struct DiscoveryWait {
     WinApplication* app = nullptr;
     const x86::CPU* cpu = nullptr;
@@ -823,6 +826,11 @@ void leaveCriticalSection(WinApplication* app, x86::CPU& cpu, Mutex** storage) {
 }
 }
 
+bool inNativeIpxReceiver(const WinApplication* app, const x86::CPU& cpu) {
+    const auto* scope = receiverDispatch;
+    return scope && scope->app == app && scope->cpu == &cpu && scope->fs == cpu.efs;
+}
+
 void dispatchReceivedPacket(WinApplication* app, x86::CPU& cpu) {
     auto* scope = receiverDispatch;
     if (scope && !scope->inside && scope->app == app && scope->cpu == &cpu &&
@@ -919,7 +927,10 @@ void prepareUnifiedTransport(WinApplication* app, x86::CPU& cpu) {
 #endif
 
 extern "C" EMSCRIPTEN_KEEPALIVE uint8_t* nfs_ipx_buffer() {
-    return browserBuffer.bytes.data();
+    return browserReceiveBuffer.bytes.data();
+}
+extern "C" EMSCRIPTEN_KEEPALIVE uint8_t* nfs_ipx_output_buffer() {
+    return browserSendBuffer.bytes.data();
 }
 extern "C" EMSCRIPTEN_KEEPALIVE void nfs_ipx_input(unsigned size) {
     bool trace = false, traceJoin = false;
@@ -932,24 +943,24 @@ extern "C" EMSCRIPTEN_KEEPALIVE void nfs_ipx_input(unsigned size) {
     {
         std::lock_guard<std::mutex> lock(mutex);
         if (size == 6 && !online) {
-            node = nodeAt(browserBuffer.bytes.data());
+            node = nodeAt(browserReceiveBuffer.bytes.data());
             online = true;
-        } else if (online && size >= header && size <= browserBuffer.bytes.size() &&
-                   portAt(browserBuffer.bytes.data()+6) && portAt(browserBuffer.bytes.data()+8) &&
-                   browserBuffer.bytes[10] <= 1) {
-            browserBuffer.size = size;
-            queued = deliver(browserBuffer);
+        } else if (online && size >= header && size <= browserReceiveBuffer.bytes.size() &&
+                   portAt(browserReceiveBuffer.bytes.data()+6) && portAt(browserReceiveBuffer.bytes.data()+8) &&
+                   browserReceiveBuffer.bytes[10] <= 1) {
+            browserReceiveBuffer.size = size;
+            queued = deliver(browserReceiveBuffer);
 #if defined(NFS_NETIPX18B_NATIVE_LOBBY) && defined(NFS_NETIPX17B) && !defined(SERVER_IPX17A_ROLE_PROBE)
-            const auto advertised = createdRoomAdvertisement(browserBuffer.bytes.data(), size);
+            const auto advertised = createdRoomAdvertisement(browserReceiveBuffer.bytes.data(), size);
             if (createdRoomRefresh.announce(advertised)) announced = advertised;
 #endif
-            traceJoin = joinPacket(browserBuffer);
+            traceJoin = joinPacket(browserReceiveBuffer);
             if (traceJoin) local = node;
             if (ingressTraces < 32) {
                 ++ingressTraces;
                 trace = true;
-                source = portAt(browserBuffer.bytes.data()+6);
-                destination = portAt(browserBuffer.bytes.data()+8);
+                source = portAt(browserReceiveBuffer.bytes.data()+6);
+                destination = portAt(browserReceiveBuffer.bytes.data()+8);
             }
         }
     }
@@ -961,7 +972,7 @@ extern "C" EMSCRIPTEN_KEEPALIVE void nfs_ipx_input(unsigned size) {
     if (trace) NFS_DIAGNOSTIC(std::printf("[netipx2] IPX arrival srcPort=%04x dstPort=%04x size=%u queued=%d\n",
                            source, destination, size-header, queued != 0));
     if (traceJoin)
-        traceJoinPacket("queue", browserBuffer, local, false, queued, 0, queued != 0, 0);
+        traceJoinPacket("queue", browserReceiveBuffer, local, false, queued, 0, queued != 0, 0);
 }
 extern "C" EMSCRIPTEN_KEEPALIVE unsigned nfs_ipx_pop() {
     std::lock_guard<std::mutex> lock(mutex);
@@ -969,9 +980,9 @@ extern "C" EMSCRIPTEN_KEEPALIVE unsigned nfs_ipx_pop() {
         drainScheduled = false;
         return 0;
     }
-    browserBuffer = outgoing.front();
+    browserSendBuffer = outgoing.front();
     outgoing.pop_front();
-    return browserBuffer.size;
+    return browserSendBuffer.size;
 }
 
 bool lobbyIgnoresCarProgress(WinApplication* app, const x86::CPU& cpu) {

@@ -1,6 +1,7 @@
 #pragma once
 #include <array>
 #include <cstdint>
+#include "race_timing_rows.h"
 
 namespace win32 { class WinApplication; }
 namespace x86 { struct CPU; }
@@ -30,13 +31,16 @@ int carListScrollRow(win32::WinApplication& app, CarList kind, uint32_t widget, 
 void placeTiming(win32::WinApplication& app, uint32_t view);
 class TimingLayout {
 public:
-    explicit TimingLayout(win32::WinApplication& app);
+    TimingLayout(win32::WinApplication& app, uint32_t view);
     ~TimingLayout();
     TimingLayout(const TimingLayout&) = delete;
     TimingLayout& operator=(const TimingLayout&) = delete;
 private:
     int previous;
+    race_timing::Rows previousRows;
 };
+unsigned visibleTimingRows(unsigned nativeCount);
+unsigned nextTimingRow(unsigned nativeRow);
 
 unsigned frontendKey(win32::WinApplication& app);
 

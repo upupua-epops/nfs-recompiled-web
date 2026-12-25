@@ -37,6 +37,10 @@
 #endif
 #ifdef SERVER_1B_LIVE_IPX
 #include "../guest.h"
+#if defined(SERVER_IPX17A_ROLE_PROBE) && defined(NFS_NETIPX17B)
+#include "lobby_profile_fanout.h"
+#include "lobby_roster_delivery.h"
+#endif
 #include <lib/thread.h>
 #include <winapi/gdi32.h>
 #include <winapi/dsound.h>
@@ -646,7 +650,7 @@ void publishVoiceStart() {
 
 bool pollCreatorControl(win32::WinApplication* app, x86::CPU& cpu,
                         std::optional<std::array<uint8_t, 6>>& creator, bool& ambiguousFirstJoin,
-                        bool& creatorAdmitted)
+                        bool& creatorAdmitted, bool rosterDelivered)
 {
     // Every request is revalidated against the roster that EA has published on
     // this VM poll. Machine and player indices can be reused after Leave.
@@ -738,7 +742,7 @@ bool pollCreatorControl(win32::WinApplication* app, x86::CPU& cpu,
             app->getMemory<uint32_t>(nativeTrafficOff) = pool == 0;
         }
 #endif
-        bool ready = ipx17a::testStartBoundary && ipx17a::lobbyPeersReady(app) &&
+        bool ready = rosterDelivered && ipx17a::testStartBoundary && ipx17a::lobbyPeersReady(app) &&
             supportedStartRoster(app, cpu);
 #ifdef NFS_NETIPX_TOUCH_ROOM_AI
         if (normalRoom) ready &= normalPlan.canStart;
@@ -1155,6 +1159,10 @@ void runNativeLobbyPoll(win32::WinApplication* app, x86::CPU& cpu)
 {
 #ifdef SERVER_IPX17A_ROLE_PROBE
     ipx17a::LobbyMigrationScope lobbyMigration;
+#ifdef NFS_NETIPX17B
+    ipx17a::LobbyProfileFanout profileFanout(app, cpu, creatorControl && ipx17a::dedicatedLobby);
+    ipx17a::LobbyRosterDelivery rosterDelivery(app, cpu, creatorControl && ipx17a::dedicatedLobby);
+#endif
     bool reportedJoin = false;
     bool reportedAllReady = false;
     bool hadPlayer = false;
@@ -1185,6 +1193,9 @@ void runNativeLobbyPoll(win32::WinApplication* app, x86::CPU& cpu)
         requestedRoomOwner ||
 #endif
         emscripten_get_now() < deadline)) {
+#if defined(SERVER_IPX17A_ROLE_PROBE) && defined(NFS_NETIPX17B)
+        profileFanout.sendNext(call);
+#endif
         const uint32_t tick = app->getMemory<uint32_t>(frontTimerCounter);
         if (tick != lastTick) {
             // The timer gates polls in the headless harness. The guest helper
@@ -1279,8 +1290,17 @@ void runNativeLobbyPoll(win32::WinApplication* app, x86::CPU& cpu)
                                                 tick, net1::lobby::json(current).c_str()));
             }
 #ifdef SERVER_IPX17A_ROLE_PROBE
-            const bool wantsStart = creatorControl ? pollCreatorControl(app, cpu, roomCreator, ambiguousFirstJoin, creatorAdmitted)
-                                                   : lobbyStart.exchange(false);
+#ifdef NFS_NETIPX17B
+            const bool rosterDelivered = rosterDelivery.service(call);
+#else
+            constexpr bool rosterDelivered = true;
+#endif
+            const bool wantsStart =
+#ifdef NFS_NETIPX17B
+                profileFanout.empty() &&
+#endif
+                (creatorControl ? pollCreatorControl(app, cpu, roomCreator, ambiguousFirstJoin, creatorAdmitted, rosterDelivered)
+                                : lobbyStart.exchange(false));
             if (ipx17a::testStartBoundary && wantsStart) {
                 if (!reportedAllReady || !ipx17a::lobbyPeersReady(app))
                     blocked(app, cpu, "Start probe requires live Ready records from every human peer");

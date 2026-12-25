@@ -1830,6 +1830,26 @@ def main():
             if unit == 42:
                 source = profile["observe_receiver"](profile["adapt_socket_controls"](source))
             source = profile["observe_tick_wait"](profile["observe_discovery"](source, part), part)
+            if unit == 37:
+                # A producer may queue Prepare (0x14) and its stop (0x0f)
+                # after the worker cleared pending work but before it takes
+                # the audio lock to dequeue. Let EA consume the stop while
+                # Prepare still belongs to the queue.
+                for pc, raw in ((0x4e54e9, "ff15b8445300"), (0x4e54ef, "8b0db8455600"),
+                                (0x4e5417, "c7402007000000"), (0x4e5548, "ff1588455300")):
+                    if read_pe(pc, len(raw) // 2).hex() != raw:
+                        raise ValueError(f"Unexpected native audio ordering boundary {pc:x}")
+                marker = "    // 004e54ef  8b0db8455600 "
+                if source.count(marker) != 1 or source.count("L_0x004e553c:") != 1:
+                    raise ValueError("Unexpected native audio dequeue or loop")
+                source = source.replace(marker, """    {
+        const uint32_t audio = app->getMemory<uint32_t>(0x5645b8);
+        const uint32_t command = app->getMemory<uint32_t>(audio + 0x78);
+        if (command && app->getMemory<uint32_t>(audio + 0x24) == 0xf &&
+            app->getMemory<uint32_t>(command + 0x94) == 0x14)
+            goto L_0x004e553c; // Original unlock, then pending-command dispatch.
+    }
+""" + marker)
             observed = output / f"nfs3hp.{unit}.ipx.cpp"
             observed.write_text(source)
             command.remove(next(obj for obj in objects if obj.name == part + ".o"))
@@ -1954,6 +1974,14 @@ def main():
                 source = instrument_dedicated_command_clock(source, read_pe)
             if part == "nfs3hp.25.cpp":
                 source = '#include "ipx17a_role_boundary.h"\n' + source
+                if args.ipx17b:
+                    forward_profile = ("    // 0049b3d3  e808ad0000             -call 0x4a60e0\n"
+                                       "    cpu.esp -= 4;\n    sub_4a60e0(app, cpu);\n"
+                                       "    if (cpu.terminate) return;")
+                    if source.count(forward_profile) != 1 or read_pe(0x49b3d3, 5).hex() != "e808ad0000":
+                        raise ValueError("unexpected dedicated lobby profile fanout")
+                    source = '#include "lobby_profile_fanout.h"\n' + source.replace(forward_profile,
+                        "    if (!ipx17a::queueLobbyProfileFanout(app, cpu)) {\n" + forward_profile + "\n    }")
                 # This is limited to the Create prefix while the relay-facing
                 # provider has still to open. A machine remains at index zero.
                 create_writes = (
@@ -2012,6 +2040,20 @@ def main():
                              "    {\n        ipx17a::ViewScope scope(cpu);\n" + camera + "    }\n")
                           .replace(race, "    ::stopBeforeDedicatedRace(app, cpu);\n" + race))
             if part == "nfs3hp.27.cpp":
+                if args.ipx17b:
+                    original = ("    // 004a68a1  e83af8ffff             -call 0x4a60e0\n"
+                                "    cpu.esp -= 4;\n    sub_4a60e0(app, cpu);\n"
+                                "    if (cpu.terminate) return;")
+                    if source.count(original) != 1 or read_pe(0x4a68a1, 5).hex() != "e83af8ffff":
+                        raise ValueError("unexpected native lobby roster publication")
+                    source = '#include "lobby_roster_delivery.h"\n' + source.replace(
+                        original, "    { ipx17a::LobbyRosterDelivery::NativeSend roster(app, cpu);\n"
+                        + original + "\n    }")
+                    for pc in (0x4a620a, 0x4a623d):
+                        mark = f"    // {pc:08x}  85c0 "
+                        if source.count(mark) != 1 or read_pe(pc, 2).hex() != "85c0":
+                            raise ValueError(f"unexpected native lobby roster send result at {pc:x}")
+                        source = source.replace(mark, "    ipx17a::LobbyRosterDelivery::NativeSend::observeResult(cpu);\n" + mark)
                 dispatch = "    // 004a645e  ff148dbcec5500 "
                 if source.count(dispatch) != 1 or read_pe(0x4a645e, 7).hex() != "ff148dbcec5500":
                     raise ValueError("unexpected native player profile dispatch")

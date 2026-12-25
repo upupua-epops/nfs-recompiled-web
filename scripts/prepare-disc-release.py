@@ -94,8 +94,8 @@ def prepare(inputs, work, extractor):
     if (data / 'car-catalogue.tsv').is_file():
         headless_source = work / 'headless-catalogue-source'
         shutil.copytree(original, headless_source)
-        for generation in (game, headless_source):
-            patch_car_catalogue(generation, data / 'nfs3.exe')
+        patch_car_catalogue(game, data / 'nfs3.exe', loading_slides=True)
+        patch_car_catalogue(headless_source, data / 'nfs3.exe')
     script('scripts/prepare-headless-probe.py', '--generation', headless_source, '--output', headless)
     manifest = [{'path': p.relative_to(data).as_posix(), **fingerprint(p)}
                 for p in sorted(data.rglob('*')) if p.is_file() and p != data / 'asset-manifest.json']

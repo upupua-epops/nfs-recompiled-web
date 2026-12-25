@@ -6,6 +6,8 @@
 
 Usa Docker Engine con los complementos Buildx y Compose. Apple Silicon necesita un compilador Linux con emulación amd64 habilitada. Ubuntu sobre Intel o AMD compila y ejecuta de forma nativa. El compilador del contenedor instala Emscripten y las demás herramientas de build. [Build multiplataforma de Docker](https://docs.docker.com/build/building/multi-platform/)
 
+Instala Python 3.11 o posterior en el equipo que compila para conservar los IDs efectivos. Guarda una copia privada de `inputs/addon-identities.json` junto a la colección. La build Docker devuelve a este archivo las asignaciones activas antes de etiquetar la imagen. Inicializa el registro a partir del manifiesto anterior antes de introducir paquetes con IDs en conflicto en una colección existente. [Formato de los addons y migración](https://github.com/upupua-epops/nfs3-web/blob/port-web/docs/new-car-addons.md)
+
 Coloca la pista de datos del disco de PC en `inputs/NFS3.iso` y el archivo oficial de Modern Patch en `inputs/nfs3_modern_patch_v1.6.1.7z`. La build del contenedor carga las carpetas preparadas en `inputs/addons/`. También importa las colecciones opcionales extraídas en `inputs/Update_models/`, `inputs/NFS_CARS_TO_ADD/` e `inputs/NFS_TRACKS_UPDATE/`. Proporciona cada addon a través de una sola fuente.
 
 ```sh

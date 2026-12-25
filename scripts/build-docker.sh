@@ -9,19 +9,40 @@ jobs=${NFS_BUILD_JOBS:-4}
 [[ "$jobs" =~ ^[1-9][0-9]*$ ]] || { echo 'NFS_BUILD_JOBS must be a positive integer.' >&2; exit 2; }
 command -v docker >/dev/null || { echo 'Docker CLI and Buildx are required for --docker.' >&2; exit 1; }
 docker buildx version >/dev/null
+registry_python="${NFS_BUILD_PYTHON:-python3}"
+"$registry_python" -B -c 'import sys; assert sys.version_info >= (3, 11)' >/dev/null 2>&1 || { echo 'Python 3.11 or later is required to persist addon IDs.' >&2; exit 1; }
 
 # Supply authentic Git history through a separate local context. The main
 # context excludes .git and the builder overlays the current source on it.
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/nfs-docker-source.XXXXXX")
-trap 'rm -rf -- "$scratch"' EXIT
+staging="nfs-recompiled:build-$(date -u +%Y%m%d%H%M%S)-$$"
+loaded=0
+cleanup() {
+    if [[ "$loaded" == 1 ]]; then
+        docker image rm "$staging" >/dev/null
+    fi
+    rm -rf -- "$scratch"
+}
+trap cleanup EXIT
 git clone --depth 1 --no-local --no-checkout "$root" "$scratch/repository"
 [[ $(git rev-parse HEAD) == $(git -C "$scratch/repository" rev-parse HEAD) ]]
 git -C "$scratch/repository" remote remove origin
 cp "${NFS_PORTS_FILE:-$root/production-ports.json}" "$scratch/ports.json"
 
-docker buildx build --platform linux/amd64 --load --tag "$image" \
+docker buildx build --platform linux/amd64 --load --tag "$staging" \
     --build-context "nfsrevision=$scratch" \
     --build-arg "NFS_DOCKER_PROFILE=$profile" \
     --build-arg "NFS_DOCKER_DIAGNOSTICS=$diagnostics" \
     --build-arg "NFS_DOCKER_JOBS=$jobs" "$root"
+loaded=1
+# The builder's private registry starts with the host snapshot. Bring back
+# active assignments, merge against the latest host registry, then publish
+# the local tag. The private registry itself never enters the final image.
+docker run --rm --network none --read-only --entrypoint /usr/bin/python3 "$staging" -c '
+from pathlib import Path
+manifest = Path("/opt/nfs3/assets/game/vehicle-addons.json")
+print(manifest.read_text() if manifest.is_file() else "{\"schema\":1}")
+' > "$scratch/vehicle-addons.json"
+"$registry_python" -B scripts/addon_identities.py --seed-manifest "$scratch/vehicle-addons.json"
+docker image tag "$staging" "$image"
 printf 'Private image loaded locally: %s (linux/amd64)\n' "$image"

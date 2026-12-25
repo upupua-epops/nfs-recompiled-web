@@ -217,10 +217,10 @@ def apply_addons(directory, prepared, track_simulation_files=()):
         return {}
     if not directory.is_dir() or directory.is_symlink():
         raise ValueError('inputs/addons must be a directory')
-    from new_car_addons import CAPACITY, prepare_new_car
+    from addon_identities import REGISTRY, edit_registry, resolve
+    from new_car_addons import CAPACITY, read_new_car, stage_new_car
 
-    replacements, additions = {}, {}
-    serials = set()
+    replacements, arrivals = {}, {}
     for package in sorted(directory.iterdir()):
         if package.name.startswith('.'):
             continue
@@ -241,16 +241,13 @@ def apply_addons(directory, prepared, track_simulation_files=()):
             continue  # Verified and applied by the track importer.
         if kind == 'new-car':
             try:
-                files, entry = prepare_new_car(package, spec)
+                source, entry = read_new_car(package, spec)
             except (OSError, ValueError) as error:
                 raise ValueError(f'{package.name}: {error}') from error
-            car_id, serial = entry['id'], entry['serial']
-            if car_id in additions or (prepared / CAR_ROOT / car_id).exists():
-                raise ValueError(f'duplicate new-car ID {car_id}')
-            if serial in serials:
-                raise ValueError(f'{car_id}: duplicate serial')
-            additions[car_id] = files, entry
-            serials.add(serial)
+            serial = entry['serial']
+            if serial in arrivals:
+                raise ValueError(f'{package.name}: duplicate serial {serial} (also {arrivals[serial][0].name})')
+            arrivals[serial] = package, source, entry
             continue
         if kind != 'replace-car':
             reason = 'new track catalog entries are not supported yet' if kind == 'new-track' else 'unknown addon type'
@@ -265,6 +262,28 @@ def apply_addons(directory, prepared, track_simulation_files=()):
             raise ValueError(f'duplicate replacement for {target}: {replacements[target][0].name} and {package.name}')
         replacements[target] = package, spec
 
+    if not arrivals:
+        return stage_addons(prepared, replacements, {}, track_simulation_files)
+
+    stock = list((prepared / CAR_ROOT).iterdir())
+    stock_count = sum(p.name != 'traffic' and (p / 'car.viv').is_file() for p in stock)
+    if len(arrivals) > 80 or stock_count + len(arrivals) > CAPACITY:
+        raise ValueError(f'catalogue has {stock_count + len(arrivals)} cars, capacity is {CAPACITY} with up to 80 addons')
+    stock_ids = {car.name.lower() for car in stock}
+    with edit_registry(directory.parent / REGISTRY) as assignments:
+        resolve([entry for _, _, entry in arrivals.values()], stock_ids, assignments)
+        additions = {}
+        for serial in sorted(arrivals):
+            package, source, entry = arrivals.pop(serial)
+            car_id = assignments[str(serial)]
+            try:
+                additions[car_id] = stage_new_car(package, source, entry, car_id)
+            except (OSError, ValueError) as error:
+                raise ValueError(f'{package.name}: {error}') from error
+        return stage_addons(prepared, replacements, additions, track_simulation_files)
+
+
+def stage_addons(prepared, replacements, additions, track_simulation_files):
     if not replacements and not additions and not track_simulation_files:
         return {}
     manifest, patches = {}, {}
@@ -282,15 +301,14 @@ def apply_addons(directory, prepared, track_simulation_files=()):
         print(f'Addon selected: {package.name}: {target}', flush=True)
 
     if additions:
-        stock = sum(p.name != 'traffic' and (p / 'car.viv').is_file()
-                    for p in (prepared / CAR_ROOT).iterdir())
-        if len(additions) > 80 or stock + len(additions) > CAPACITY:
-            raise ValueError(f'catalogue has {stock + len(additions)} cars, capacity is {CAPACITY}')
         rows = []
         for car_id, (files, entry) in sorted(additions.items()):
+            for resource in files:
+                if resource in patches or (prepared / resource).exists():
+                    raise ValueError(f'duplicate add-on resource: {resource}')
             patches.update(files)
             rows.append(f"{car_id} auto\n")
-            print(f'New car selected: {entry["package"]}: {car_id}', flush=True)
+            print(f'New car selected: {entry["package"]}: {entry["declaredId"]} -> {car_id} (serial {entry["serial"]})', flush=True)
         patches[Path('car-catalogue.tsv')] = ''.join(rows).encode('ascii')
 
     ini = prepared / 'nfs3.ini'

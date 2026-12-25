@@ -4,13 +4,17 @@ from contextlib import redirect_stdout
 from hashlib import sha256
 import io
 import json
+from shutil import copytree
 from pathlib import Path
 import struct
 from tempfile import TemporaryDirectory
 import unittest
 
-from test_car_addons import apply_addons, fedata, model, performance, read_viv, texture, viv
+from test_car_addons import apply_addons, fedata, model, performance, read_viv, texture, viv, write_viv
+from addon_identities import REGISTRY, seed_registry
+from addon_rewards import compile_manifest
 from new_car_addons import CAPACITY, GUID_PREFIX, canonical_texture
+from track_addons import pack_shpi, refpack_literals
 
 
 def fixture(base, count, inactive=()):
@@ -65,6 +69,36 @@ class NewCars(unittest.TestCase):
                 self.assertNotEqual((inputs / last / 'CAR.VIV').read_bytes(),
                                     (game / f'gamedata/carmodel/{last}/car.viv').read_bytes())
 
+    def test_loading_slides_are_optional_and_keyed_by_id(self):
+        _, stock = self.prepared(4)
+        with TemporaryDirectory() as name:
+            inputs, game = fixture(Path(name), 4)
+            slides = {}
+            for car_id, pixel in (('x001', b'\x00\xf8'), ('x002', b'\xe0\x07')):
+                bitmap = struct.pack('<IHH8x', 0x78, 640, 480) + pixel * (640 * 480)
+                slides[car_id] = refpack_literals(pack_shpi([(b'back', bitmap)]))
+                (inputs / car_id / 'loading.qfs').write_bytes(slides[car_id])
+            with redirect_stdout(io.StringIO()):
+                additions = apply_addons(inputs, game)
+            for car_id, payload in slides.items():
+                asset = f'fedata/art/slides/addon-{car_id}.qfs'
+                self.assertEqual(additions[car_id]['loadingSlide'], asset)
+                self.assertEqual((game / asset).read_bytes(), payload)
+            self.assertNotIn('loadingSlide', additions['x003'])
+            self.assertFalse((game / 'fedata/art/slides/-1_00.qfs').exists())
+            original = json.loads((stock / 'vehicle-addons.json').read_text())
+            updated = json.loads((game / 'vehicle-addons.json').read_text())
+            self.assertEqual(updated['sha256'], original['sha256'])
+
+    def test_loading_slide_rejects_invalid_payload_before_writes(self):
+        with TemporaryDirectory() as name:
+            inputs, game = fixture(Path(name), 2)
+            (inputs / 'x001/loading.qfs').write_bytes(b'\x10\xfb\x09\x60\x28\xfc')
+            with self.assertRaisesRegex(ValueError, 'RefPack length'):
+                apply_addons(inputs, game)
+            self.assertFalse((game / 'gamedata/carmodel/x001').exists())
+            self.assertFalse((inputs.parent / REGISTRY).exists())
+
     def test_disappearing_one_does_not_remap_another(self):
         _, first = self.prepared(9)
         _, second = self.prepared(9, (1,))
@@ -72,16 +106,136 @@ class NewCars(unittest.TestCase):
         self.assertEqual((first / last).read_bytes(), (second / last).read_bytes())
         self.assertFalse((second / 'gamedata/carmodel/x001').exists())
 
-    def test_duplicate_original_id_rejected_before_writes(self):
+    @staticmethod
+    def declare(package, **changes):
+        descriptor = package / 'addon.json'
+        descriptor.write_text(json.dumps({**json.loads(descriptor.read_text()), **changes}))
+
+    def test_collisions_avoid_stock_reserved_and_free_declared_ids(self):
+        with TemporaryDirectory() as name, redirect_stdout(io.StringIO()):
+            inputs, game = fixture(Path(name), 6)
+            for package, car_id in zip(sorted(inputs.iterdir()), ('orig', 'a001', 'x004', 'x004', 'z000')):
+                self.declare(package, id=car_id)
+            bitmap = struct.pack('<IHH8x', 0x78, 640, 480) + b'\0\0' * (640 * 480)
+            slide = refpack_literals(pack_shpi([(b'back', bitmap)]))
+            (inputs / 'x004/loading.qfs').write_bytes(slide)
+            resolved = apply_addons(inputs, game)
+            by_serial = {row['serial']: row for row in resolved.values()}
+            self.assertEqual([by_serial[i]['id'] for i in range(51, 56)],
+                             ['z001', 'z002', 'x004', 'z003', 'z000'])
+            self.assertEqual((game / 'gamedata/carmodel/orig/car.viv').read_bytes(), b'stock car')
+            self.assertEqual(by_serial[54]['declaredId'], 'x004')
+            self.assertEqual(by_serial[54]['effectiveId'], 'z003')
+            self.assertEqual(by_serial[54]['loadingSlide'], 'fedata/art/slides/addon-z003.qfs')
+            self.assertEqual((game / by_serial[54]['loadingSlide']).read_bytes(), slide)
+            normalized = read_viv(game / 'gamedata/carmodel/z003/car.viv')
+            self.assertEqual(normalized['fedata.eng'][1][:4], b'z003')
+            self.assertEqual(normalized['fedata.eng'][1][24:40], GUID_PREFIX + b'z003')
+            self.assertEqual(normalized['carp.txt'][1], performance(54, 1, 1400))
+            self.assertIn(b'z003 auto\n', (game / 'car-catalogue.tsv').read_bytes())
+            self.assertIn(b'\tz003\t', compile_manifest(resolved))
+
+    def test_seed_remove_add_rename_texture_and_reinstall(self):
+        with TemporaryDirectory() as name, redirect_stdout(io.StringIO()):
+            root = Path(name)
+            inputs, pristine = fixture(root, 3)
+
+            def build(variant):
+                game = root / variant
+                copytree(pristine, game)
+                entries = apply_addons(inputs, game)
+                return game, entries
+
+            legacy_rewards = compile_manifest({
+                'x002': {'name': 'Original-name collision', 'class': 1, 'police': False}})
+            seed_registry(root / REGISTRY, {'schema': 1, 'newCars': {'x002': {'id': 'x002', 'serial': 52}}})
+            self.declare(inputs / 'x001', id='x002')
+            first, active = build('first')
+            self.assertEqual(active['z000']['serial'], 51)
+            self.assertEqual(active['x002']['serial'], 52)
+            self.assertEqual(compile_manifest({'x002': active['x002']}), legacy_rewards)
+            initial = (root / REGISTRY).read_bytes()
+
+            (inputs / 'x002').rename(root / 'removed')
+            self.declare(inputs / 'x001', id='x003')
+            _, active = build('removed-build')
+            self.assertEqual(set(active), {'z000'})
+            self.assertEqual((root / REGISTRY).read_bytes(), initial)
+
+            (root / 'removed').rename(inputs / '000-reinstalled')
+            copytree(inputs / 'x001', inputs / 'zz-new')
+            self.declare(inputs / 'zz-new', id='z000', serial=53)
+            car = inputs / '000-reinstalled/CAR.VIV'
+            members = read_viv(car)
+            img = members['car00.tga'][1]
+            members['car00.tga'] = ('car00.tga', img[:-1] + b'\x01')
+            car.write_bytes(write_viv(members))
+            second, active = build('second')
+            self.assertEqual({cid: row['serial'] for cid, row in active.items()},
+                             {'z000': 51, 'x002': 52, 'z001': 53})
+            self.assertEqual(compile_manifest({'x002': active['x002']}), legacy_rewards)
+            self.assertNotEqual((first / 'gamedata/carmodel/x002/car.viv').read_bytes(),
+                                (second / 'gamedata/carmodel/x002/car.viv').read_bytes())
+            self.assertEqual((first / 'gamedata/carmodel/z000/car.viv').read_bytes(),
+                             (second / 'gamedata/carmodel/z000/car.viv').read_bytes())
+
+    def test_fresh_collisions_resolve_by_serial_in_either_directory_order(self):
+        with TemporaryDirectory() as name, redirect_stdout(io.StringIO()):
+            root = Path(name)
+            for i in range(2):
+                inputs, game = fixture(root / str(i), 3)
+                self.declare(inputs / 'x002', id='x001')
+                if i:
+                    (inputs / 'x002').rename(inputs / 'first')
+                entries = apply_addons(inputs, game)
+                self.assertEqual({cid: row['serial'] for cid, row in entries.items()},
+                                 {'x001': 51, 'z000': 52})
+
+    def test_duplicates_by_serial_still_fail_before_staging(self):
         with TemporaryDirectory() as name:
-            inputs, game = fixture(Path(name), 3)
-            spec = inputs / 'x001/addon.json'
-            info = json.loads(spec.read_text())
-            spec.write_text(json.dumps({**info, 'id': 'orig'}))
-            with self.assertRaisesRegex(ValueError, 'duplicate new-car ID orig'):
+            root = Path(name)
+            inputs, game = fixture(root, 3)
+            self.declare(inputs / 'x002', serial=51)
+            with self.assertRaisesRegex(ValueError, 'duplicate serial 51'):
                 apply_addons(inputs, game)
             self.assertFalse((game / 'car-catalogue.tsv').exists())
-            self.assertFalse((game / 'gamedata/carmodel/x001').exists())
+            self.assertFalse((root / REGISTRY).exists())
+
+    def test_registry_rejects_conflicting_seed_without_changes(self):
+        with TemporaryDirectory() as name:
+            registry = Path(name) / REGISTRY
+            seed_registry(registry, {'schema': 1, 'newCars': {'x002': {'id': 'x002', 'serial': 52}}})
+            original = registry.read_bytes()
+            with self.assertRaisesRegex(ValueError, 'duplicate effective ID'):
+                seed_registry(registry, {'schema': 1, 'newCars': {'x002': {'id': 'x002', 'serial': 53}}})
+            with self.assertRaisesRegex(ValueError, 'already has effective ID'):
+                seed_registry(registry, {'schema': 1, 'newCars': {'x003': {'id': 'x003', 'serial': 52}}})
+            self.assertEqual(registry.read_bytes(), original)
+
+    def test_eighty_colliding_addons_keep_classes_and_empty_catalogue_keeps_registry(self):
+        with TemporaryDirectory() as name, redirect_stdout(io.StringIO()):
+            root = Path(name)
+            inputs, game = fixture(root, 81)
+            for serial, package in enumerate(sorted(inputs.iterdir()), 51):
+                self.declare(package, id='orig')
+                archive = package / 'CAR.VIV'
+                members = read_viv(archive)
+                metadata = bytearray(members['fedata.eng'][1])
+                struct.pack_into('<4H', metadata, 10, serial % 3, 3, 0, serial % 2)
+                members['fedata.eng'] = ('fedata.eng', metadata)
+                archive.write_bytes(write_viv(members))
+            new_game = root / 'empty-game'
+            copytree(game, new_game)
+            entries = apply_addons(inputs, game)
+            self.assertEqual(len(entries), 80)
+            self.assertEqual(set(entries), {f'z{i:03}' for i in range(80)})
+            self.assertEqual({(row['class'], row['police']) for row in entries.values()},
+                             {(klass, police) for klass in range(3) for police in (True, False)})
+            self.assertEqual(compile_manifest(entries).count(b'\n'), 241)
+            registry = (root / REGISTRY).read_bytes()
+            inputs.rename(root / 'retired')
+            self.assertEqual(apply_addons(inputs, new_game), {})
+            self.assertEqual((root / REGISTRY).read_bytes(), registry)
 
     def test_tga_id_and_top_origin(self):
         header = bytearray(texture(256)[:18])

@@ -104,13 +104,14 @@ def patch_player_selector(source, read_pe):
     return source
 
 
-def patch_code(generation, pe):
+def patch_code(generation, pe, *, loading_slides=False):
     if fingerprint(pe) != LAYOUT['binaries']['nfs3.exe']:
         raise ValueError('catalogue requires the verified Modern PE')
     read_pe = run_path(str(PROJECT / 'experiments/netipx1/server-1b/build_simhts_probe.py'))['pe_reader'](pe)
     info = verify_generation(generation)
     counts = {addr: set() for addr in RELOCATIONS}
     edits = {}
+    loading_sites = 0
     for unit in sorted(generation.glob('nfs3hp.[0-9]*.cpp')):
         source = unit.read_text()
         sites = {}
@@ -246,8 +247,21 @@ def patch_code(generation, pe):
                 source = patch_instruction(source, pc, raw,
                     lambda body: '    if (!car_catalogue::fromGuid(app, uint32_t(cpu.eax) + 0x31c).empty()) '
                                  f'goto {skip};\n' + body)
+        slide_site = '    // 004950a0  83c410 '
+        if loading_slides and slide_site in source:
+            # The preceding cdecl sprintf leaves its first argument (basename
+            # destination) at ESP until EA removes the four arguments.
+            if read_pe(0x49509a, 9).hex() != '50e8f0a5040083c410':
+                raise ValueError('unexpected native loading-slide formatter')
+            loading_sites += source.count(slide_site)
+            source = patch_instruction(source, 0x4950a0, '83c410', lambda body:
+                '    car_catalogue::loadingSlide(app, cpu.ebp + 0x7e,'
+                ' app->getMemory<uint32_t>(cpu.esp));\n' + body)
+            changed = True
         if sites or changed:
             edits[unit] = '#include <lib/car_catalogue.h>\n' + source
+    if loading_slides and not loading_sites:
+        raise ValueError('missing native loading-slide formatter')
     for addr, (_, n) in RELOCATIONS.items():
         if len(counts[addr]) != n:
             raise ValueError(f'unexpected catalogue references at {addr:#x}: {len(counts[addr])} != {n}')

@@ -70,6 +70,23 @@ inline std::string fromGuid(win32::WinApplication* app, uint32_t guid)
     return validId(id) ? id : std::string{};
 }
 
+// The native loading routine builds its path in a 256-byte stack buffer.
+// Its GUID copy follows the buffer. Only the filename appended by sprintf
+// changes; EA still checks existence and picks the map under its own rules.
+inline void loadingSlide(win32::WinApplication* app, uint32_t buffer, uint32_t filename)
+{
+    const std::string id = fromGuid(app, buffer + 0x100);
+    if (id.empty())
+        return;
+    const std::string name = "addon-" + id + ".qfs";
+    const size_t bytes = name.size() + 1;
+    if (filename < buffer || filename - buffer > 0x100 - bytes ||
+        !win32::MemMap::containsRange(filename, bytes))
+        return;
+    for (size_t i = 0; i < bytes; ++i)
+        app->getMemory<char>(filename + i) = name.c_str()[i];
+}
+
 inline bool onlineMenu(win32::WinApplication* app)
 {
     const auto mode = app->getMemory<uint32_t>(0x6fd3b0);

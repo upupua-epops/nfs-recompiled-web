@@ -1,10 +1,8 @@
 # Coches nuevos opcionales de NFS III
 
-Los reemplazos HD y las altas pueden convivir en `inputs/addons/`. En este
-experimento la base de código es `fc50cf649e6b354e12ae5e18f7c4bd8e21821ce7`
-de `port-web`. Los cambios viven en un checkout separado. La receta siempre
-prepara una copia fresca de la ISO y Modern Patch. Con el directorio opcional
-ausente o vacío no se activa el perfil de catálogo ampliado.
+Los reemplazos HD y las altas pueden convivir en `inputs/addons/`. La
+build prepara una copia fresca de la ISO y Modern Patch. Con el directorio
+opcional ausente o vacío se conserva cualquier registro previo de IDs.
 
 La [política automática de premios](addon-rewards.md) sustituye la antigua
 asignación del pack. La sección histórica de este documento conserva la
@@ -29,10 +27,13 @@ los demás archivos ajenos a la carga quedan fuera. Descriptor de ejemplo
 {"schema":1,"type":"new-car","id":"x042","serial":160}
 ```
 
-- `id` son cuatro letras ASCII minúsculas o dígitos. Debe ser único y distinto
-  de un ID de EA. Se incorpora a la ruta, a FEDATA y al GUID de 16 bytes.
-- `serial` es el número fijo de CARP entre 50 y 255. Debe ser único entre las
-  altas instaladas. Quitar un coche no altera los seriales de los demás.
+- `id` es el ID solicitado, de cuatro letras ASCII minúsculas o dígitos.
+  La build lo conserva si está libre y aplica la resolución de colisiones
+  descrita a continuación.
+- `serial` es el número fijo de CARP entre 50 y 255 y la identidad permanente
+  del paquete en la colección. Debe ser único entre las altas instaladas.
+  Mantén el mismo serial al actualizar y evita reutilizar el serial de
+  un coche retirado para otro modelo.
 - La build toma clase y rol de FEDATA y genera el requisito. Se aceptan los
   descriptores antiguos con `reward` para importar su contenido.
 
@@ -43,6 +44,75 @@ desbloqueo que ya obtuvo. Los autores y licencias originales están en cada
 descarga en `NFS_CARS_TO_ADD`. El preparador deja esos archivos junto al
 paquete de origen. Los paquetes HD anteriores mantienen sus propios créditos.
 [Formato de los recursos NFS III](https://github.com/AndyGura/tailslab/blob/main/resources/NFS3.md)
+
+## IDs efectivos y registro de la colección
+
+`inputs/addon-identities.json` conserva la relación entre serial e ID efectivo.
+La ruta, el nombre de la carpeta, el hash del VIV y las texturas pueden cambiar.
+Los IDs asignados se conservan incluso cuando el paquete se retira. Al
+reinstalarlo con su serial anterior recupera el ID, los requisitos por ID y el
+progreso guardado. El registro cubre los seriales 50–255 durante la vida de la
+colección. Se mantienen el límite de 80 altas simultáneas y la comprobación
+independiente de seriales duplicados.
+
+La build respeta en primer lugar los coches de EA, los IDs reservados de
+recompensas publicadas y las asignaciones previas, incluidas las de coches
+ausentes. Un coche publicado conserva su ID reservado. Entre dos altas con el
+mismo ID solicitado libre y sin asignaciones previas, tiene prioridad el serial
+menor. Se reservan todos los IDs solicitados disponibles antes de asignar IDs
+automáticos de la serie `z000`–`z999`. Por ejemplo, si los seriales 210 y 246
+solicitan `a110`, el primero conserva `a110` y el segundo recibe el primer ID
+libre de esa serie. El manifiesto `vehicle-addons.json` conserva por coche
+`package`, `declaredId`, `effectiveId`, `serial` y el campo compatible `id`
+con el valor efectivo. FEDATA, GUID, recursos, IPX, Garage y guardados usan
+el ID efectivo.
+
+Para migrar una colección creada antes del registro, compila una vez con
+el catálogo anterior o inicializa las asignaciones **antes de añadir o
+cambiar paquetes que puedan colisionar**. Utiliza el manifiesto de una build
+anterior que corresponda a los guardados de la colección.
+
+```sh
+python3 -B scripts/addon_identities.py --seed-manifest /ruta/a/paquete/assets/game/vehicle-addons.json
+```
+
+Puedes repetir el comando con manifiestos históricos de la misma colección
+para restaurar las reservas de paquetes ausentes. Se rechazan asignaciones
+incompatibles con el registro existente. Conserva una copia privada del
+registro junto a la colección y llévala a otros entornos de build. Dos
+instalaciones con el mismo catálogo y registro producen el mismo mapeo.
+Historiales independientes pueden reservar IDs distintos. Si se pierde el
+registro, el manifiesto de una build recupera sus coches activos.
+
+`./build.sh` actualiza el registro local al preparar los recursos. La build
+Docker devuelve al mismo registro los IDs activos de la imagen antes de
+aplicar la etiqueta local final. Requiere Python 3.11+ en el equipo de
+compilación. El registro completo no se incorpora al paquete servido.
+`inputs/` está ignorado por Git. Incluye el JSON en las copias privadas de
+`rebuild-inputs` y exclúyelo de las limpiezas de previews, builds y cachés.
+El archivo `addon-identities.lock` coordina las escrituras. Conserva el lock
+mientras haya procesos de compilación activos.
+
+## Imagen de carga opcional
+
+Coloca `loading.qfs` junto a `addon.json` y `CAR.VIV` en
+`inputs/addons/<paquete>/`. Usa un QFS RefPack con encabezado `10 FB`,
+un SHPI `GIMX` y una sola imagen `back` de 640 × 480 píxeles en RGB565
+(tipo `0x78`), sin datos anexos. Recompila la preview para incorporarla.
+
+La build registra `loadingSlide` en la entrada del coche de
+`vehicle-addons.json` y empaqueta `fedata/art/slides/addon-<id>.qfs`.
+El juego obtiene `<id>` del GUID estable del coche seleccionado. El
+serial de CARP y la posición del selector son independientes. El QFS
+se verifica en el manifiesto de recursos y puede variar entre clientes
+sin cambiar la huella IPX de simulación.
+
+Para adaptar un ZIP privado anterior, extráelo en su propio directorio y
+copia su imagen aprobada a `<paquete>/loading.qfs`. Copia únicamente el
+directorio del addon a `inputs/addons/`. Conserva `CAR.VIV` y el descriptor.
+El juego usa el mapa del circuito cuando el addon carece de imagen o el
+flujo nativo de la modalidad selecciona el mapa. Los coches de EA conservan
+sus rutas de imagen originales.
 
 ## Fronteras que se revisaron
 

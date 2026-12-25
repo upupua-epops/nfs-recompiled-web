@@ -4,9 +4,14 @@ from pathlib import Path
 import re
 import struct
 
+from addon_identities import CAR_ID
+from glide3_mirror_material import refpack
+
 # Runtime catalogue indices remain unsigned and menu tags keep a spare sentinel.
 CAPACITY = 96
 GUID_PREFIX = b'NFS3WEBADDON'
+SLIDE_ROOT = Path('fedata/art/slides')
+SLIDE_BYTES = 40 + 640 * 480 * 2
 LANGUAGES = {f'fedata.{lang}' for lang in ('eng', 'bri', 'fre', 'ger', 'ita', 'spa', 'swe')}
 RUNTIME = {'car.fce', 'carm.fce', 'car00.tga', 'cargar.tga', 'carp.txt',
            'carpsim.txt', 'fedata.fsh', 'dash.qfs', 'cop.fce', 'cop.art',
@@ -82,11 +87,26 @@ def remap_fedata(data, car_id):
     return bytes(remapped), klass, police
 
 
-def prepare_new_car(package, spec):
-    # Import lazily to keep VIV validation and generation in the one importer.
-    from car_addons import read_viv, write_viv, CAR_ROOT, SOUND_BANKS
+def loading_slide(sidecar):
+    # The loading screen reads one 640 × 480 RGB565 bitmap named back.
+    # Bound decompression before entering the same RefPack reader as track QFS.
+    if sidecar.stat().st_size > 2 * SLIDE_BYTES:
+        raise ValueError('loading.qfs: compressed slide exceeds its size limit')
+    payload = sidecar.read_bytes()
+    if payload[:2] != b'\x10\xfb' or int.from_bytes(payload[2:5], 'big') != SLIDE_BYTES:
+        raise ValueError('loading.qfs: expected a RefPack 640 × 480 slide')
+    decoded = refpack(payload)
+    header = struct.pack('<4sII4s4sIIHH8x', b'SHPI', SLIDE_BYTES, 1, b'GIMX',
+                         b'back', 24, 0x78, 640, 480)
+    if not decoded.startswith(header):
+        raise ValueError('loading.qfs: expected one SHPI RGB565 back bitmap')
+    return payload
+
+
+def read_new_car(package, spec):
+    from car_addons import read_viv
     car_id, serial = (spec.get(key) for key in ('id', 'serial'))
-    if not isinstance(car_id, str) or not re.fullmatch('[a-z0-9]{4}', car_id):
+    if not isinstance(car_id, str) or not CAR_ID.fullmatch(car_id):
         raise ValueError('new-car id must be four lowercase ASCII letters or digits')
     if type(serial) is not int or not 50 <= serial <= 255:
         raise ValueError('new-car serial must be a stable number from 50 through 255')
@@ -99,6 +119,13 @@ def prepare_new_car(package, spec):
     fedata, klass, police = remap_fedata(source['fedata.eng'][1], car_id)
     name_offset, = struct.unpack_from('<I', fedata, 55)
     car_name = fedata[name_offset:fedata.index(0, name_offset)].decode('cp1252', errors='replace').strip()
+    return source, {'package': package.name, 'declaredId': car_id, 'serial': serial,
+                    'name': car_name or car_id, 'class': klass, 'police': bool(police)}
+
+
+def stage_new_car(package, source, entry, car_id):
+    from car_addons import write_viv, CAR_ROOT, SOUND_BANKS
+    serial, klass, police = (entry[key] for key in ('serial', 'class', 'police'))
     accepted, ignored = {}, []
     for name, (_, content) in source.items():
         if name not in RUNTIME:
@@ -122,16 +149,28 @@ def prepare_new_car(package, spec):
             raise ValueError(f'{name}: empty resource')
         accepted[name] = name, content
 
-    # The original audio path has its own fallback when a sound bank is absent.
-    # Keep that behavior, and import only separately supplied native bank names.
+    # Keep EA's audio fallbacks. The optional slide is a separate visual asset.
     files = {CAR_ROOT / car_id / 'car.viv': write_viv(accepted)}
+    entry = {**entry, 'id': car_id, 'effectiveId': car_id,
+             'members': sorted(accepted), 'excluded': sorted(ignored)}
     for sidecar in sorted(package.iterdir()):
         if sidecar.name in ('addon.json', 'CAR.VIV') or sidecar.name.startswith('.'):
             continue
         name = sidecar.name.lower()
-        if sidecar.is_symlink() or not sidecar.is_file() or name not in SOUND_BANKS:
-            raise ValueError(f'{sidecar.name}: not a supported sound sidecar')
-        files[CAR_ROOT / car_id / name] = sidecar.read_bytes()
-    return files, {'package': package.name, 'id': car_id, 'serial': serial, 'name': car_name or car_id,
-                   'class': klass, 'police': bool(police), 'members': sorted(accepted),
-                   'excluded': sorted(ignored)}
+        if sidecar.is_symlink() or not sidecar.is_file():
+            raise ValueError(f'{sidecar.name}: expected a local sidecar file')
+        if sidecar.name == 'loading.qfs':
+            target = SLIDE_ROOT / f'addon-{car_id}.qfs'
+            files[target] = loading_slide(sidecar)
+            entry['loadingSlide'] = target.as_posix()
+        elif name in SOUND_BANKS:
+            files[CAR_ROOT / car_id / name] = sidecar.read_bytes()
+        else:
+            raise ValueError(f'{sidecar.name}: not a supported new-car sidecar')
+    return files, entry
+
+
+def prepare_new_car(package, spec):
+    """Preflight one package before assigning IDs to the collection."""
+    source, entry = read_new_car(package, spec)
+    return stage_new_car(package, source, entry, entry['declaredId'])

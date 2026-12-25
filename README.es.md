@@ -103,7 +103,7 @@ En ambas plataformas:
 
 ### 3. Añade contenido opcional
 
-Puedes dejar `inputs/addons/` vacío. Para instalar paquetes individuales compatibles, coloca cada uno en su propio subdirectorio con un `addon.json` y sus archivos de juego. Los paquetes de coches usan `CAR.VIV`. Un coche nuevo necesita un ID y un número de serie únicos y estables. Un reemplazo HD indica el ID al que sustituye.
+Puedes dejar `inputs/addons/` vacío. Para instalar paquetes individuales compatibles, coloca cada uno en su propio subdirectorio con un `addon.json` y sus archivos de juego. Los paquetes de coches usan `CAR.VIV`. Cada coche nuevo necesita un serial único y estable. La build resuelve las colisiones entre IDs solicitados y guarda los IDs efectivos en `inputs/addon-identities.json`. Guarda una copia privada junto a la colección para conservar recompensas y progreso. Puedes añadir un `loading.qfs` junto a `CAR.VIV`. Un reemplazo HD indica el ID al que sustituye.
 
 Estos importadores de colecciones son opcionales. Sustituye las rutas de ejemplo por las de tus descargas extraídas. Si usas el importador HD, ejecútalo primero porque requiere un destino vacío. Las colecciones revisadas completas incluyen 49 coches adicionales y 38 reemplazos HD. El importador de circuitos incorpora reemplazos visuales de texturas y cielo.
 

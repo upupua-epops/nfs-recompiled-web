@@ -103,7 +103,7 @@ On either platform:
 
 ### 3. Add optional content
 
-You can leave `inputs/addons/` empty. To install compatible individual packages, put each in its own subdirectory with `addon.json` and its game files. Car packages use `CAR.VIV`. A new car needs a stable, unique ID and serial. An HD replacement names the existing target ID.
+You can leave `inputs/addons/` empty. To install compatible individual packages, put each in its own subdirectory with `addon.json` and its game files. Car packages use `CAR.VIV`. A new car needs a stable, unique serial. The build resolves collisions between requested IDs and saves the effective IDs in `inputs/addon-identities.json`. Back up that private file with the collection to preserve rewards and progress. Put an optional `loading.qfs` alongside `CAR.VIV`. An HD replacement names the existing target ID.
 
 The collection importers below are optional. Replace the example paths with your own directories of extracted downloads. Run the HD importer first if you use it, since it requires an empty destination. The complete reviewed collections contain 49 additional cars and 38 HD replacements. The track importer adds optional sky and texture replacements.
 

@@ -1,6 +1,7 @@
 'use strict';
 
-const {createReadStream} = require('node:fs');
+const {createReadStream, readFileSync} = require('node:fs');
+const {createHash} = require('node:crypto');
 const path = require('node:path');
 
 const isolation = {
@@ -33,7 +34,18 @@ function negotiate(header, representations) {
   return result;
 }
 
-function createStartupRoutes(directory, manifest, types) {
+function readTrackCatalogue(directory, catalogue) {
+  if (!catalogue) return undefined;
+  const source = readFileSync(path.join(directory, '../assets/tracks/catalogue.json'));
+  if (source.length !== catalogue.size || createHash('sha256').update(source).digest('hex') !== catalogue.sha256)
+    throw Error('Custom track catalogue differs from the build manifest');
+  const decoded = JSON.parse(source);
+  if (decoded.schema !== 1 || !Array.isArray(decoded.addons) || decoded.addons.length > 55)
+    throw Error('Invalid custom track catalogue');
+  return decoded;
+}
+
+function createStartupRoutes(directory, manifest, types, trackCatalogue = readTrackCatalogue(directory, manifest.trackCatalogue)) {
   if (!manifest.transfer) return () => false;
   const {version, chunks, representations} = manifest.transfer;
   if (version !== 1 || !Array.isArray(chunks) || chunks.length === 0)
@@ -48,6 +60,23 @@ function createStartupRoutes(directory, manifest, types) {
   }
   if (offset !== manifest.artifacts['nfs3hp.data'].size)
     throw Error('Invalid startup data length');
+
+  const tracks = new Map();
+  const catalogue = manifest.trackCatalogue;
+  if (trackCatalogue) {
+    tracks.set('catalogue/' + catalogue.sha256, [catalogue, 'catalogue.json', 'application/json']);
+    for (const track of trackCatalogue.addons) {
+      for (const file of Object.values(track.files)) {
+        if (!isHash(file.sha256) || !Number.isSafeInteger(file.size) || file.size < 1 ||
+            file.size > 128 * 1024 * 1024)
+          throw Error('Invalid custom track object');
+        const filename = 'objects/' + file.sha256;
+        const previous = tracks.get(filename);
+        if (previous && previous[0].size !== file.size) throw Error('Conflicting custom track object size');
+        tracks.set(filename, [file, filename, 'application/octet-stream']);
+      }
+    }
+  }
 
   function serve(request, response, mime, asset, filename, immutable, span) {
     const variants = representations[asset.sha256] ?? {};
@@ -83,6 +112,13 @@ function createStartupRoutes(directory, manifest, types) {
   return (request, response, pathname) => {
     const name = pathname.slice(1);
     const query = request.url.slice(pathname.length);
+    if (name.startsWith('nfs-track-assets/')) {
+      const object = tracks.get(name.slice('nfs-track-assets/'.length));
+      if (!object || query || !['GET', 'HEAD'].includes(request.method))
+        response.writeHead(404, {...isolation, 'Cache-Control': 'no-store'}).end();
+      else serve(request, response, object[2], object[0], '../assets/tracks/' + object[1], true);
+      return true;
+    }
     const segmentRequest = /^nfs-assets\/([0-9a-f]{64})$/.exec(name);
     if (segmentRequest) {
       const segment = segments.get(segmentRequest[1]);
@@ -102,4 +138,4 @@ function createStartupRoutes(directory, manifest, types) {
   };
 }
 
-module.exports = {createStartupRoutes};
+module.exports = {createStartupRoutes, readTrackCatalogue};

@@ -2,6 +2,7 @@
 
 #include "headless_observer.h"
 #include "frd_probe_mode.h"
+#include <lib/custom_event_files.h>
 #ifdef SERVER_1B_FRD_SFX
 #include "world_init_observer.h"
 #endif
@@ -35,6 +36,24 @@ inline void stopMaterial(win32::WinApplication* app, x86::CPU& cpu, uint32_t sit
 inline void initializeUnusedHometownDescriptors(win32::WinApplication* app, x86::CPU& cpu)
 {
     constexpr uint32_t stride = 44, count = 176, end = 180;
+    if (liveNativeRace && (custom_event::roomTrackProjection.load(std::memory_order_acquire) >= 0 ||
+                           app->getMemory<uint32_t>(0x6fd4ac) >= 2)) {
+        const uint32_t table = app->getMemory<uint32_t>(0x5dd858);
+        const uint32_t loaded = app->getMemory<uint32_t>(0x5dd854);
+        const uint32_t mirror = app->getMemory<uint32_t>(0x6fd4c4);
+        for (unsigned row = 0; row < 16; ++row) {
+            const int slot = MAIN_THREAD_EM_ASM_INT({
+                return Module.nativeUnusedTrackSlot?.($0, $1, $2, 0, 0) ?? -1;
+            }, mirror, loaded, row);
+            if (slot < 0) break;
+            if (unsigned(slot) < loaded || slot >= 2048 || !table ||
+                !win32::MemMap::containsRange(table, (unsigned(slot) + 1) * stride))
+                headless::unavailable(app, cpu, "custom circuit texture descriptor table");
+            // Only material slots proved unused by all FRD geometry are initialized here.
+            app->getMemory<uint32_t>(table + unsigned(slot) * stride + 4) = 0;
+        }
+        return;
+    }
     if (!liveNativeRace || app->getMemory<uint32_t>(0x6fd4ac) != 0 ||
         app->getMemory<uint32_t>(0x5dd854) != count)
         return;
@@ -54,6 +73,23 @@ inline void checkPrimaryMaterial(win32::WinApplication* app, x86::CPU& cpu)
     const uint32_t loaded = app->getMemory<uint32_t>(0x5dd854);
     const uint32_t index = cpu.ebx, material = cpu.ecx;
     if (index < loaded) return;
+
+    if (custom_event::roomTrackProjection.load(std::memory_order_acquire) >= 0 ||
+        (liveNativeRace && app->getMemory<uint32_t>(0x6fd4ac) >= 2)) {
+        const uint32_t table = app->getMemory<uint32_t>(0x5dd858);
+        const uint32_t mirror = app->getMemory<uint32_t>(0x6fd4c4);
+        const int proven = MAIN_THREAD_EM_ASM_INT({
+            return Module.nativeUnusedTrackSlot?.($0, $1, -1, $2, $3) ?? -1;
+        }, mirror, loaded, material, index);
+        if (proven >= 0 && unsigned(proven) == index && index < 2048 && table &&
+            win32::MemMap::containsRange(table, (index + 1) * 44) &&
+            win32::MemMap::containsRange(cpu.edx, 47) &&
+            app->getMemory<uint8_t>(cpu.edx + 43) == 0xff && !app->getMemory<uint8_t>(cpu.edx + 44) &&
+            !app->getMemory<uint32_t>(table + index * 44 + 4))
+            return;
+        stopMaterial(app, cpu, 0x419b2f, 0);
+        return;
+    }
 
     // The SHA-pinned Hometown FRD has four unused records with flag FF and
     // indices 176..179. They address empty entries in EA's larger allocation.

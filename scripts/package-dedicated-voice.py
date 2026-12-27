@@ -111,7 +111,10 @@ def main():
     addon_file = args.resources / 'game/vehicle-addons.json'
     if addon_file.is_file():
         manifest['vehicleDataSha256'] = read(addon_file)['sha256']
-        write(file, manifest)
+    tracks = args.resources / 'tracks/catalogue.json'
+    if tracks.is_file():
+        manifest['trackCatalogue'] = {'sha256': digest(tracks), 'size': tracks.stat().st_size}
+    write(file, manifest)
     host = destination / 'build/ipx17b-host-release'
     host.mkdir(parents=True)
     for name in ('simhts_probe.js', 'simhts_probe.wasm'):
@@ -133,6 +136,8 @@ def main():
         shutil.copytree(args.resources / name, destination / 'assets' / name)
     if (args.resources / 'track-stock').is_dir():
         shutil.copytree(args.resources / 'track-stock', destination / 'assets/track-stock')
+    if (args.resources / 'tracks').is_dir():
+        shutil.copytree(args.resources / 'tracks', destination / 'assets/tracks')
     if args.settings and configuration['diagnostics'] != manifest['diagnostics']:
         raise ValueError('Package diagnostics differ from the compiled browser')
     configuration['diagnostics'] = manifest['diagnostics']

@@ -13,6 +13,8 @@ from addon_rewards import MANIFEST as REWARDS_MANIFEST, compile_manifest
 from garage_resources import prepare_garage
 from web_controls_resources import prepare_web_controls
 from track_addons import apply_track_addons
+from custom_tracks import import_tracks
+from custom_event_resources import prepare_custom_event
 from new_car_catalogue_profile import patch_code as patch_car_catalogue, patch_results
 
 
@@ -84,10 +86,13 @@ def prepare(inputs, work, extractor):
            '--output', preview, '--output-data', assets / 'game')
     script('scripts/prepare-graphics-defaults-profile.py', '--source', preview, '--output', game)
     data = assets / 'game'
-    track_simulation_files = apply_track_addons(inputs / 'addons', data, assets / 'track-stock')
+    stock = assets / 'track-stock'
+    track_simulation_files = apply_track_addons(inputs / 'addons', data, stock, catalogue_stock=True)
+    import_tracks(inputs / 'tracks', assets / 'tracks', data, stock)
     additions = apply_addons(inputs / 'addons', data, track_simulation_files)
     (data / REWARDS_MANIFEST).write_bytes(compile_manifest(additions))
     prepare_garage(data, additions)
+    prepare_custom_event(data)
     prepare_web_controls(data, PROJECT / 'web/race-audio-shortcuts.json')
     patch_results(game, data / 'nfs3.exe')
     headless_source = original

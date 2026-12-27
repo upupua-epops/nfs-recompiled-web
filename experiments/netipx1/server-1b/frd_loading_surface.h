@@ -235,10 +235,11 @@ public:
 
     using AxisLine = std::array<LoadingVertex,2>;
 
-    bool drawOpaqueAxisLine(const LoadingVertex& a, const LoadingVertex& b)
+    bool drawOpaqueAxisLine(const LoadingVertex& a, const LoadingVertex& b, bool resultsFade = false)
     {
-        const AxisLine line{a,b};
-        return drawOpaqueAxisBatch(&line, 1);
+        if (!validOpaqueAxisLine(a, b, resultsFade)) return false;
+        paintOpaqueAxisLine(a, b);
+        return true;
     }
 
 #ifdef SERVER_2A_AUTHORITY
@@ -265,17 +266,22 @@ public:
     }
 
 private:
-    bool validOpaqueAxisLine(const LoadingVertex& a, const LoadingVertex& b) const
+    bool validOpaqueAxisLine(const LoadingVertex& a, const LoadingVertex& b, bool resultsFade = false) const
     {
         constexpr float panelQ = 1.f - 1.f / 65536.f;
+        // The Results rule carries finite texture coordinates even with no texture bound.
+        const bool resultsRule = resultsFade && a.q == 0x1.0001p-16f &&
+            a.secondary == 0 && b.secondary == 0;
         if (!live() || blend != sourceAlphaBlend || depthState != std::array<uint32_t,3>{1, 7, 0} ||
             a.color != b.color || (a.color >> 24) != 255 ||
-            (a.q != panelQ && a.q != 1.f) || a.q != b.q ||
+            (a.q != panelQ && a.q != 1.f && !resultsRule) || a.q != b.q ||
             !std::isfinite(a.z) || a.z < 0 || a.z > panelQ || a.z != b.z) return false;
         for (const auto& v : {a, b}) {
             if (!std::isfinite(v.x) || !std::isfinite(v.y) ||
                 v.x < 0 || v.x > layout.width || v.y < 0 || v.y > layout.height ||
-                v.x != std::floor(v.x) || v.y != std::floor(v.y) || v.s != 0 || v.t != 0) return false;
+                v.x != std::floor(v.x) || v.y != std::floor(v.y) ||
+                !std::isfinite(v.s) || !std::isfinite(v.t) ||
+                (!resultsRule && (v.s != 0 || v.t != 0))) return false;
         }
         return a.y == b.y || a.x == b.x;
     }

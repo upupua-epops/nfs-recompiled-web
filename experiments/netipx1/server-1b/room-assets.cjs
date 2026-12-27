@@ -96,5 +96,47 @@ module.exports = function roomAssets(FS) {
         }
     }
 
-    return { stage, sha256 };
+    function stageTrackPlan(directory, catalogue, plan) {
+        const verified = new Set();
+        for (const round of plan.rounds) {
+            if (round.row < 9) continue;
+            const index = round.row - 9;
+            const track = catalogue.addons[index];
+            assert(track && track.id === round.id && track.revision === round.revision &&
+                track.engineProfile === round.profile, 'HOST track differs from agreed race');
+            for (const [name, resource] of Object.entries(track.files)) {
+                assert(/^[a-z0-9][a-z0-9_]{0,23}\.[a-z0-9]{1,3}$/.test(name) &&
+                    /^[0-9a-f]{64}$/.test(resource.sha256), 'Invalid HOST track path');
+                const guest = '/nfs3-custom-tracks/' + index + '/' + name;
+                const source = path.join(directory, 'objects', resource.sha256);
+                if (!assets.has(guest)) assert.equal(stage(guest, source), resource.size, name);
+                if (!verified.has(resource.sha256)) {
+                    assert.equal(sha256(guest), resource.sha256, name);
+                    verified.add(resource.sha256);
+                }
+            }
+        }
+    }
+
+    function stageOriginalTrack(data, track) {
+        assert(/^trk00[0-8]$/.test(track.id), 'Invalid original circuit ID');
+        for (const [name, resource] of Object.entries(track.files)) {
+            assert(/^[a-z0-9][a-z0-9_]{0,23}\.[a-z0-9]{1,3}$/.test(name) &&
+                /^[0-9a-f]{64}$/.test(resource.sha256), 'Invalid original HOST track path');
+            const relative = path.join('gamedata/tracks', track.id, name);
+            const guest = '/game/' + relative;
+            // The native bootstrap already places Hometown's simhts.dat in
+            // MEMFS. Reuse it only if it matches the published track revision.
+            if (!FS.analyzePath(guest).exists) {
+                const stock = path.join(data, '../track-stock', relative);
+                const source = fs.existsSync(stock) ? stock : path.join(data, relative);
+                stage(guest, source);
+            }
+            assert.equal(FS.stat(guest).size, resource.size, name);
+            assert.equal(sha256(guest), resource.sha256, name);
+        }
+        return Buffer.from(FS.readFile('/game/gamedata/tracks/' + track.id + '/sky.fsh'));
+    }
+
+    return { stage, sha256, stageTrackPlan, stageOriginalTrack };
 };

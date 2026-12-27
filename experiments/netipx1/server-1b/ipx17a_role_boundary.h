@@ -88,6 +88,69 @@ inline std::optional<unsigned> dedicatedLobbyPeerRow(win32::WinApplication* app,
     return (record - ipx16b::peerRecords) / ipx16b::peerRecordSize;
 }
 
+// A retired native receive queue can precede the provider attachment being
+// cleared. At 51d827 EA otherwise enters its queue mutex through a null pool.
+// Use EA's own unavailable-record return at 51d820 in this dedicated lobby.
+inline bool unavailableLobbyPeerQueue(win32::WinApplication* app, const x86::CPU& cpu) {
+    if (cpu.terminate || app->getMemory<uint16_t>(localMachineAddress) != 0) return false;
+    const auto row = dedicatedLobbyPeerRow(app, cpu, cpu.eax);
+    if (!row || app->getMemory<uint32_t>(cpu.eax + 0x10) != 0) return false;
+    static unsigned reports = 0;
+    if (reports++ < 12)
+        NFS_DIAGNOSTIC(std::printf("[ipx17a-lobby-peer-queue-unavailable] row=%u machines=%u\n",
+            *row, unsigned(app->getMemory<uint16_t>(machineCountAddress))));
+    return true;
+}
+
+// At 49eb7f EA has copied the pending provider address to [ebp-19]. A
+// delayed Join reply can outlive the guest's Join timeout; a subsequent Join
+// from the same node must not allocate a second native peer record. Follow
+// EA's existing completed-search path, leaving the original record to its
+// normal disconnect/rejoin lifecycle.
+inline bool duplicatePendingLobbyNode(win32::WinApplication* app, const x86::CPU& cpu) {
+    if (cpu.terminate || !lobbyEmptyGrace || !app->executionContextHeld(cpu) ||
+        !ipx16b::dedicatedLobbyCapacity(app) ||
+        app->getMemory<uint16_t>(localMachineAddress) != 0 ||
+        app->getMemory<uint32_t>(0x6fd3b0) != 4 ||
+        app->getMemory<uint32_t>(0x7a22e0) != 3 ||
+        app->getMemory<uint16_t>(0x7a22da) != 1 ||
+        cpu.ebp < 0x19 ||
+        !win32::MemMap::containsRange(cpu.ebp - 0x19, 20) ||
+        !win32::MemMap::containsRange(ipx16b::peerRecords,
+            ipx16b::remoteCapacity * ipx16b::peerRecordSize))
+        return false;
+    const uint32_t pendingNode = cpu.ebp - 0x19 + 4;
+    for (unsigned row = 0; row < ipx16b::remoteCapacity; ++row) {
+        const uint32_t record = ipx16b::peerRecords + row * ipx16b::peerRecordSize;
+        if (!app->getMemory<uint32_t>(record + 36) ||
+            !app->getMemory<uint32_t>(record + 0x10)) continue;
+        bool same = true;
+        for (unsigned byte = 0; byte < 6; ++byte)
+            same &= app->getMemory<uint8_t>(record + 0x38 + byte) ==
+                app->getMemory<uint8_t>(pendingNode + byte);
+        if (!same) continue;
+        static unsigned reports = 0;
+        if (reports++ < 12)
+            NFS_DIAGNOSTIC(std::printf("[ipx17a-duplicate-pending-join] row=%u\n", row));
+        return true;
+    }
+    return false;
+}
+
+// 49ec16 already decrements EA's connection count when provider setup fails.
+// The provider has no receive queue to retire, but leaves INVALID_SOCKET in
+// the peer marker. Clear only that failed marker so a later Join can reuse the
+// row and the roster cannot mistake it for a live connection.
+inline void retireFailedLobbyPeerSetup(win32::WinApplication* app, const x86::CPU& cpu) {
+    if (cpu.terminate || app->getMemory<uint16_t>(localMachineAddress) != 0) return;
+    const auto row = dedicatedLobbyPeerRow(app, cpu, cpu.esi);
+    if (!row || app->getMemory<uint32_t>(cpu.esi + 0x24) != 0xffffffff ||
+        app->getMemory<uint32_t>(cpu.esi + 0x10) != 0) return;
+    app->getMemory<uint32_t>(cpu.esi + 0x24) = 0;
+    NFS_DIAGNOSTIC(std::printf("[ipx17a-failed-peer-setup-retired] row=%u marker=ffffffff connections=%u\n",
+        *row, unsigned(app->getMemory<uint32_t>(0x7a01e0))));
+}
+
 inline void beginLobbyPeerSetup(win32::WinApplication* app, const x86::CPU& cpu) {
     const auto row = dedicatedLobbyPeerRow(app, cpu, cpu.ebx);
     if (!row) return;

@@ -16,7 +16,7 @@ for arg in "$@"; do
         --preview) preview=(--preview); profile=preview ;;
         --diagnostics) diagnostics=(--diagnostics); export NFS_DIAGNOSTICS=ON ;;
         --docker) docker_build=1 ;;
-        -h|--help) printf 'Usage: ./build.sh [--docker] [--preview] [--diagnostics]\nPorts: production-ports.json\nInputs: inputs/NFS3.iso and inputs/nfs3_modern_patch_v1.6.1.7z\nOptional cars and vehicle or track replacements: inputs/addons/ (see README.md)\n'; exit 0 ;;
+        -h|--help) printf 'Usage: ./build.sh [--docker] [--preview] [--diagnostics]\nPorts: production-ports.json\nInputs: inputs/NFS3.iso and inputs/nfs3_modern_patch_v1.6.1.7z\nOptional cars and visual replacements: inputs/addons/\nOptional new circuits: inputs/tracks/ (see docs/custom-tracks.md)\n'; exit 0 ;;
         *) die "Unknown option: $arg" ;;
     esac
 done

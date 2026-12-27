@@ -57,3 +57,40 @@ test('content-addressed startup segments verify and cache independently of the g
   assert.equal(missing.status,404);
   assert.equal(missing.headers.get('Cache-Control'),'no-store');
 });
+
+test('the release serves only the track catalogue and objects in its build', async t => {
+  const packageRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'nfs-track-assets-'));
+  t.after(() => fs.rm(packageRoot, {recursive: true, force: true}));
+  const directory = path.join(packageRoot, 'main');
+  const tracks = path.join(packageRoot, 'assets', 'tracks');
+  await fs.mkdir(directory);
+  await fs.mkdir(path.join(tracks, 'objects'), {recursive: true});
+  const data = Buffer.from('original startup');
+  const addon = Buffer.from('fixture circuit');
+  const asset = bytes => ({size: bytes.length, sha256: hash(bytes)});
+  const catalogue = Buffer.from(JSON.stringify({schema: 1, addons: [{files: {'tr06.frd': asset(addon)}}]}));
+  await fs.writeFile(path.join(tracks, 'catalogue.json'), catalogue);
+  await fs.writeFile(path.join(tracks, 'objects', hash(addon)), addon);
+  const info = {id: 'test-build', artifacts: {'nfs3hp.data': asset(data)},
+    transfer: {version: 1, chunks: [asset(data)], representations: {}}, trackCatalogue: asset(catalogue)};
+  const serve = createStartupRoutes(directory, info, {});
+  const server = http.createServer((req, res) => {
+    if (!serve(req, res, req.url.split('?')[0])) res.writeHead(404).end();
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(async () => {
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
+  });
+  const base = 'http://127.0.0.1:' + server.address().port + '/nfs-track-assets/';
+  const metadata = await fetch(base + 'catalogue/' + hash(catalogue));
+  assert.equal(metadata.status, 200);
+  assert.match(metadata.headers.get('Cache-Control'), /immutable/);
+  assert.deepEqual(Buffer.from(await metadata.arrayBuffer()), catalogue);
+  const resource = await fetch(base + 'objects/' + hash(addon));
+  assert.deepEqual(Buffer.from(await resource.arrayBuffer()), addon);
+  assert.equal((await fetch(base + 'objects/' + hash(data))).status, 404);
+  assert.equal((await fetch(base + 'objects/' + hash(addon) + '?other-release')).status, 404);
+  assert.throws(() => createStartupRoutes(directory, {...info, trackCatalogue: asset(data)}, {}),
+    /differs from the build manifest/);
+});

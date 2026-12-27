@@ -299,11 +299,13 @@ def patch_results(generation, pe):
                 continue
             if read_pe(pc, len(raw) // 2).hex() != raw:
                 raise ValueError(f'unexpected career boundary at {pc:#x}')
+            custom_gate = '    if (custom_event::customResults()) goto L_0x0044e453;\n' if pc == 0x44e1ca else ''
             source = patch_instruction(source, pc, raw, lambda body:
-                f'#ifdef NFS_ADDON_CAREER\n    addon_career::{call};\n#endif\n' + body)
+                f'#ifdef NFS_ADDON_CAREER\n{custom_gate}    addon_career::{call};\n#endif\n' + body)
             found.add(pc)
         if source != original:
-            unit.write_text('#ifdef NFS_ADDON_CAREER\n#include <lib/addon_career.h>\n#endif\n' + source)
+            unit.write_text('#ifdef NFS_ADDON_CAREER\n#include <lib/addon_career.h>\n'
+                            '#include <lib/custom_event.h>\n#endif\n' + source)
             info['files'][unit.name] = fingerprint(unit)
     if found != sites.keys():
         raise ValueError(f'missing career observation sites: {sorted(sites.keys() - found)}')
@@ -314,37 +316,101 @@ def patch_results(generation, pe):
 
 
 def patch_garage(generation, read_pe, info):
+    for pc in (0x442be1, 0x442be8, 0x442c41, 0x442c48, 0x442cdb, 0x442cf5, 0x4d185c, 0x4d188e):
+        if read_pe(pc, 1) != b'\xc3':
+            raise ValueError(f'Unexpected return instruction for Custom Event at {pc:#x}')
+    for pc, encoding in ((0x44f510, '5351525589e5'), (0x44f5f0, '5351525589e5'),
+                         (0x44f59a, 'e86d110900'), (0x44f5a4, 'c70010000000'),
+                         (0x461270, '5156575589e5')):
+        original = bytes.fromhex(encoding)
+        if read_pe(pc, len(original)) != original:
+            raise ValueError(f'Unexpected native records boundary for Custom Event at {pc:#x}')
     units = {
         12: (
-            (0x442b90, '53', 'if (addon_garage::list(app, cpu, addon_garage::List::Colour)) return;'),
-            (0x442bf0, '53', 'if (addon_garage::list(app, cpu, addon_garage::List::Enabled)) return;'),
-            (0x442c80, '53', 'if (addon_garage::list(app, cpu, addon_garage::List::Labels)) return;'),
+            (0x442b90, '53', 'if (custom_event::list(app, cpu, addon_garage::List::Colour) ||'
+             ' addon_garage::list(app, cpu, addon_garage::List::Colour)) return;'),
+            (0x442bf0, '53', 'if (custom_event::list(app, cpu, addon_garage::List::Enabled) ||'
+             ' addon_garage::list(app, cpu, addon_garage::List::Enabled)) return;'),
+            (0x442c80, '53', 'if (custom_event::list(app, cpu, addon_garage::List::Labels) ||'
+             ' addon_garage::list(app, cpu, addon_garage::List::Labels)) return;'),
         ),
         14: (
             (0x449676, 'e86d490a00', 'addon_garage::setupResource(app, cpu.eax);'),
-            (0x44b392, 'a130925500', 'addon_garage::beforeInput(app);'),
-            (0x44b3ba, 'e8d1f70800', 'addon_garage::render(app, cpu);'),
+            (0x44b392, 'a130925500', 'custom_event::frame(app, cpu);\n    if (cpu.terminate) return;\n'
+             '#if defined(NFS_NETIPX18B_NATIVE_LOBBY) && defined(NFS_GLIDE3_TOUCH_PREVIEW)\n'
+             '    custom_event::roomEditorFrame(app, netipx1::nativeRoomMayEdit(app, cpu) &&'
+             ' app->getMemory<uint32_t>(0x6fd3b8) == 0);\n#endif\n'
+             '    addon_garage::beforeInput(app);'),
+            (0x44b3ba, 'e8d1f70800', 'addon_garage::render(app, cpu);\n    custom_event::render(app, cpu);'),
+            (0x44b3d9, '837df000', '#if defined(NFS_NETIPX18B_NATIVE_LOBBY) && defined(NFS_GLIDE3_TOUCH_PREVIEW)\n'
+             '    if (custom_event::roomEditorTransition(app, netipx1::nativeRoomMayEdit(app, cpu) &&'
+             ' app->getMemory<uint32_t>(0x6fd3b8) == 0)) {\n'
+             '        app->getMemory<uint32_t>(cpu.ebp - 0x10) = 5;\n'
+             '    }\n#endif'),
             # A standard action 5 goes through the player-name prompt before
             # opening its nextmenu. Read-only Garage navigation needs no name.
             (0x44b515, '803dfcd26f0000',
              'if (addon_garage::garageNavigation(app)) goto L_0x0044b65e;'),
+            (0x44b683, '8b152c925500',
+             'if (!custom_event::acceptRace(app, app->getMemory<uint32_t>(cpu.ebp - 0x10))) {\n'
+             '        app->getMemory<uint32_t>(cpu.ebp - 0x10) = 0;\n'
+             '        goto L_0x0044b360;\n    }'),
             (0x44b87d, 'e88ef6ffff', 'addon_garage::changeGroup(app, cpu.eax)'),
         ),
         15: (
+            (0x44e92f, '0f850f010000', 'if (int last = custom_event::roundEnds(app, 1); last >= 0) cpu.flags.zf = last;'),
+            (0x44e9ce, '7539', 'if (int last = custom_event::roundEnds(app, 2); last >= 0) cpu.flags.zf = last;'),
+            (0x44ea23, '7513', 'if (int last = custom_event::roundEnds(app, 2, 1); last >= 0) cpu.flags.zf = last;'),
             (0x44efec, 'ba9c945300', 'addon_garage::finish(app);'),
+            (0x45078c, 'e87fedffff', 'custom_event::prepareRoomRecords(app);'),
+        ),
+        16: (
+            (0x45542d, 'e8dea0ffff', 'custom_event::prepareRoomRecords(app);'),
+        ),
+        18: (
+            (0x461270, '51', '#if defined(NFS_NETIPX18B_NATIVE_LOBBY) && defined(NFS_GLIDE3_TOUCH_PREVIEW)\n'
+             '    if (custom_event::roomEditorAction(app, cpu, netipx1::nativeRoomMayEdit(app, cpu) &&'
+             ' app->getMemory<uint32_t>(0x6fd3b8) == 0)) return;\n#endif'),
+            (0x461ceb, '83c414', 'custom_event::fitRoomTrackCaption(app, cpu);'),
         ),
         19: (
+            (0x467cdd, 'e83effffff', 'custom_event::selectArtwork(app, cpu.ecx);'),
+            (0x467cea, 'e939010000', 'cpu.ax = custom_event::artworkKey(app, cpu.ax);'),
             (0x467d8d, '8b91b8000000', 'cpu.eax = addon_garage::previewModel(app, cpu.eax);'),
             (0x467d9d, 'e85e15fdff', 'cpu.eax = addon_garage::previewModel(app, cpu.eax);'),
             (0x467daa, 'e979000000', 'cpu.ax = addon_garage::previewModel(app, cpu.ax);'),
+            (0x468726, '39f0', 'cpu.esi = custom_event::artworkKey(app, cpu.esi);'),
             (0x468753, 'c1f810', 'cpu.edi = addon_garage::previewModel(app, cpu.edi);'),
             (0x468e89, '31d2', 'cpu.eax = addon_garage::previewModel(app, cpu.eax);'),
             (0x468ea6, 'eb28', 'cpu.esi = addon_garage::previewModel(app, cpu.esi);'),
         ),
+        21: (
+            (0x4742ee, 'a3acd46f00', 'custom_event::selectRoundTrack(app, cpu, 2);'),
+            (0x47433a, 'a3acd46f00', 'custom_event::selectRoundTrack(app, cpu, 1);'),
+        ),
+        26: (
+            (0x4a36f8, 'e8f3fcffff', 'custom_event::configureRace(app);'),
+        ),
+        32: (
+            # Both branches of the native best-lap query can supply the HUD.
+            # Isolate records before EA checks whether its table is live.
+            (0x4cef23, 'e8a806f8ff', 'custom_event::prepareRoomRecords(app);'),
+            (0x4cf0bb, '7502', 'if (int last = custom_event::roundEnds(app, 2); last >= 0) cpu.flags.zf = last;'),
+            (0x4cf0e1, '7502', 'if (int last = custom_event::roundEnds(app, 1); last >= 0) cpu.flags.zf = last;'),
+        ),
         33: (
-            (0x4d1850, '3da2070000', 'if (addon_garage::text(app, cpu)) return;'),
+            (0x4d1850, '3da2070000', 'if (custom_event::text(app, cpu) || addon_garage::text(app, cpu)) return;'),
         ),
     }
+    summary_checkpoints = {
+        12: ((0x4415bd, '66833d9c227a0021'), (0x4415d1, 'e83a540600'), (0x4415d6, 'e835490000')),
+        15: ((0x44e1ca, '31ff'), (0x44e635, 'b80b000000')),
+        26: ((0x4a3ec6, 'e805f2fcff'), (0x4a3ed7, 'e8d4f3fcff'), (0x4a3edc, '8945e0'), (0x4a3ef9, '8945e0')),
+    }
+    for number, checkpoints in summary_checkpoints.items():
+        units[number] += tuple((pc, raw, f'#if NFS_DIAGNOSTICS\n'
+            f'    custom_event::traceRoomSummary(app, cpu, {pc:#x}, {index});\n#endif')
+            for index, (pc, raw) in enumerate(checkpoints, number))
     for part, sites in units.items():
         unit = generation / f'nfs3hp.{part}.cpp'
         source = unit.read_text()
@@ -358,6 +424,8 @@ def patch_garage(generation, read_pe, info):
             else:
                 source = patch_instruction(source, pc, raw, lambda body:
                     f'#ifdef NFS_ADDON_CAREER\n    {call}\n#endif\n' + body)
-        unit.write_text('#ifdef NFS_ADDON_CAREER\n#include <lib/addon_garage.h>\n#endif\n' + source)
+        unit.write_text('#ifdef NFS_ADDON_CAREER\n#include <lib/custom_event.h>\n'
+                        '#if defined(NFS_NETIPX18B_NATIVE_LOBBY) && defined(NFS_GLIDE3_TOUCH_PREVIEW)\n'
+                        '#include "guest.h"\n#endif\n#endif\n' + source)
         info['files'][unit.name] = fingerprint(unit)
     info['addonGarage'] = {'sites': [pc for sites in units.values() for pc, _, _ in sites]}

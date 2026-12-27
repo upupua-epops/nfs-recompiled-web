@@ -129,6 +129,10 @@ function connectNetIpx(module, url, log, room = null, legacyRoomRoster = false, 
         module.nfsLobbyPing.receive(bytes);
         return;
       }
+      if (ready && room && bytes[0] === 0x17 && bytes[1] === 0x44) {
+        room.receiveTracks?.(bytes);
+        return;
+      }
       if (ready && room && bytes[0] === 0x17 && (bytes[1] === 0x41 || bytes[1] === 0x42)) {
         room.receive(bytes);
         return;
@@ -296,6 +300,25 @@ function createIpxRoomControls(module, toolbar, log, playerCreatesRoom = false, 
     };
   }
   module.netIpxRoomRequest = request;
+  module.proposeNativeRoomSeries = (entrants, choices) => {
+    if (!send || racing || !creatorStatus(lastStatus)) return false;
+    return module.nfsRoomTracks?.propose(send, 1, entrants, choices) ?? false;
+  };
+  module.saveNativeRoomEvent = (mode, variants, tracks) => {
+    if (!send || racing || !creatorStatus(lastStatus) || ![1, 2].includes(mode) || !Array.isArray(tracks))
+      return false;
+    return module.nfsRoomTracks?.propose(send, mode, mode === 1 ? 2 : tracks.length + 1,
+      tracks.map(row => ({row, variants}))) ?? false;
+  };
+  module.selectNativeRoomTrack = (row, mode, variants) => {
+    if (!send || racing || !creatorStatus(lastStatus)) return;
+    if (row < 2) {
+      module.nfsRoomTracks?.clear(send);
+      request(3, row);
+      return;
+    }
+    module.nfsRoomTracks?.propose(send, mode, 2, [{row, variants}]);
+  };
   if (nativeSettings) {
     module.createNativeIpxRoom = (first, second, third, attempt = 0) => {
       if (!send || transportState || create.disabled || pendingCreate) {
@@ -345,8 +368,11 @@ function createIpxRoomControls(module, toolbar, log, playerCreatesRoom = false, 
           || (op === 33 && value >= 0 && value < 53)
           || (op >= 34 && op <= 39 && (value === 0 || value === 1))
           || (nativeLists && op === 43 && Number.isInteger(value) && value >= 0 && value <= 2)
-          || (lobbyTraffic && op === trafficRequest && Number.isInteger(value) && value >= 0 && value < 5)))
+          || (lobbyTraffic && op === trafficRequest && Number.isInteger(value) && value >= 0 && value < 5))) {
+        if (op === 2 && module.nfsRoomTracks?.presentation())
+          module.nfsRoomTracks.clear(send);
         request(op, value);
+      }
     };
   } else {
     track.onchange = () => request(3, Number(track.value));
@@ -389,6 +415,12 @@ function createIpxRoomControls(module, toolbar, log, playerCreatesRoom = false, 
       voice?.open(output);
       request(1);
       timer = setInterval(() => request(1), 800);
+    },
+    receiveTracks(bytes) {
+      void module.nfsRoomTracks?.receive(bytes, send).catch(error => {
+        updateRoomStatus('Could not prepare the event circuits.');
+        log?.('[room-track-plan]', error.message);
+      });
     },
     receive(bytes) {
       if (voice?.receive(bytes)) return;
@@ -492,6 +524,7 @@ function createIpxRoomControls(module, toolbar, log, playerCreatesRoom = false, 
           module._nfs_ipx18b_lobby_traffic(0);
         }
         if (namedRooms && state === 0 && (transportState || lastStatus || racing)) {
+          module.nfsRoomTracks?.close();
           cancelCreate();
           module._nfs_ipx_directory_cancel_creation?.();
           module._nfs_ipx17d_select_room(0, 0);
@@ -567,6 +600,7 @@ function createIpxRoomControls(module, toolbar, log, playerCreatesRoom = false, 
     },
   close() {
     choices?.close();
+    module.nfsRoomTracks?.close();
     pendingTraffic = undefined;
     cancelCreate();
     voice?.close();

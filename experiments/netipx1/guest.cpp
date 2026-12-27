@@ -1,5 +1,8 @@
 #include <lib/diagnostic_logging.h>
 #include "guest.h"
+#ifdef SERVER_IPX17A_ROLE_PROBE
+#include "server-1b/room_return_state.h"
+#endif
 #ifdef NFS_NETIPX18B_NATIVE_LOBBY
 #include "lobby_room_options.h"
 #include "room_directory.h"
@@ -33,6 +36,9 @@ extern "C" EMSCRIPTEN_KEEPALIVE unsigned nfs_offline_traffic_level(int level) {
 #include <lib/mutex.h>
 #ifdef NFS_NEW_CAR_CATALOGUE
 #include <lib/car_catalogue.h>
+#endif
+#if defined(NFS_ADDON_CAREER) && defined(NFS_GLIDE3_TOUCH_PREVIEW)
+#include <lib/custom_event.h>
 #endif
 #include <lib/nativewaitaudit.h>
 #include <lib/pauseaudit.h>
@@ -1735,6 +1741,80 @@ private:
 };
 RoomChoiceLists* RoomChoiceLists::active = nullptr;
 
+#ifdef NFS_ADDON_CAREER
+extern "C" EMSCRIPTEN_KEEPALIVE void nfs_room_track_choice(int row) {
+    custom_event::roomSelectedTrack.store(row, std::memory_order_relaxed);
+}
+
+extern "C" EMSCRIPTEN_KEEPALIVE void nfs_room_series_active(int active) {
+    custom_event::roomSeriesActive.store(active != 0, std::memory_order_release);
+}
+
+extern "C" EMSCRIPTEN_KEEPALIVE void nfs_room_plan_presentation(unsigned mode, unsigned count,
+                                                                  unsigned index, unsigned firstRow) {
+    if ((mode != 1 && mode != 2) || count < 1 || count > 15 || index >= count || firstRow >= 64) {
+        custom_event::roomPlanPresentation.store(0, std::memory_order_release);
+        return;
+    }
+    custom_event::roomPlanPresentation.store(mode | (count << 2) | (index << 6) | (firstRow << 10),
+                                             std::memory_order_release);
+}
+
+class RoomTrackChoices final : public win32::GenericResource {
+public:
+    static inline RoomTrackChoices* active = nullptr;
+    explicit RoomTrackChoices() { active = this; }
+    ~RoomTrackChoices() override { active = nullptr; }
+    U selected() const { return storage.getBlockStart(); }
+    U labels() const { return selected() + 4; }
+    const custom_event::Track* choice(unsigned index) const {
+        return index < count ? model->at(rows[index]) : nullptr;
+    }
+    unsigned row(unsigned index) const { return rows[index]; }
+    bool nextPage(unsigned index) {
+        if (index >= count || rows[index] != next) return false;
+        page = page + 7 < offered.size() ? page + 7 : 0;
+        return true;
+    }
+    bool update(WinApplication* app) {
+        model = &custom_event::menu(app);
+        if (offered.empty()) {
+            for (unsigned row = 0; model->at(row); ++row)
+                offered.push_back(row);
+        }
+        const unsigned end = std::min(page + 7, unsigned(offered.size()));
+        count = 0;
+        unsigned current = app->getMemory<U>(0x6fd4ac);
+        const int chosen = custom_event::roomSelectedTrack.load(std::memory_order_relaxed);
+        if (chosen >= 0) current = unsigned(chosen);
+        app->getMemory<U>(selected()) = 0;
+        for (unsigned i = page; i < end; ++i) {
+            rows[count] = offered[i];
+            if (offered[i] == current) app->getMemory<U>(selected()) = count;
+            app->getMemory<uint16_t>(labels() + 2 * count++) = custom_event::trackBase + offered[i];
+        }
+        if (offered.size() > 7) {
+            rows[count] = next;
+            app->getMemory<uint16_t>(labels() + 2 * count++) = nextText;
+        }
+        app->getMemory<uint16_t>(labels() + 2 * count) = 0;
+        constexpr char prompt[] = "More Tracks...";
+        std::memcpy(memory(app, promptAddress()), prompt, sizeof(prompt));
+        return true;
+    }
+    U promptAddress() const { return labels() + 18; }
+    static constexpr unsigned nextText = custom_event::trackBase + custom_event::capacity;
+
+private:
+    static constexpr unsigned next = custom_event::capacity;
+    MemMap storage{4 + 18 + 16};
+    custom_event::Menu* model = nullptr;
+    std::vector<unsigned> offered;
+    std::array<unsigned, 8> rows{};
+    unsigned page = 0, count = 0;
+};
+#endif
+
 static int roomChoiceList(WinApplication* app, U name) {
     if (guestLabel(app, name, "ipxtraffic")) return 0;
     if (guestLabel(app, name, "ipxvoice")) return 1;
@@ -1742,6 +1822,19 @@ static int roomChoiceList(WinApplication* app, U name) {
 }
 
 bool resolveNativeRoomList(WinApplication* app, x86::CPU& cpu, bool labels) {
+#ifdef NFS_ADDON_CAREER
+    if (guestLabel(app, cpu.eax, "tracks") && namedRoomLobby(app, cpu) &&
+        (!labels || range(cpu.edx, 4))) {
+        if (!RoomTrackChoices::active) app->allocateResource(new RoomTrackChoices());
+        auto& tracks = *RoomTrackChoices::active;
+        if (tracks.update(app)) {
+            if (labels) app->getMemory<U>(cpu.edx) = tracks.selected();
+            cpu.eax = labels ? tracks.labels() : 0;
+            cpu.esp += 4;
+            return true;
+        }
+    }
+#endif
     int list = roomChoiceList(app, cpu.eax);
     if (list < 0 && guestLabel(app, cpu.eax, "oppnumber") && namedRoomLobby(app, cpu) &&
         app->getMemory<U>(0x6fd3b8) == 0) list = 2;
@@ -1761,6 +1854,13 @@ bool resolveNativeRoomList(WinApplication* app, x86::CPU& cpu, bool labels) {
 }
 
 bool resolveNativeRoomListText(WinApplication*, x86::CPU& cpu) {
+#ifdef NFS_ADDON_CAREER
+    if (RoomTrackChoices::active && cpu.eax == RoomTrackChoices::nextText) {
+        cpu.eax = RoomTrackChoices::active->promptAddress();
+        cpu.esp += 4;
+        return true;
+    }
+#endif
     const unsigned row = uint32_t(cpu.eax) - RoomChoiceLists::textId;
     if (!RoomChoiceLists::active || row >= RoomChoiceLists::words.size()) return false;
     cpu.eax = RoomChoiceLists::active->text(row);
@@ -1940,7 +2040,27 @@ bool requestNativeRoomChoice(WinApplication* app, const x86::CPU& cpu, U destina
     // list descriptors. The lobby refresh continues to read EA's published values.
     constexpr U track = 0x6fd4ac;
     constexpr U mode = 0x5556d8;
+#ifdef NFS_ADDON_CAREER
+    if (custom_event::roomModeDestination(destination)) destination = mode;
+    if (destination == mode && ordinal == 6 && namedRoomLobby(app, cpu)) {
+        if (nativeRoomMayEdit(app, cpu) && app->getMemory<U>(0x6fd3b8) == 0)
+            custom_event::requestRoomEditor();
+        return true; // Keep EA's selected race mode and IPX state unchanged.
+    }
+#endif
 #ifdef NFS_GLIDE3_TOUCH_PREVIEW
+#ifdef NFS_ADDON_CAREER
+    if (RoomTrackChoices::active && destination == RoomTrackChoices::active->selected() && namedRoomLobby(app, cpu)) {
+        auto& tracks = *RoomTrackChoices::active;
+        if (!nativeRoomOwner() || tracks.nextPage(ordinal) || !tracks.choice(ordinal)) return true;
+        unsigned variants = 0;
+        for (unsigned bit = 0; bit < 4; ++bit)
+            if (app->getMemory<U>(0x6fd4c0 + 4 * bit)) variants |= 1u << bit;
+        MAIN_THREAD_ASYNC_EM_ASM({ Module.selectNativeRoomTrack?.($0, $1, $2); },
+            tracks.row(ordinal), U(app->getMemory<U>(0x6fd3b8)), variants);
+        return true;
+    }
+#endif
     if (RoomChoiceLists::active && namedRoomLobby(app, cpu)) {
         const auto& lists = *RoomChoiceLists::active;
         if (destination == lists.selected(0) || destination == lists.selected(1)) {
@@ -1960,7 +2080,11 @@ bool requestNativeRoomChoice(WinApplication* app, const x86::CPU& cpu, U destina
     const unsigned operation = lobby_options::operation(destination);
     if (!operation && destination != track && destination != mode) return false;
     if (!namedRoomLobby(app, cpu)) return false;
-    if (!nativeRoomOwner() || app->getMemory<U>(destination) == ordinal) return true;
+    if (!nativeRoomOwner() || (app->getMemory<U>(destination) == ordinal
+#ifdef NFS_ADDON_CAREER
+        && !(destination == mode && (custom_event::roomPlanPresentation.load(std::memory_order_acquire) & 3))
+#endif
+        )) return true;
     if (operation) {
         if (lobby_options::permitted(operation, ordinal, app->getMemory<U>(0x6fd3b8)))
             sendNativeRoomRequest(operation, ordinal);
@@ -2245,6 +2369,25 @@ void barrierCheckpoint(WinApplication* app, const x86::CPU& cpu, unsigned pc) {
         case 0x4c6429: case 0x4c64c8:
         case 0x4c56c7: case 0x4c590c: case 0x4c556e:
             break;
+#ifdef SERVER_IPX17A_ROLE_PROBE
+        case 0x4c594c:
+            // Action 3 enters the original Return barrier while paused.
+            if (machines > frdprobe::nativeLobbyReturnCapacity + 1 ||
+                !dedicatedRestartRoster(app, cpu) || !range(0x7d369c, 28) ||
+                app->getMemory<U>(0x7d369c) != 0 || app->getMemory<U>(0x7d36a0) != 1 ||
+                app->getMemory<U>(0x7d36b4) != 2)
+                return;
+            break;
+        case 0x44e4f4:
+            // Results enters Summary33 after Finish7 with the retained room roster.
+            if (machines > frdprobe::nativeLobbyReturnCapacity + 1 ||
+                frdprobe::resultsRoomPopulation != machines - 1 ||
+                !dedicatedRestartRoster(app, cpu) || !range(0x7d369c, 28) ||
+                app->getMemory<U>(0x7d369c) != 1 || app->getMemory<U>(0x7d36a0) != 0 ||
+                app->getMemory<U>(0x7d36b4) != 0)
+                return;
+            break;
+#endif
         case 0x4c58cc:
             if (dedicatedRestartCpu != &cpu || !dedicatedRestartRoster(app, cpu)) return;
             break;

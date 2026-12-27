@@ -107,7 +107,7 @@ def merge_texture_archive(original, replacement, compressed):
     return output, {'images': dict(sorted(dimensions.items())), 'stockImages': retained, 'excludedImages': ignored}
 
 
-def apply_track_addons(directory, prepared, host_stock):
+def apply_track_addons(directory, prepared, host_stock, *, catalogue_stock=False):
     """Apply only visual replacements. Return unchanged HOST/client race paths."""
     replacements = {}
     if not directory.is_dir():
@@ -159,10 +159,11 @@ def apply_track_addons(directory, prepared, host_stock):
     host_originals = []
     for relative, data in overlays.items():
         destination = prepared / relative
-        if relative.parent.name in HOST_TRACKS:
+        if catalogue_stock or relative.parent.name in HOST_TRACKS:
             original = host_stock / relative
             original.parent.mkdir(parents=True, exist_ok=True)
             original.write_bytes(destination.read_bytes())
+        if relative.parent.name in HOST_TRACKS:
             host_originals.append(relative.as_posix())
         destination.write_bytes(data)
     # Hash the actual race resources, including any supplemental files in

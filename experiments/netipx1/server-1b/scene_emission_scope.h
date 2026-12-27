@@ -251,6 +251,23 @@ struct ResultsExitFade {
     const bool active;
 };
 
+// The final standings may draw an untextured rule during the native Results fade.
+struct ResultsFadeLine {
+    explicit ResultsFadeLine(win32::WinApplication* app, const x86::CPU& cpu)
+        : active(resultsFadingOut && resultsFrontendCpu == &cpu && !resultsFadeLineCpu &&
+                 !cpu.terminate && app->executionContextHeld(cpu))
+    {
+        if (active) resultsFadeLineCpu = &cpu;
+    }
+
+    ~ResultsFadeLine()
+    {
+        if (active) resultsFadeLineCpu = nullptr;
+    }
+
+    const bool active;
+};
+
 inline void observeFrontendProgress(win32::WinApplication* app, x86::CPU& cpu)
 {
     if (!renderingOriginalFrontend || !app->executionContextHeld(cpu)) return;

@@ -1501,6 +1501,24 @@ def main():
         lobby_source = output / "nfs3hp.26.native_lobby.cpp"
         source = texts[26].replace(menu_dispatch, "    if (!nativeLobbyBeforeSetup(app, cpu)) {\n"
             "    frdprobe::OriginalFrontend frontend(app, cpu);\n" + menu_dispatch + "\n    }")
+        if args.ipx17a_core and args.ipx17a_lobby_capacity and args.ipx17b:
+            join_copy = ("    // 0049eb7a  e8b10b0000             -call 0x49f730\n"
+                         "    cpu.esp -= 4;\n    sub_49f730(app, cpu);\n    if (cpu.terminate) return;")
+            if (source.count(join_copy) != 1 or source.count("L_0x0049ec44:") != 1 or
+                    read_pe(0x49eb7a, 7).hex() != "e8b10b000031d2"):
+                raise ValueError("unexpected native lobby Join copy boundary")
+            source = ('#include "ipx17a_role_boundary.h"\n' + source.replace(
+                join_copy, join_copy +
+                "\n    if (ipx17a::duplicatePendingLobbyNode(app, cpu)) goto L_0x0049ec44;"))
+            failed_setup = "    // 0049ec16  ff0de0017a00 "
+            if (source.count(failed_setup) != 1 or source.count("L_0x0049ec35:") != 1 or
+                    read_pe(0x49ec16, 8).hex() != "ff0de0017a00eb17"):
+                raise ValueError("unexpected native failed lobby peer setup boundary")
+            failure_return = "    // 0049ec1c  eb17 "
+            if source.count(failure_return) != 1:
+                raise ValueError("unexpected failed lobby peer return")
+            source = source.replace(failure_return,
+                "    ipx17a::retireFailedLobbyPeerSetup(app, cpu);\n" + failure_return)
         if args.separate_frontend_emission:
             race_exit = "    // 004a3ef9  8945e0 "
             if source.count(race_exit) != 1 or read_pe(0x4a3ef9, 3).hex() != "8945e0":
@@ -1567,7 +1585,14 @@ def main():
                 source = '#include "pause_surface_observer.h"\n' + source.replace(
                     marker, f"    frdprobe::observePauseKeyPath(app, cpu, {site:#x});\n" + marker)
                 if unit == 15:
-                    for site, raw in ((0x44e4f4, 'e817850500'), (0x44e4f9, '5d'), (0x44e600, '55'), (0x44e62c, '85c0'), (0x44e635, 'b80b000000'), (0x44e550, '53'), (0x44e510, '55'), (0x44e53b, 'e880ffffff')):
+                    # Results group zero has 16 scratch pointers and 16 output WORDs.
+                    for site, raw in ((0x44e1c0, '31c0'), (0x44e1c5, 'e8467a0000'),
+                                      (0x455c16, '83ec40'), (0x455c1f, '83f810'),
+                                      (0x455c29, 'c1e105'), (0x455c2e, '66c781d8955500ffff'),
+                                      (0x455c73, '8b14b5307d6700'), (0x455cb4, '66898451d8955500')):
+                        if read_pe(site, len(raw) // 2).hex() != raw:
+                            raise ValueError(f'Unexpected native Results capacity boundary {site:x}')
+                    for site, raw in ((0x44e1ca, '31ff'), (0x44e4f4, 'e817850500'), (0x44e4f9, '5d'), (0x44e600, '55'), (0x44e62c, '85c0'), (0x44e635, 'b80b000000'), (0x44e550, '53'), (0x44e510, '55'), (0x44e53b, 'e880ffffff')):
                         marker = f"    // {site:08x}  {raw} "
                         if source.count(marker) != 1 or read_pe(site, len(raw) // 2).hex() != raw:
                             raise ValueError(f"Unexpected Results summary boundary {site:x}")
@@ -1758,6 +1783,16 @@ def main():
                 left, right = source.index(begin), source.index(end)
                 if args.separate_scene_emission:
                     source = wrap_scene_draws(source, read_pe)
+                    for site in (0x4c0cc7, 0x4c0f45):
+                        raw = "ff1528f99e00"
+                        line = (f"    // {site:08x}  {raw}           -call dword ptr [0x9ef928]\n"
+                                "    cpu.ip = app->getMemory<x86::reg32>(x86::reg32(10418472) /* 0x9ef928 */);\n"
+                                "    cpu.esp -= 4;\n    app->dynamic_call(cpu.ip, cpu);\n"
+                                "    if (cpu.terminate) return;")
+                        if source.count(line) != 1 or read_pe(site, 6).hex() != raw:
+                            raise ValueError(f"Unexpected native line draw call at {site:#x}")
+                        source = source.replace(line,
+                            "    {\n    frdprobe::ResultsFadeLine scope(app, cpu);\n" + line + "\n    }")
                 else:
                     source = (source[:left] + "    if (!frdprobe::omitWorldFan(app, cpu)) {\n"
                               + source[left:right] + "    }\n" + source[right:])
@@ -1830,6 +1865,15 @@ def main():
             if unit == 42:
                 source = profile["observe_receiver"](profile["adapt_socket_controls"](source))
             source = profile["observe_tick_wait"](profile["observe_discovery"](source, part), part)
+            if unit == 51 and args.ipx17a_core and args.ipx17a_lobby_capacity and args.ipx17b:
+                queue_read = "    // 0051d827  8b7010 "
+                if (source.count(queue_read) != 1 or source.count("L_0x0051d820:") != 1 or
+                        read_pe(0x51d827, 11).hex() != "8b70108d4638e82e07ffff"):
+                    raise ValueError("unexpected dedicated lobby peer queue boundary")
+                source = '#include "ipx17a_role_boundary.h"\n' + source.replace(
+                    queue_read,
+                    "    if (ipx17a::unavailableLobbyPeerQueue(app, cpu)) goto L_0x0051d820;\n"
+                    + queue_read)
             if unit == 37:
                 # A producer may queue Prepare (0x14) and its stop (0x0f)
                 # after the worker cleared pending work but before it takes

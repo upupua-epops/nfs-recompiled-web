@@ -11,6 +11,7 @@
 #ifdef SERVER_1B_LIVE_IPX
 #include <lib/library.h>
 #include "frd_logical_window.h"
+#include "room_return_state.h"
 #include "world_presentation_observer.h"
 #include "../../modern-glide3/draw_contract.h"
 #endif
@@ -472,7 +473,8 @@ class CpuTextureApp final : public nfs3hp::Application {
             const auto a = self.argument(cpu, 0), b = self.argument(cpu, 1);
             if (a && b && win32::MemMap::containsRange(a, sizeof(LoadingVertex)) &&
                 win32::MemMap::containsRange(b, sizeof(LoadingVertex)) &&
-                (self.surface.drawOpaqueAxisLine(self.getMemory<LoadingVertex>(a), self.getMemory<LoadingVertex>(b))
+                (self.surface.drawOpaqueAxisLine(self.getMemory<LoadingVertex>(a), self.getMemory<LoadingVertex>(b),
+                                                 resultsFadeLineCpu == &cpu)
 #ifdef SERVER_2A_AUTHORITY
                  || (renderingOriginalFrontend && self.getMemory<uint32_t>(0x6fd3b0) == 1
                      && self.surface.drawOpaqueMenuGradient(self.getMemory<LoadingVertex>(a),
@@ -486,6 +488,17 @@ class CpuTextureApp final : public nfs3hp::Application {
         unsupportedNativeExport(app, cpu);
     }
 
+    const Texture* glyphTexture(uint32_t handle)
+    {
+        const auto* texture = uploadedTexture(handle);
+        if (!texture || texture->descriptor.small != 8 || texture->descriptor.large != 8 ||
+            texture->descriptor.aspect != 0 ||
+            (texture->descriptor.format != 11 && texture->descriptor.format != 12) ||
+            texture->descriptor.mask != 3)
+            return nullptr;
+        return texture;
+    }
+
     static void nativeDrawQuadMesh(win32::WinApplication* app, x86::CPU& cpu)
     {
         auto& self = *static_cast<CpuTextureApp*>(app);
@@ -493,13 +506,10 @@ class CpuTextureApp final : public nfs3hp::Application {
         if (!win32::MemMap::containsRange(cpu.esp, 16) || self.nativeLfb.address() ||
             self.fogMode != 0 || !self.addressing) return unsupportedNativeExport(app, cpu);
         const auto n = self.argument(cpu, 0), base = self.argument(cpu, 1), indices = self.argument(cpu, 2);
-        const auto* texture = self.uploadedTexture(self.selected);
+        const auto* texture = self.glyphTexture(self.selected);
         if (!n || n > maxQuads || !base || !indices || !win32::MemMap::containsRange(indices, n * 16))
             return unsupportedNativeExport(app, cpu);
-        if (self.selected && (!texture || texture->descriptor.small != 8 || texture->descriptor.large != 8 ||
-            texture->descriptor.aspect != 0 ||
-            (texture->descriptor.format != 11 && texture->descriptor.format != 12) ||
-            texture->descriptor.mask != 3)) return unsupportedNativeExport(app, cpu);
+        if (self.selected && !texture) return unsupportedNativeExport(app, cpu);
 
         std::array<std::array<LoadingVertex,4>,maxQuads> quads;
         for (unsigned i = 0; i < 4 * n; ++i) {
@@ -1679,6 +1689,11 @@ public:
     bool ownsTextureDescriptor(uint32_t handle) const
     {
         return textures.find(handle) != textures.end();
+    }
+
+    bool ownsGlyphTextureDescriptor(uint32_t handle)
+    {
+        return glyphTexture(handle) != nullptr;
     }
 
     void checkTextures(x86::CPU& cpu, uint32_t table, unsigned entries, size_t existing = 0)

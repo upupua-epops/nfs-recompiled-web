@@ -1,4 +1,5 @@
 #include <lib/diagnostic_logging.h>
+#include <lib/custom_event_files.h>
 #include "../ipx17d_traffic_layout.h"
 #include <cmath>
 #ifdef NFS_NETIPX18B_ROOM_OPTIONS
@@ -566,6 +567,15 @@ struct VoicePeer {
 
 using VoiceRoster = std::array<VoicePeer, ipx16b::playerCapacity>;
 VoiceRoster startVoiceRoster;
+#ifdef SERVER_IPX17A_ROLE_PROBE
+ipx17a::RaceRoster eventResultRoster;
+bool eventResultObserved = false;
+bool eventSeriesReturn = false;
+#if NFS_DIAGNOSTICS
+unsigned eventReturnTraceBudget = 0;
+#endif
+#endif
+int eventResultRow = -1;
 unsigned pendingVoiceCount = 0;
 unsigned pendingVoiceKind = 0;
 unsigned voiceRaceCount = 0;
@@ -599,6 +609,11 @@ void captureVoiceStart(win32::WinApplication* app, x86::CPU& cpu, unsigned mode,
                        unsigned count)
 {
     pendingVoiceCount = 0;
+#ifdef SERVER_IPX17A_ROLE_PROBE
+    eventResultRoster = {};
+    eventResultObserved = false;
+    eventSeriesReturn = false;
+#endif
     unsigned minHumans = 2;
 #ifdef NFS_NETIPX_TOUCH_ROOM_AI
     if (mode == 0) minHumans = 1;
@@ -618,6 +633,9 @@ void captureVoiceStart(win32::WinApplication* app, x86::CPU& cpu, unsigned mode,
         }
         startVoiceRoster[machine - 1] = voicePeer(live[machine - 1], role);
     }
+#ifdef SERVER_IPX17A_ROLE_PROBE
+    eventResultRoster = roster;
+#endif
     pendingVoiceCount = count;
     pendingVoiceKind = mode == 3;
 }
@@ -696,11 +714,20 @@ bool pollCreatorControl(win32::WinApplication* app, x86::CPU& cpu,
         const auto peer = std::find(live.begin(), end, request.node);
         const bool member = peer != end;
         const bool isCreator = member && creator && *creator == request.node;
-        const uint32_t track = app->getMemory<uint32_t>(trackIndex);
         const uint32_t mode = app->getMemory<uint32_t>(0x6fd3b8);
+        unsigned variants = 0;
+        for (unsigned bit = 0; bit < 4; ++bit)
+            if (app->getMemory<uint32_t>(0x6fd4c0 + 4 * bit)) variants |= 1u << bit;
+        bool trafficRequested = false;
+#if defined(NFS_NETIPX18B_ROOM_OPTIONS) && defined(NFS_NETIPX17D_TRAFFIC_STORAGE)
+        trafficRequested = lobbyTrafficEnabled && ipx17d::configuredTrafficPool.load(std::memory_order_relaxed) != 0;
+#endif
+        const int customTrack = isCreator && (request.op == 1 || request.op == 4)
+            ? MAIN_THREAD_EM_ASM_INT({ return Module.customRoomTrack?.($0, $1, $2) ?? -1; }, mode, variants, trafficRequested) : -1;
+        const uint32_t track = customTrack >= 0 ? unsigned(customTrack) : uint32_t(app->getMemory<uint32_t>(trackIndex));
         const bool expandedPursuit = creatorHotPursuit && mode == 3 && track == 0 &&
             ipx16b::dedicatedLobbyCapacity(app);
-        bool settingsSupported = (mode == 0 && (track == 0 || (creatorAlternateTrack && track == 1))) ||
+        bool settingsSupported = (mode == 0 && (customTrack >= 0 || track == 0 || (creatorAlternateTrack && track == 1))) ||
             (creatorHotPursuit && mode == 3 && track == 0 && population == 2 && !expandedPursuit);
         unsigned result = member ? 1 : 0;
 #ifdef NFS_NETIPX_TOUCH_ROOM_AI
@@ -751,6 +778,7 @@ bool pollCreatorControl(win32::WinApplication* app, x86::CPU& cpu,
         if (!start && expandedPursuit && ready && isCreator && (request.op == 1 || request.op == 4))
             settingsSupported = canStartExpandedPursuit(app, cpu, request.op == 4);
 #endif
+        if (customTrack == -2) settingsSupported = false;
 #ifdef NFS_NETIPX18B_ROOM_OPTIONS
         if (requestedRoomOwner && member && request.op == 1 && mode == 0)
             publishRoomAssists(app, request);
@@ -821,6 +849,15 @@ bool pollCreatorControl(win32::WinApplication* app, x86::CPU& cpu,
             case 4:
                 result = !settingsSupported ? 6 : ready ? 5 : 2;
                 start = result == 5;
+                if (start)
+                    eventResultRow = -1;
+                if (start && customTrack >= 0) {
+                    const auto saved = cpu;
+                    cpu.eax = track;
+                    commitNativeTrackChoice(app, cpu);
+                    cpu = saved;
+                    eventResultRow = MAIN_THREAD_EM_ASM_INT({ return Module.openCustomRoomTrack?.() ?? -1; });
+                }
 #ifdef NFS_NETIPX_TOUCH_ROOM_AI
                 if (start && normalRoom) {
                     // Type 2 carries the original option. EA expands option 2
@@ -949,15 +986,14 @@ bool supplyCreatorPauseAction(win32::WinApplication* app, x86::CPU& cpu)
         }
         const double age = emscripten_get_now() - request.receivedAt;
         const bool creator = request.node == *requestedRoomOwner && liveRaceMember(app, cpu, request.node);
-        // The stock Summary33 path excludes the wide (>8 machines)
-        // admission branch. The dedicated HOST contributes one machine.
         const auto raceMode = uint32_t(app->getMemory<uint32_t>(0x6fd3b8));
         const bool rosterRequired = asksRestart || asksReturn;
         const bool accept = creator && cpu.eax == 0 && age >= 0 && age <= 5000 &&
             (!rosterRequired || (int32_t(app->getMemory<uint32_t>(0x6fd3a0)) <= 1 &&
                                  netipx1::dedicatedRestartRoster(app, cpu))) &&
             (!asksReturn || (!voiceResultsProbeRequested && voiceRace &&
-                (raceMode == 0 || raceMode == 3) && voiceRaceCount >= 2 && voiceRaceCount <= 7 &&
+                (raceMode == 0 || raceMode == 3) && voiceRaceCount >= 2 &&
+                voiceRaceCount <= frdprobe::nativeLobbyReturnCapacity &&
                 unsigned(app->getMemory<uint16_t>(0x7a2276)) == voiceRaceCount + 1));
         replyRoomRequest(request, accept ? 5 : creator ? 6 : 1);
         if (accept && asksRestart) {
@@ -2587,8 +2623,108 @@ void stopDedicatedRacePrefix(win32::WinApplication* app, x86::CPU& cpu, uint32_t
 }
 #endif
 
+#ifdef SERVER_IPX17A_ROLE_PROBE
+void observeCustomTrackResult(win32::WinApplication* app, const x86::CPU& cpu)
+{
+    const auto word = [app](uint32_t address) { return uint32_t(app->getMemory<uint32_t>(address)); };
+    const auto projection = custom_event::roomTrackProjection.load(std::memory_order_acquire);
+    if (eventResultRow < 0 || eventResultObserved || !voiceRace || !eventResultRoster.players ||
+        !app->executionContextHeld(cpu) || cpu.terminate || !ipx17a::hostClock.goAt ||
+        creatorEndDispatched || voiceResultsProbeRequested || ipx17a::hostClock.expiryActionDispatched ||
+        word(0x6fd3b8) != 0 || word(0x7d36b4) != 0 || !word(0x7d369c))
+        return;
+
+    constexpr uint32_t sortedRows = 0x5595d8;
+    const unsigned count = word(0x677d30), laps = word(0x6fd4b4);
+    // 455c10 sorts group zero into 16 WORD rows. Summary33 separately
+    // checks the retained native roster before entering its barrier.
+    static_assert(ipx16b::playerCapacity == 16);
+    if (count < eventResultRoster.players || count > ipx16b::playerCapacity || !laps ||
+        !win32::MemMap::containsRange(sortedRows, 2 * count) ||
+        !win32::MemMap::containsRange(ipx17d::liveAllCars, 4 * count))
+        return;
+
+    struct Result {
+        unsigned machine, position, laps, time;
+        bool finished;
+    };
+    std::array<Result, ipx16b::playerCapacity> results{};
+    std::array<bool, ipx16b::playerCapacity> seen{};
+    unsigned players = 0, finishers = 0;
+    for (unsigned position = 0; position < count; ++position) {
+        const unsigned slot = app->getMemory<uint16_t>(sortedRows + 2 * position);
+        if (slot >= count || seen[slot]) return;
+        seen[slot] = true;
+        if (slot >= eventResultRoster.players) continue;
+        const auto car = word(ipx17d::liveAllCars + 4 * slot);
+        if (!win32::MemMap::containsRange(car, 0x2c8) || word(car + 0x1f0) != slot ||
+            word(car + 0x220) != ipx17d::liveConfig + ipx17d::configStride * slot)
+            return;
+        const unsigned completed = word(car + 0x234), time = word(car + 0x228);
+        const bool finished = word(car + 0x2c4) == 3 && completed == laps && time != 0;
+        finishers += finished;
+        results[players++] = {eventResultRoster.machineByRow[slot], position + 1, completed, time, finished};
+    }
+    if (players != eventResultRoster.players || !finishers) return;
+    eventResultObserved = true;
+    for (unsigned i = 0; i < players; ++i) {
+        const auto& result = results[i];
+        NFS_DIAGNOSTIC(std::fprintf(stderr,
+                     "[custom-event-native-result] addon=%d machine=%u position=%u laps=%u time=%u finished=%u\n",
+                     projection < 0 ? -1 : projection & 255, result.machine, result.position, result.laps, result.time,
+                     unsigned(result.finished)));
+    }
+    if (finishers != players)
+        return;
+    MAIN_THREAD_ASYNC_EM_ASM({ Module.beginNativeTrackFinish?.($0, $1); }, eventResultRow, players);
+    for (unsigned i = 0; i < players; ++i) {
+        const auto& result = results[i];
+        const auto& node = startVoiceRoster[result.machine - 1];
+        MAIN_THREAD_ASYNC_EM_ASM({ Module.appendNativeTrackFinish?.($0, $1, $2, $3, $4); },
+            node.high, unsigned(node.low), result.position, result.laps, result.time);
+    }
+    eventSeriesReturn = MAIN_THREAD_EM_ASM_INT({
+        return Module.nativeTrackSeriesReturnsToLobby?.($0) ? 1 : 0;
+    }, eventResultRow);
+    const unsigned machines = app->getMemory<uint16_t>(0x7a2276);
+    const unsigned connected = word(0x7a01e0);
+    if (eventSeriesReturn) {
+#if NFS_DIAGNOSTICS
+        eventReturnTraceBudget = 16;
+#endif
+        NFS_DIAGNOSTIC(std::fprintf(stderr,
+            "[custom-event-native-return] from=44e1ca machines=%u connected=%u players=%u hostRole=%u cancelled=%u\n",
+            machines, connected, players, unsigned(app->getMemory<uint16_t>(0x7a22da)),
+            unsigned(app->getMemory<uint16_t>(0x7a22dc))));
+    }
+    if (eventSeriesReturn && players >= 2 &&
+        players <= frdprobe::nativeLobbyReturnCapacity &&
+        connected == players && machines == players + 1) {
+        // Use the existing native Results-to-lobby frontend for the dedicated
+        // host after a verified natural finish with the full original roster.
+        voiceResultsProbeRequested = true;
+        frdprobe::resultsRoomPopulation = players;
+    }
+}
+#endif
+
 void observeVoiceNativeResults(win32::WinApplication* app, const x86::CPU& cpu, unsigned pc)
 {
+    if (pc == 0x44e1ca) {
+#ifdef SERVER_IPX17A_ROLE_PROBE
+        observeCustomTrackResult(app, cpu);
+#endif
+        return;
+    }
+#if defined(SERVER_IPX17A_ROLE_PROBE) && NFS_DIAGNOSTICS
+    if (eventSeriesReturn && eventReturnTraceBudget && app->executionContextHeld(cpu)) {
+        --eventReturnTraceBudget;
+        std::fprintf(stderr, "[custom-event-native-return] from=%06x requested=%u eax=%u session=%u machines=%u connected=%u hostRole=%u cancelled=%u\n",
+            pc, unsigned(voiceResultsProbeRequested), uint32_t(cpu.eax), uint32_t(app->getMemory<uint32_t>(0x7a22e0)),
+            unsigned(app->getMemory<uint16_t>(0x7a2276)), uint32_t(app->getMemory<uint32_t>(0x7a01e0)),
+            unsigned(app->getMemory<uint16_t>(0x7a22da)), unsigned(app->getMemory<uint16_t>(0x7a22dc)));
+    }
+#endif
     if (!voiceResultsProbeRequested || !app->executionContextHeld(cpu)) return;
     if (pc == 0x4a3edc) voiceLobbyMayResume = voiceRace && cpu.eax == 11;
     NFS_DIAGNOSTIC(std::printf("[voice-results-probe] pc=%06x eax=%u edx=%u session=%u machines=%u connections=%u "
@@ -2610,7 +2746,10 @@ void restoreRetiredFrontendBatches(win32::WinApplication* app, x86::CPU& cpu)
         if (!win32::MemMap::containsRange(batch, 0x24010))
             blocked(app, cpu, "unmapped retained frontend draw batch");
         const auto descriptor = uint32_t(app->getMemory<uint32_t>(batch));
-        if (!descriptor || textures.ownsTextureDescriptor(descriptor)) continue;
+        const bool glyphBatch = batch == 0x7f74c0 || batch == 0x81b4d0;
+        // The texture arena can reuse a retired atlas address for another texture.
+        if (!descriptor || (glyphBatch ? textures.ownsGlyphTextureDescriptor(descriptor)
+                                       : textures.ownsTextureDescriptor(descriptor))) continue;
 
         const auto queued = uint32_t(app->getMemory<uint32_t>(batch + 0xc));
         const auto saved = cpu;
@@ -2656,6 +2795,7 @@ bool resumeVoiceLobby(win32::WinApplication* app, x86::CPU& cpu)
     voiceResultsProbeRequested = false;
     frdprobe::resultsRoomPopulation = 0;
     if (retained) {
+        restoreRetiredFrontendBatches(app, cpu);
         // Results retires its textures in 44b90b. Restore the same unadorned
         // frontend that the native video startup selects at 4bc793 before a
         // dedicated Start draws its 49bab0 progress panel over that page.
@@ -2667,7 +2807,6 @@ bool resumeVoiceLobby(win32::WinApplication* app, x86::CPU& cpu)
                 blocked(app, cpu, "dedicated frontend restoration changed the retained lobby");
             NFS_DIAGNOSTIC(std::printf("[voice-results-headless-frontend] entry=44ba30 at=%.3f\n", emscripten_get_now()));
         }
-        restoreRetiredFrontendBatches(app, cpu);
         // Use the original dedicated lobby poll while the session is still live.
         runNativeLobbyPoll(app, cpu);
         return true;
@@ -2683,6 +2822,17 @@ bool resumeVoiceLobby(win32::WinApplication* app, x86::CPU& cpu)
 void observeNativeRaceExit(win32::WinApplication* app, x86::CPU& cpu)
 {
 #ifdef SERVER_IPX17A_ROLE_PROBE
+#if NFS_DIAGNOSTICS
+    const auto projection = custom_event::roomTrackProjection.load(std::memory_order_acquire);
+    if (projection >= 0 && app->executionContextHeld(cpu)) {
+        std::fprintf(stderr,
+                     "[custom-event-native-exit] addon=%d next=%u reason=%u ended=%u session=%u humans=%u sorted=%u vacancy=%u\n",
+                     projection & 255, uint32_t(cpu.eax), uint32_t(app->getMemory<uint32_t>(0x7d36b4)),
+                     uint32_t(app->getMemory<uint32_t>(0x7d369c)), uint32_t(app->getMemory<uint32_t>(0x7a22e0)),
+                     eventResultRoster.players, unsigned(eventResultObserved),
+                     unsigned(ipx17a::hostClock.expiryActionDispatched));
+    }
+#endif
     if (ipx17a::observeLastRaceQuit && app->executionContextHeld(cpu)) {
         NFS_DIAGNOSTIC(std::printf("[ipx17a-native-race-exit] at=%.3f next=%u reason=%u ended=%u session=%u connections=%u\n",
                     emscripten_get_now(), uint32_t(cpu.eax), uint32_t(app->getMemory<uint32_t>(0x7d36b4)),

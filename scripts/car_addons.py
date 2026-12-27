@@ -61,15 +61,15 @@ def write_viv(members):
     return struct.pack('>4sIII', b'BIGF', header + len(payload), len(members), header) + directory + payload
 
 
-def fce_parts(data):
+def fce_parts(data, part_counts=(12, 13)):
     # FCE3 uses six tables, relative to the 0x1f04-byte header. Triangle
     # indices are relative to the part's own vertex range.
     if len(data) < FCE_HEADER:
         raise ValueError('incomplete FCE3 header')
     triangles, vertices, arts = struct.unpack_from('<3I', data, 4)
     count, = struct.unpack_from('<I', data, 0xf8)
-    if arts != 1 or count not in (12, 13) or not vertices or not triangles:
-        raise ValueError('expected a single-texture FCE3 car with twelve or thirteen ordered parts')
+    if arts != 1 or count not in part_counts or not vertices or not triangles:
+        raise ValueError('unexpected FCE3 texture, geometry or part count')
     offsets = struct.unpack_from('<6I', data, 0x10)
     lengths = [stride * (triangles if i == 2 else vertices) for i, stride in enumerate(FCE_TABLES)]
     if list(offsets) != [sum(lengths[:i]) for i in range(6)] or FCE_HEADER + sum(lengths) != len(data):

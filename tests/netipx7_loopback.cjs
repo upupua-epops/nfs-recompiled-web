@@ -42,7 +42,7 @@ function createLab({ profile = 'control', port = 0, deferred = false, origins = 
       }
       const sender = peers.get(source);
       const receiver = peers.get(destination);
-      if (roomFrames?.allowNative && !roomFrames.allowNative(source, destination, packet))
+      if (roomFrames?.allowNative && !roomFrames.allowNative(source, destination, packet, output))
         return;
       if (!instrumentTraffic) {
         output(destination, packet);

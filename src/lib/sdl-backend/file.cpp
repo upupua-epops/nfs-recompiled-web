@@ -1,9 +1,23 @@
 #include <lib/diagnostic_logging.h>
 #include <lib/webperformance.h>
 #include <lib/file.h>
+#include <lib/custom_event_files.h>
 #include <sys/types.h>
 #include <sys/stat.h>
 #include <fcntl.h>
+#ifdef __EMSCRIPTEN__
+# include <emscripten.h>
+extern "C" EMSCRIPTEN_KEEPALIVE void nfs_room_track_projection(int profile, int index)
+{
+    const int projection = profile >= 0 && profile <= 7 && index >= 0 && index < 55 ? profile * 256 + index : -1;
+    custom_event::roomTrackProjection.store(projection, std::memory_order_release);
+}
+extern "C" EMSCRIPTEN_KEEPALIVE void nfs_track_art_ready(unsigned index, unsigned flags)
+{
+    if (index < custom_event::stagedArtwork.size())
+        custom_event::stagedArtwork[index].store(flags & 3, std::memory_order_release);
+}
+#endif
 #ifdef _WIN32
 # include <windows.h>
 # include <io.h>
@@ -162,7 +176,46 @@ static std::string resolveGamePath(const char* filename)
     std::string path = moveToRoot(filename);
     std::transform(path.begin(), path.end(), path.begin(), ::tolower);
     std::replace(path.begin(), path.end(), '\\', '/');
-    return resolvePathCaseInsensitive(path);
+    path = resolvePathCaseInsensitive(path);
+    constexpr std::string_view customArtwork = "/fedata/art/track/custom";
+    if (const auto marker = path.rfind(customArtwork); marker != std::string::npos) {
+        const auto name = path.substr(marker + customArtwork.size());
+        if (name.size() == 6 && name.compare(2, 4, ".viv") == 0 &&
+            name[0] >= '0' && name[0] <= '5' && name[1] >= '0' && name[1] <= '9') {
+            const unsigned index = 10 * (name[0] - '0') + name[1] - '0';
+            if (index < 55) return "/nfs3-custom-tracks/" + std::to_string(index) + "/selection.viv";
+        }
+    }
+    int projection = custom_event::activeTrackProjection.load(std::memory_order_acquire);
+    if (projection < 0)
+        projection = custom_event::roomTrackProjection.load(std::memory_order_acquire);
+    if (projection >= 0) {
+        std::string directory = "/gamedata/tracks/trk000/";
+        directory[directory.size() - 2] += projection >> 8;
+        const std::string stage = "/nfs3-custom-tracks/" + std::to_string(projection & 255) + '/';
+        if (const auto marker = path.find(directory); marker != std::string::npos)
+            return stage + path.substr(marker + directory.size());
+        if ((custom_event::stagedArtwork[projection & 255].load(std::memory_order_acquire) & custom_event::loadingArt) &&
+            path.find("/fedata/art/slides/") != std::string::npos) {
+            const auto name = path.substr(path.find_last_of('/') + 1);
+            const bool carSlide = name.size() == 9 && name.compare(2, 7, "_00.qfs") == 0 &&
+                name[0] >= '0' && name[0] <= '9' && name[1] >= '0' && name[1] <= '9';
+            if (carSlide || (name.size() > 10 && name.rfind("addon-", 0) == 0 &&
+                name.compare(name.size() - 4, 4, ".qfs") == 0)) return stage + "loading.qfs";
+        }
+    }
+    const bool localEvent = custom_event::isolatedResults.load(std::memory_order_acquire);
+    if (localEvent || custom_event::isolatedRoomResults.load(std::memory_order_acquire)) {
+        const auto start = path.find("/fedata/");
+        if (start != std::string::npos) {
+            const auto relative = path.substr(start);
+            if ((localEvent && relative == "/fedata/config/config.dat") ||
+                relative.rfind("/fedata/stats/", 0) == 0 ||
+                relative.rfind("/fedata/save/", 0) == 0)
+                return "/nfs3-custom-profile" + relative;
+        }
+    }
+    return path;
 }
 
 std::string File::resolvePath(const char* filename)
@@ -215,6 +268,8 @@ FileEnumerator::FileEnumerator(const char* filename)
     :   m_pattern(moveToRoot(filename))
     ,   m_index(-1)
 {
+    if (custom_event::isolatedResults.load(std::memory_order_acquire))
+        m_pattern = resolveGamePath(filename);
     std::transform(m_pattern.begin(), m_pattern.end(), m_pattern.begin(), ::tolower);
     SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "Enumerate %s", m_pattern.c_str());
 #ifdef _WIN32
@@ -472,11 +527,7 @@ void File::setCdDirectory(const char* path)
 
 x86::reg32 File::remove(const char *filename)
 {
-    std::string f = moveToRoot(filename);
-    std::transform(f.begin(), f.end(), f.begin(), ::tolower);
-    for (std::string::iterator it = f.begin(); it != f.end(); ++it)
-        if (*it == '\\') *it = '/';
-    f = resolvePathCaseInsensitive(f);
+    const auto f = resolveGamePath(filename);
     if (_unlink(f.c_str()) != 0)
     {
         SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "unable to delete file %s", filename);

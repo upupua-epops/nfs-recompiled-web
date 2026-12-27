@@ -4,6 +4,7 @@ const { receiveNativeVoice } = require('../experiments/netipx1/voice/native-voic
 const { randomBytes } = require('node:crypto');
 const { performance } = require('node:perf_hooks');
 const { createRoomFrames } = require('./netipx17a_room_frames.cjs');
+const trackControl = require('../experiments/netipx1/voice/custom-track-room.cjs');
 
 const tag = Buffer.from([0x17, 0x41]);
 const servicePort = 0x0452;
@@ -15,12 +16,13 @@ function isNative(packet, size, kind, source = gamePort, destination = gamePort)
 }
 
 function createNamedRooms(startHost, log, options = {}) {
-  const { voice, directory = false, directCreate = false, playerCapacity = 16 } = options;
+  const { voice, directory = false, directCreate = false, playerCapacity = 16, trackCatalogue } = options;
   const rooms = new Map();
   const bySocket = new Map();
   const byNode = new Map();
   const byKey = new Map();
   const pending = new Map();
+  const lastJoinSequence = new Map();
   const pingFrames = new WeakMap();
   const pingProfiles = new WeakMap();
 
@@ -47,10 +49,12 @@ function createNamedRooms(startHost, log, options = {}) {
 
   function detach(client) {
     bySocket.get(client)?.frames.close(client);
+    bySocket.get(client)?.event?.retire(client);
     voice?.leave(client);
     bySocket.get(client)?.members.delete(client);
     bySocket.delete(client);
     pending.delete(client);
+    lastJoinSequence.delete(client);
     pingProfiles.delete(client);
   }
 
@@ -58,6 +62,14 @@ function createNamedRooms(startHost, log, options = {}) {
     const lease = pending.get(client);
     if (lease && performance.now() > lease.expires) detach(client);
     return bySocket.get(client);
+  }
+
+  function confirmNativeJoin(client, room, output) {
+    const lease = pending.get(client);
+    if (!lease?.response || !lease.profile || bySocket.get(client) !== room) return;
+    pending.delete(client);
+    if (room.event?.selection)
+      output(client, trackControl.encodeFrame(trackControl.wire.prepare, room.event.preparationFrame));
   }
 
   function create(client, packet, peers, output) {
@@ -79,6 +91,8 @@ function createNamedRooms(startHost, log, options = {}) {
     const token = randomBytes(16).toString('hex');
     const room = { id: directory ? randomBytes(16).toString('hex') : undefined,
       name, creator: client, request: id, members: new Set(), admitted: false };
+    if (trackCatalogue)
+      room.event = trackControl.createRoomTrackState(trackCatalogue);
     const closeRoom = () => {
       rooms.delete(key);
       byKey.delete(token);
@@ -108,7 +122,7 @@ function createNamedRooms(startHost, log, options = {}) {
 
   function joinable(room) {
     return Boolean(room?.host && room.admitted && (room.description || room.creatorReady) &&
-      room.frames.joinable() && room.members.size - 1 < playerCapacity);
+      !room.trackStart && !room.event?.inSeries && room.frames.joinable() && room.members.size - 1 < playerCapacity);
   }
 
   function creatorReady(room, host, peers, output, source) {
@@ -121,6 +135,61 @@ function createNamedRooms(startHost, log, options = {}) {
     ]));
     log({event: 'created-room-accepting', room: room.name, id: room.id, host: room.hostNode,
       node: peers.get(room.creator).id, request: room.request, source});
+  }
+
+  function trackMembers(room, peers) {
+    return [...room.members].filter(client => peers.has(client) && !pending.has(client));
+  }
+
+  function trackPlayerNodes(room, peers, members) {
+    return members.filter(member => member !== room.host).map(member => peers.get(member).id);
+  }
+
+  function broadcastTrack(room, peers, output, op, data) {
+    const packet = trackControl.encodeFrame(op, data);
+    for (const member of trackMembers(room, peers)) output(member, packet);
+  }
+
+  function receiveTrackControl(client, packet, peers, output) {
+    const room = currentRoom(client);
+    if (!peers.has(client) || !room?.event || !room.admitted || pending.has(client))
+      return;
+    const message = trackControl.decodeFrame(packet);
+    if (!message)
+      return;
+    const {propose, prepare, received, rejected, clear, finish, results} = trackControl.wire;
+    const broadcast = (op, data) => broadcastTrack(room, peers, output, op, data);
+    try {
+      if (message.op === propose && client === room.creator && !room.trackStart && room.frames.joinable()) {
+        const spec = message.data;
+        const entrants = trackMembers(room, peers).length - 1;
+        if (spec?.mode === 2 && spec.entrants !== entrants)
+          throw Error('Select one Knockout round fewer than the number of drivers');
+        broadcast(prepare, room.event.propose(spec?.mode === 1 ? {...spec, entrants} : spec));
+      }
+      if (message.op === received)
+        room.event.witness(client, message.data);
+      if (message.op === finish && client === room.host && !room.frames.joinable() &&
+          room.event.recordFinish(message.data)) {
+        const series = room.event.seriesResult;
+        if (series) broadcast(results, series);
+        log({event: 'native-track-finish-accepted', room: room.name, planId: message.data.planId,
+          attempt: message.data.attempt, index: message.data.index, players: message.data.rows.length});
+      }
+      if (message.op === rejected && !room.trackStart && client === room.host &&
+          room.event.matchesPreparation(message.data)) {
+        room.event.clear();
+        broadcast(clear, {});
+        output(room.creator, trackControl.encodeFrame(rejected, {message: message.data.message}));
+      }
+      if (message.op === clear && !room.trackStart && (client === room.host ||
+          (client === room.creator && room.frames.joinable()))) {
+        room.event.clear();
+        broadcast(clear, {});
+      }
+    } catch (error) {
+      output(client, trackControl.encodeFrame(rejected, {message: error.message}));
+    }
   }
 
   return {
@@ -158,11 +227,32 @@ function createNamedRooms(startHost, log, options = {}) {
           capacity: playerCapacity}));
     },
     receive(client, packet, peers, output) {
+      if (trackCatalogue && packet.subarray(0, 2).equals(trackControl.tag)) {
+        receiveTrackControl(client, packet, peers, output);
+        return true;
+      }
       if (voice && peers.has(client) && packet[0] === 0x17 && packet[1] === 0x42) {
         if (packet[2] === 16 || packet[2] === 17) {
           const room = bySocket.get(client);
           if (room?.host === client && receiveNativeVoice(voice, room, packet) && packet[2] === 16) {
-            if (packet[3] === 2) room.frames.returnToLobby(memberTable(room, peers), output);
+            if (packet[3] === 2) {
+              if (room.event?.selection) {
+                const players = trackPlayerNodes(room, peers, trackMembers(room, peers));
+                if (room.event.canPrepareNext(players)) {
+                  room.event.advance(room.event.index + 1);
+                  broadcastTrack(room, peers, output, trackControl.wire.prepare,
+                    room.event.preparationFrame);
+                  log({event: 'native-track-next-round', room: room.name,
+                    planId: room.event.selection.planId, index: room.event.index});
+                } else {
+                  const result = room.event.seriesResult;
+                  const completedPlan = result && result.index + 1 === result.total ? result.planId : undefined;
+                  room.event.clear();
+                  broadcastTrack(room, peers, output, trackControl.wire.clear, {completedPlan});
+                }
+              }
+              room.frames.returnToLobby(memberTable(room, peers), output);
+            }
             if (packet[3] === 5) {
               // The authenticated HOST witnessed EA remove this participant.
               // Release just this routing membership. A surviving race keeps
@@ -207,6 +297,26 @@ function createNamedRooms(startHost, log, options = {}) {
         return true;
       }
       if (room) {
+        if (room.event?.selection && client === room.creator && id && packet.length === 5 && (op === 1 || op === 4)) {
+          const members = trackMembers(room, peers);
+          const nodes = trackPlayerNodes(room, peers, members);
+          if (room.trackStart || !room.event.ready(members) || members.length !== room.members.size ||
+              !room.event.canStartRoster(nodes)) {
+            reply(output, client, op + 16, id, 2);
+            return true;
+          }
+          if (op === 4) room.trackStart = {id, node: peers.get(client).id, members, nodes};
+        }
+        if (client === room.host && op === 20 && packet.length === 11 &&
+            room.trackStart?.id === id && room.trackStart.node === packet.subarray(5).toString('hex')) {
+          const {members, nodes} = room.trackStart;
+          room.trackStart = undefined;
+          if (packet[4] === 5) {
+            const present = members.filter(member => room.members.has(member));
+            const start = room.event.begin(present, nodes);
+            broadcastTrack(room, peers, output, trackControl.wire.round, start);
+          }
+        }
         room.frames.receive(client, packet, memberTable(room, peers), output);
         if (voice && client === room.host && op === 17 && id && packet.length === 11) {
           // The authenticated HOST answers the existing roster status poll.
@@ -237,6 +347,11 @@ function createNamedRooms(startHost, log, options = {}) {
           const bytes = packet.subarray(30, 41);
           bytes.copy(name, 0, 0, bytes.indexOf(0) < 0 ? 11 : bytes.indexOf(0));
           pingProfiles.set(client, {slot, name});
+          const lease = pending.get(client);
+          if (lease) {
+            lease.profile = true;
+            confirmNativeJoin(client, profileRoom, output);
+          }
         }
       }
       const ownerRoom = directCreate ? currentRoom(client) : undefined;
@@ -251,18 +366,23 @@ function createNamedRooms(startHost, log, options = {}) {
       const node = peers.get(client)?.id;
       const destination = packet.subarray(0, 6).toString('hex');
       const room = byNode.get(destination);
-      if (!node || !room?.admitted || (directory && !joinable(room)) || currentRoom(client) ||
+      const attached = currentRoom(client);
+      if (!node || !room?.admitted || (directory && !joinable(room) && attached !== room) ||
+          (attached && attached !== room) ||
           packet.subarray(23, 29).toString('hex') !== destination ||
           packet.subarray(59, 65).toString('hex') !== node)
         return;
-      attach(client, room);
+      const sequence = packet.readUInt32BE(15);
+      if (attached && lastJoinSequence.get(client) === sequence) return;
+      if (!attached) attach(client, room);
       // EA increments this native request number for each new Join from the
       // same game instance and the HOST echoes it in the response.
-      pending.set(client, { sequence: packet.readUInt32BE(15), expires: performance.now() + 15000 });
+      lastJoinSequence.set(client, sequence);
+      pending.set(client, { sequence, expires: performance.now() + 15000 });
       room.frames.publishTraffic(output, client);
     },
 
-    allowNative(source, destination, packet) {
+    allowNative(source, destination, packet, output) {
       const from = currentRoom(source);
       const to = currentRoom(destination);
       if (directory && source === from?.host && from === to && isNative(packet, 176, 0xea646563)) {
@@ -284,7 +404,13 @@ function createNamedRooms(startHost, log, options = {}) {
           log({ event: 'room-join-response', host: from.hostNode, sequence,
             requested: lease.sequence, status, matched });
           if (matched) {
-            if (status === 1) pending.delete(destination);
+            if (status === 1) {
+              // The HOST can answer after the joining EA client has timed out.
+              // Only that client's native lobby profile confirms admission.
+              lease.response = true;
+              lease.expires = performance.now() + 15000;
+              confirmNativeJoin(destination, from, output);
+            }
             else detach(destination);
           }
         }

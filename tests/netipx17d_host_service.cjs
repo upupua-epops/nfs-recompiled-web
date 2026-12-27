@@ -8,7 +8,8 @@ const path = require('node:path');
 const trafficPools = new Map([['off', 0], ['rush-hour', 40]]);
 
 function hostService({ wasm, evidence, key, port, log, maxRooms = 1, legacyRoomRoster = false,
-                       packaged = false, diagnostics = true, traffic = 'off', lobbyTraffic = false, roomRestart = false, vehicleData = null }) {
+                       packaged = false, diagnostics = true, traffic = 'off', lobbyTraffic = false,
+                       roomRestart = false, vehicleData = null, trackAssets = null }) {
   const trafficPool = trafficPools.get(traffic);
   if (trafficPool === undefined || (trafficPool && (port !== 8074 || legacyRoomRoster)) ||
       (lobbyTraffic && ((!packaged && ![8074, 8075, 8076, 8077, 8078, 8079, 8081, 8088].includes(port)) || legacyRoomRoster || trafficPool !== 0)) ||
@@ -54,12 +55,29 @@ function hostService({ wasm, evidence, key, port, log, maxRooms = 1, legacyRoomR
         NET_IPX_18B_ROOM_RESTART: roomRestart ? '1' : '0',
         NET_SERVER_1B_DIRECT_LOBBY: '1', NET_SERVER_1B_NATIVE_START: '0',
         ...(vehicleData ? { NET_IPX_VEHICLE_DATA: vehicleData } : {}),
+        ...trackAssets,
         ...(packaged ? { NET_IPX_PACKAGED_ROOM_PORT: String(port) } : {}),
         NET_SERVER_1B_GAME_DATA: data, NET_SERVER_1B_IPX_URL: `ws://127.0.0.1:${port}/netipx1/ipx17b`,
         SDL_VIDEO_DRIVER: 'dummy', SDL_AUDIO_DRIVER: 'dummy' },
     });
-    child.stdout?.on('data', write);
-    child.stderr.on('data', write ?? (chunk => process.stderr.write(chunk)));
+    let trackDiagnostics = 0;
+    function hostOutput(consume) {
+      let partial = '';
+      return chunk => {
+        consume(chunk);
+        if (!diagnostics || !trackAssets || trackDiagnostics >= 96) return;
+        const lines = (partial + chunk.toString('utf8')).split('\n');
+        partial = lines.pop().slice(-512);
+        for (const line of lines) {
+          if (trackDiagnostics >= 96) break;
+          if (line.length > 512 || !/^\[(?:custom-event-native-(?:result|exit|return)|voice-results-(?:game-setup|dialog|exit-fade|resume))\] [\w .==-]+$/.test(line)) continue;
+          ++trackDiagnostics;
+          log({event: 'native-track-diagnostic', roomName, pid: child.pid, detail: line});
+        }
+      };
+    }
+    if (write) child.stdout?.on('data', hostOutput(write));
+    child.stderr.on('data', hostOutput(write ?? (chunk => process.stderr.write(chunk))));
     log({ event: 'room-host-spawn', node: owner, pid: child.pid, file, roomName, traffic, trafficPool });
     const exit = new Promise(resolve => child.once('close', (status, signal) => {
       processes.delete(child);

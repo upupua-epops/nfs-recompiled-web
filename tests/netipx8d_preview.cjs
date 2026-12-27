@@ -7,7 +7,7 @@ const path = require('node:path');
 const { performance } = require('node:perf_hooks');
 const { configFromFile, createLobbyVoice } = require('../experiments/netipx1/voice/voice.cjs');
 const { readLanVoice, startLanVoiceGateway } = require('../experiments/netipx1/voice/lan-voice.cjs');
-const { createStartupRoutes } = require('../experiments/netipx1/voice/startup-routes.cjs');
+const { createStartupRoutes, readTrackCatalogue } = require('../experiments/netipx1/voice/startup-routes.cjs');
 const { createGlobalChat } = require('../experiments/netipx1/voice/global-chat.cjs');
 const { createLab } = require('./netipx7_loopback.cjs');
 const music = require('../experiments/netipx1/voice/music-routes.cjs')(path.resolve(__dirname, '../music'));
@@ -132,12 +132,17 @@ async function main() {
   if (vehicleData && (!roomBuild || !/^[a-f0-9]{64}$/.test(vehicleData)))
     throw Error('Invalid dedicated vehicle data manifest');
   const hostKey = roomBuild ? randomBytes(16).toString('hex') : process.env.NET_IPX_17A_CREATOR_KEY;
+  const trackCatalogue = readTrackCatalogue(directory, manifest.trackCatalogue);
+  const trackAssets = packaged && namedRooms && trackCatalogue && {
+    NET_IPX_ROOM_TRACKS: path.resolve(directory, '../assets/tracks'),
+    NET_IPX_ROOM_TRACK_CATALOGUE: manifest.trackCatalogue.sha256,
+  };
   if (hostKey && !dedicatedIpx && !(ipxNine && port === 8065))
     throw Error('Room controls require the isolated dedicated profile');
   const service = roomBuild ? hostService({
     wasm: path.resolve('build', roomBuild, 'simhts_probe.js'), packaged,
     evidence: path.resolve(roomEvidence), key: hostKey, port, log, maxRooms: namedRooms ? 2 : 1, diagnostics,
-    legacyRoomRoster, traffic, lobbyTraffic, roomRestart, vehicleData,
+    legacyRoomRoster, traffic, lobbyTraffic, roomRestart, vehicleData, trackAssets,
   }) : null;
   const voice = namedRooms && manifest.lobbyVoice ? createLobbyVoice({ ...configFromFile(process.env.NFS_VOICE_CONFIG),
     ...(lan ? {clientUrl: '/room-voice'} : {}), off: manifest.touchLobbyR16 === true,
@@ -147,7 +152,7 @@ async function main() {
   const roomFrames = namedRooms ? createNamedRooms(service.start, log, {
     nativeOptions: process.env.NET_IPX_18B_ROOM_OPTIONS === '1', lobbyTraffic, roomRestart, voice,
     opponentNumber: manifest.touchLobbyR16 === true, directory: roomDirectory, directCreate: roomDirectory && manifest.netIpx1.directCreate === true,
-    playerCapacity: maxEndpoints - 1,
+    playerCapacity: maxEndpoints - 1, trackCatalogue: trackAssets ? trackCatalogue : undefined,
   })
     : hostKey ? createRoomFrames(hostKey, log, service?.start) : null;
   if (service) manifest.netIpx1.playerCreatesRoom = true;
@@ -211,7 +216,7 @@ async function main() {
   const info = Buffer.from(JSON.stringify(manifest));
   const lanInfo = lan && Buffer.from(JSON.stringify({...manifest,
     netIpx1: {...manifest.netIpx1, sameOrigin: true, url: '/netipx1/ipx17b'}}));
-  const startup = createStartupRoutes(directory, manifest, types);
+  const startup = createStartupRoutes(directory, manifest, types, trackCatalogue);
   let sawNavigation = false;
   relay.server.removeAllListeners('request');
   relay.server.on('request', (request, response) => {
@@ -233,7 +238,8 @@ async function main() {
         'Cross-Origin-Resource-Policy': 'same-origin'}).end(body);
       return;
     }
-    if (name.startsWith('nfs-assets/') && startup(request, response, pathname)) return;
+    if ((name.startsWith('nfs-assets/') || name.startsWith('nfs-track-assets/')) &&
+        startup(request, response, pathname)) return;
     const metadata = name === 'build-info.json';
     const servedManifest = lanInfo && request.socket.encrypted ? lanInfo : info;
     if (!['GET', 'HEAD'].includes(request.method) ||

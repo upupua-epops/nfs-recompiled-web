@@ -3,6 +3,8 @@ const {createHash} = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const diagnosticLog = process.env.NET_IPX_DIAGNOSTICS === '0' ? null : console.log;
+const trackRoot = process.env.NET_IPX_ROOM_TRACKS;
+const trackWire = trackRoot ? require('../voice/custom-track-room.cjs') : null;
 
 const [modulePath, resourcePath, iniPath, colPath, ccmPath, frdPath, qfsPath, mode,
     sfxPath, horizonPath, skyPath, capturePath, catalogRoot] = process.argv.slice(2);
@@ -268,6 +270,117 @@ runtime.onRuntimeInitialized = async () => {
         if (mode === '--live-ipx-native-cpu-thrash') {
             const stageResources = require('../../net4d1b/resources.cjs');
             const assets = require('./room-assets.cjs')(memfs);
+            if (trackRoot) {
+                const catalogueBytes = fs.readFileSync(path.join(trackRoot, 'catalogue.json'));
+                assert.equal(sha256(catalogueBytes), process.env.NET_IPX_ROOM_TRACK_CATALOGUE);
+                const catalogue = JSON.parse(catalogueBytes);
+                let plan;
+                let roundIndex = 0;
+                let preparation = 0;
+                let preparedSky;
+                let start;
+                let pendingFinish;
+                let reportFinish;
+                runtime.receiveDedicatedTracks = (bytes, send) => {
+                    const message = trackWire.decodeFrame(Buffer.from(bytes));
+                    if (message?.op === trackWire.wire.clear) {
+                        plan = null;
+                        preparedSky = undefined;
+                        start = pendingFinish = reportFinish = undefined;
+                        runtime._nfs_room_track_projection(-1, -1);
+                    }
+                    if (message?.op === trackWire.wire.round) {
+                        const announced = message.data;
+                        const expected = plan?.rounds[announced?.index];
+                        if (expected && plan.planId === announced.planId && announced.index === roundIndex &&
+                            announced.preparation === preparation &&
+                            Number.isSafeInteger(announced.attempt) && announced.attempt > 0 &&
+                            announced.current?.id === expected.id && announced.current.revision === expected.revision) {
+                            start = announced;
+                            reportFinish = report => send(trackWire.encodeFrame(trackWire.wire.finish, report));
+                        }
+                        return;
+                    }
+                    if (message?.op !== trackWire.wire.prepare) return;
+                    const {planId, index, preparation: nextPreparation} = message.data ?? {};
+                    plan = null;
+                    preparedSky = undefined;
+                    start = pendingFinish = reportFinish = undefined;
+                    try {
+                        const requested = trackWire.resolveRoomEvent(catalogue, message.data);
+                        assert.equal(requested.planId, planId);
+                        const choice = requested.rounds[index];
+                        const series = [1, 2].includes(requested.mode) &&
+                            requested.entrants <= trackWire.dedicatedSeriesCapacity;
+                        assert(Number.isInteger(index) && choice &&
+                            Number.isSafeInteger(nextPreparation) && nextPreparation > preparation &&
+                            (requested.rounds.length === 1 || series) &&
+                            requested.rounds.every(round => trackWire.supportsDedicatedRound(
+                                catalogue, round, series ? 0 : requested.mode, round.variants, false)),
+                            'This circuit, mode or material layout is unavailable for IPX');
+                        if (choice.row < 9)
+                            preparedSky = assets.stageOriginalTrack(data, catalogue.originals[choice.row]);
+                        else {
+                            assets.stageTrackPlan(trackRoot, catalogue, {...requested, rounds: [choice]});
+                            preparedSky = memfs.readFile('/nfs3-custom-tracks/' + (choice.row - 9) + '/sky.fsh');
+                        }
+                        memfs.mkdirTree('/game/gamedata/tracks/trk' + choice.profile.toString(16).padStart(3, '0'));
+                        plan = requested;
+                        roundIndex = index;
+                        preparation = nextPreparation;
+                        send(trackWire.encodeFrame(trackWire.wire.received, {planId, index, preparation}));
+                    } catch (error) {
+                        send(trackWire.encodeFrame(trackWire.wire.rejected,
+                            {planId, index, preparation: nextPreparation, message: error.message}));
+                    }
+                };
+                runtime.beginNativeTrackFinish = (row, count) => {
+                    pendingFinish = undefined;
+                    if (plan && start?.current.row === row && start.index === roundIndex &&
+                        reportFinish && count > 0 && count <= 16)
+                        pendingFinish = {count, report: {planId: start.planId, index: roundIndex,
+                            attempt: start.attempt, rows: []}};
+                };
+                runtime.appendNativeTrackFinish = (high, low, place, laps, finishTick) => {
+                    if (!pendingFinish) return;
+                    const node = (high >>> 0).toString(16).padStart(8, '0') +
+                        (low >>> 0).toString(16).padStart(4, '0');
+                    pendingFinish.report.rows.push({node, place, laps, finishTick: finishTick >>> 0});
+                    if (pendingFinish.report.rows.length === pendingFinish.count) {
+                        reportFinish(pendingFinish.report);
+                        pendingFinish = undefined;
+                    }
+                };
+                runtime.customRoomTrack = (nativeMode, variants, traffic) => {
+                    if (!plan) return -1;
+                    const round = plan.rounds[roundIndex];
+                    // All files for this revision were prepared. EA publishes
+                    // live race options, which can change in the lobby.
+                        if ([1, 2].includes(plan.mode) && (nativeMode !== 0 || variants !== round.variants))
+                        return -2;
+                    return trackWire.supportsDedicatedRound(catalogue, round, nativeMode, variants, !!traffic)
+                        ? round.profile : -2;
+                };
+                runtime.openCustomRoomTrack = () => {
+                    const round = plan?.rounds[roundIndex];
+                    runtime._nfs_room_track_projection(round?.profile ?? -1, (round?.row ?? 0) - 9);
+                    return round?.row ?? -1;
+                };
+                runtime.nativeTrackSeriesReturnsToLobby = row => [1, 2].includes(plan?.mode) &&
+                    start?.index === roundIndex && start.current.row === row;
+                runtime.customRoomSky = profile => {
+                    const round = plan?.rounds[roundIndex];
+                    return round?.profile === profile ? preparedSky : null;
+                };
+                runtime.nativeUnusedTrackSlot = (mirror, entries, ordinal, material, index) => {
+                    const round = plan?.rounds[roundIndex];
+                    const track = round && (round.row >= 9 ? catalogue.addons[round.row - 9] : catalogue.originals[round.row]);
+                    const proof = track?.headlessMaterials?.[mirror ? 1 : 0];
+                    if (!proof || proof.entries !== entries) return -1;
+                    if (ordinal >= 0) return proof.unused[ordinal]?.[1] ?? -1;
+                    return proof.unused.some(([row, slot]) => row === material && slot === index) ? index : -1;
+                };
+            }
             const manifest = stageResources(memfs, data, true, {
                 audit: Boolean(diagnosticLog), ownBuffers: true, carAssets: assets,
             });
@@ -367,14 +480,16 @@ runtime.onRuntimeInitialized = async () => {
                     skies.set(1, checked(`${track}/sky.fsh`,
                         'd4baa3a18f74238bb46052f52b123b66d9601de37ea8d325671cfa693e1ef851'));
                 }
-                const matches = (source, address, length) => +Buffer.from(runtime.HEAPU8.buffer,
-                    address, length).equals(source);
+                const matches = (source, address, length) => +(Boolean(source) && Buffer.from(runtime.HEAPU8.buffer,
+                    address, length).equals(source));
                 runtime.nativeRaceSfxMatches = (address, length) => matches(sfx, address, length);
                 const sky = skies.get(0);
                 // Preserve the Hometown interface for the archived probes.
-                runtime.nativeRaceSkyMatches = (address, length, track = 0) => matches(skies.get(track), address, length);
-                runtime.nativeRaceSkyWord = offset => sky.readUInt32LE(offset);
-                runtime.nativeRaceSkyLength = track => skies.get(track)?.length ?? 0;
+                const skyFor = track => runtime.customRoomSky?.(track) ?? skies.get(track);
+                let loadedSky = sky;
+                runtime.nativeRaceSkyMatches = (address, length, track = 0) => matches(skyFor(track), address, length);
+                runtime.nativeRaceSkyWord = offset => loadedSky.readUInt32LE(offset);
+                runtime.nativeRaceSkyLength = track => (loadedSky = skyFor(track))?.length ?? 0;
                 diagnosticLog?.('[native-race-assets]', JSON.stringify(files));
             }
             if (fs.existsSync(addonManifest) || process.env.NET_IPX_VEHICLE_DATA) {
@@ -664,17 +779,22 @@ runtime.onRuntimeInitialized = async () => {
         if (runtime.ipxVehicleData) url.searchParams.set('vehicleData', runtime.ipxVehicleData);
         let room = null;
         if (runtime.ipx17aCreatorControl) {
+            let sendPacket;
             const key = Buffer.from(process.env.NET_IPX_17A_CREATOR_KEY, 'hex');
             assert((wideLobby || legacyRoomRoster || (ipx17a && runtime.ipx17aObserveLastRaceQuit && url.port === '8065')) &&
                 key.length === 16 && typeof runtime._nfs_ipx17a_room_request === 'function');
             room = {
                 open(send) {
+                    sendPacket = send;
                     require('../voice/native-voice-bridge.cjs').attachNativeVoice(runtime, send);
                     runtime.replyDedicatedRoom = (op, id, value, ...node) =>
                         send(Uint8Array.of(0x17, 0x41, op + 16, id, value, ...node));
                     assert(send(Uint8Array.of(0x17, 0x41, 0, ...key)));
                     if (packagedOrigin && runtime.ipx17dRoomName)
                         runtime.publishDedicatedLobbyReady = () => send(Uint8Array.of(0x17, 0x41, 28, 0, 0));
+                },
+                receiveTracks(bytes) {
+                    runtime.receiveDedicatedTracks?.(bytes, sendPacket);
                 },
                 receive(bytes) {
                     if (bytes.length !== 11) return;

@@ -49,6 +49,22 @@ runtime.onRuntimeInitialized = () => {
         FS.close(independent);
         FS.close(duplicate);
 
+        const hometown = 'gamedata/tracks/trk000';
+        const trackDir = '/game/' + hometown;
+        const simulation = Buffer.from('EA bootstrap simulation data');
+        const sky = Buffer.from('EA sky data');
+        FS.mkdirTree(trackDir);
+        FS.writeFile(trackDir + '/simhts.dat', simulation, {mode: 0o444});
+        fs.mkdirSync(path.join(dir, hometown), {recursive: true});
+        fs.writeFileSync(path.join(dir, hometown, 'sky.fsh'), sky);
+        const metadata = data => ({size: data.length, sha256: createHash('sha256').update(data).digest('hex')});
+        const track = {id: 'trk000', files: {'simhts.dat': metadata(simulation), 'sky.fsh': metadata(sky)}};
+        assert.deepEqual(assets.stageOriginalTrack(dir, track), sky);
+        assert.deepEqual(assets.stageOriginalTrack(dir, track), sky);
+        assert.throws(() => assets.stageOriginalTrack(dir, {
+            ...track, files: {...track.files, 'simhts.dat': {...metadata(simulation), sha256: '0'.repeat(64)}},
+        }), /simhts\.dat/);
+
         fs.writeFileSync(file, Buffer.from('replaced contents'));
         assert.throws(() => FS.open(guest, 'r'));
         assert.throws(() => assets.sha256(guest), /changed/);

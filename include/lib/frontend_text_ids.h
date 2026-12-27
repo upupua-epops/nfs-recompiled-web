@@ -14,10 +14,14 @@ inline constexpr unsigned garageFixedLabels = 4;
 inline constexpr unsigned garageCarCapacity = 80;
 inline constexpr unsigned controlsBase = 0x7f20;
 inline constexpr unsigned controlsCapacity = 32;
+inline constexpr unsigned customEventBase = 0x7e60;
+inline constexpr unsigned customEventTrackCapacity = 64;
+inline constexpr unsigned customEventFixedLabels = 26;
 
 static_assert(musicBase + musicGroups * musicStride <= carBase);
 static_assert(carBase + carCapacity <= garageBase);
-static_assert(garageBase + garageFixedLabels + garageCarCapacity <= controlsBase);
+static_assert(garageBase + garageFixedLabels + garageCarCapacity <= customEventBase);
+static_assert(customEventBase + customEventFixedLabels + customEventTrackCapacity <= controlsBase);
 static_assert(controlsBase + controlsCapacity <= 0x8000);
 
 } // namespace frontend_text_ids

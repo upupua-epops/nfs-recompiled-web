@@ -16,10 +16,12 @@ test('directory requires an admitted live HOST and preserves identity across nam
   const router = createNamedRooms((owner, settings) => new Promise(resolve => {
     launch.push({owner, settings, resolve});
   }), () => {}, {directory: true});
-  const peers = new Map(['ownerA','ownerB','hostA','hostB','hostC','guest','observer'].map((name,index) =>
-    [name,{id:'02000000000'+(index+1)}]));
-  const id = socket => peers.get(socket).id;
-  const send = (socket, packet) => router.receive(socket, packet, peers, () => {});
+  const sockets = Object.fromEntries(['ownerA','ownerB','hostA','hostB','hostC','guest','observer']
+    .map(name => [name, {}]));
+  const peers = new Map(Object.entries(sockets).map(([name,socket],index) =>
+    [socket,{id:'02000000000'+(index+1)}]));
+  const id = name => peers.get(sockets[name]).id;
+  const send = (name, packet) => router.receive(sockets[name], packet, peers, () => {});
   const flush = () => new Promise(setImmediate);
   const announce = (host, owner, name, attrs) => {
     const wire = Buffer.alloc(187);
@@ -30,7 +32,7 @@ test('directory requires an admitted live HOST and preserves identity across nam
     wire.writeUInt16BE(0x4000,29);
     wire.write(name,55,'ascii');
     Buffer.from(attrs).copy(wire,87);
-    assert(router.allowNative(host,owner,wire));
+    assert(router.allowNative(sockets[host],sockets[owner],wire));
   };
   const create = async (owner, host, name, attrs) => {
     send(owner, control(5,1,0,Buffer.from(name)));
@@ -60,27 +62,45 @@ test('directory requires an admitted live HOST and preserves identity across nam
   join.writeUInt32BE(3,15);
   node(id('hostA')).copy(join,23);
   node(id('guest')).copy(join,59);
-  router.beforeNative('guest',join,peers,()=>{});
+  router.beforeNative(sockets.guest,join,peers,()=>{});
   assert.deepEqual(router.listRooms(a.id),[a], 'a pending Join holds a slot without raising the count');
+  join.writeUInt32BE(4,15);
+  router.beforeNative(sockets.guest,join,peers,()=>{});
+  assert.deepEqual(router.listRooms(a.id),[a], 'the retry reuses the pending slot');
   const accepted = Buffer.alloc(47);
   accepted.writeUInt16BE(0x4000,6);
   accepted.writeUInt16BE(0x4000,8);
   accepted.writeUInt32BE(0xea727370,11);
   accepted.writeUInt32BE(3,15);
   accepted.writeUInt32BE(1,39);
-  assert(router.allowNative('hostA','guest',accepted));
+  assert(router.allowNative(sockets.hostA,sockets.guest,accepted));
+  assert.deepEqual(router.listRooms(a.id),[a], 'the old response cannot accept the retry');
+  accepted.writeUInt32BE(4,15);
+  assert(router.allowNative(sockets.hostA,sockets.guest,accepted));
+  assert.deepEqual(router.listRooms(a.id),[a], 'a late success is not a member until EA publishes its lobby profile');
+  const profile = Buffer.alloc(117);
+  node(id('hostA')).copy(profile);
+  profile.writeUInt16BE(0x4000,6);
+  profile.writeUInt16BE(0x4000,8);
+  profile.writeUInt32BE(0xea646174,11);
+  profile[15] = 0xfe;
+  profile[16] = 96;
+  profile.writeUInt32LE(3,21);
+  profile.writeUInt32LE(1,25);
+  profile.write('Guest',30,'ascii');
+  router.beforeNative(sockets.guest,profile,peers,()=>{});
   assert.deepEqual(router.listRooms(a.id),[{...a,humans:2}]);
   const leave = Buffer.alloc(15);
   leave.writeUInt16BE(0x4000,6);
   leave.writeUInt16BE(0x4000,8);
   leave.writeUInt32BE(0xea6f7574,11);
-  assert(router.allowNative('hostA','guest',leave));
+  assert(router.allowNative(sockets.hostA,sockets.guest,leave));
   await flush();
   assert.deepEqual(router.listRooms(a.id),[a]);
   send('hostA',control(20,8,5,node(id('ownerA'))));
   assert.deepEqual(router.listRooms(),[b]);
   assert.deepEqual(router.listRooms(a.id),[]);
-  router.close('hostA');
+  router.close(sockets.hostA);
   launch[0].resolve();
   await flush();
   await flush();

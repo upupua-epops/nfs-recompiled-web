@@ -17,7 +17,7 @@ El QFS terminado en `0` es la variante normal y el terminado en `1` la variante 
 
 - **Hometown.** El `tr00.frd` del mod cambia vértices, particiones y objetos. Se conserva el FRD original íntegro. Cada QFS de 16 bits conserva las 176 entradas de EA. Las entradas adicionales `0176` y `0177` se excluyen porque el FRD original no las referencia. Las variantes `tr000_8.qfs` y `tr001_8.qfs` corresponden a la ruta de 8 bits y conservan la versión original instalada. Se excluye `tr00.frd.settings.t3ed`. Las variantes de `3tr00*.hrz`, `tr00.col`, `tr00.ccm`, `simhts.dat`, `speeds*.bin`, `tut00*.bin` y `tr000*.can` suministradas eran idénticas a los originales preparados y se dejan en su sitio. [Hometown HD, de 3DSchuminator](https://www.nfsaddons.com/downloads/nfshp/tracks/9643/hometown-hd-textures-some-geometry-fix.html)
 - **Redrock Ridge, Atlantica, Lost Canyons, Summit y Empire City.** Texturas originales de edwardgeo, conversión a NFS III de Rider66. Los README de High Stakes describen la instalación de sus ediciones para NFS IV. Esta receta solo monta los archivos de las conversiones a NFS III y usa Modern Patch 1.6.1. No modifica ajustes globales de juego ni instala un parche de NFS IV. [Paquetes y créditos](https://www.nfsaddons.com/downloads/nfshp/tracks/)
-- **Altas.** La colección no contiene circuitos nuevos. El tipo `new-track` queda reservado al ID de un futuro catálogo ampliado. La build advierte y lo omite. Dos reemplazos para el mismo ID detienen la preparación.
+- **Altas.** Para crear una entrada nueva, usa un paquete en [`inputs/tracks/`](custom-tracks.md). Los reemplazos instalados en `inputs/addons/` mantienen el ID, el índice de EA y su historial. No ocupan plazas adicionales. Dos reemplazos para el mismo ID detienen la preparación.
 
 ## Instalación y retirada
 
@@ -28,9 +28,6 @@ ya estén en `inputs/addons/`. Para retirar un circuito, saca su carpeta
 `inputs/addons/track-trkNNN/` y recompila. Cada ejecución prepara un árbol
 nuevo desde la ISO y el Modern Patch.
 
-La build experimental conserva la ruta de carga gráfica original del HOST
-dedicado. Para los dos circuitos que admite ese perfil, Hometown y Redrock
-Ridge, el HOST monta las texturas de EA y ambos extremos verifican la misma
-huella de los demás recursos de circuito y los recursos de vehículos. Los
-clientes muestran las texturas HD. La capacidad virtual de texturas de Glide3
-se amplía a 32 MiB en builds con pistas HD para conservar la resolución.
+Cada paquete de reemplazo contiene un `addon.json` de esquema `1` con `type: "replace-track"` y `target` igual al ID de EA. Coloca los archivos QFS y FSH compatibles junto al manifiesto. El importador deja una copia de las texturas originales para el catálogo de simulación y el HOST dedicado. Los clientes muestran el reemplazo HD y la revisión IPX del circuito original conserva sus hashes de recursos EA.
+
+Actualizar los archivos visuales no cambia el ID, los récords ni las condiciones originales de desbloqueo. Si un archivo cambia la geometría, instálalo como circuito adicional independiente.

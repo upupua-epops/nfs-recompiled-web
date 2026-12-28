@@ -66,6 +66,7 @@ export NFS_PACKAGE_SETTINGS="$work/package-settings.json"
 "$NET_IPX_BUILD_PYTHON" -B scripts/fetch-release-runtime.py "$target" \
     --downloads "$root/.build-tools/downloads" --runtime "$work/runtime"
 export NET_IPX_VOICE_SDK="$work/runtime/livekit-client.umd.js"
+export NFS_CONVERSION_ROOM=1
 bash scripts/build-dedicated-voice.sh
 
 package="$root/build/$NFS_VOICE_BUILD_TAG/nfs3-$target"

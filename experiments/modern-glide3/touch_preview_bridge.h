@@ -13,10 +13,13 @@ class LobbyRosterLayout {
 public:
     LobbyRosterLayout(win32::WinApplication& app, const x86::CPU& cpu, int x, int y);
     unsigned nativeRow(unsigned row) const;
+    void drawOccupancy(win32::WinApplication& app, x86::CPU& cpu,
+                       void (*draw)(win32::WinApplication*, x86::CPU&), int x, int y) const;
     void preservePoliceCount(win32::WinApplication& app) const;
 
 private:
     std::array<unsigned, 8> rows{};
+    unsigned occupiedCount = 0;
     int policeCount = -1;
 };
 void introFrame();

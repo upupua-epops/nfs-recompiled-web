@@ -6,6 +6,7 @@ build
 /local/
 /build/
 /inputs/
+/New_Tracks/
 /.build-tools/
 /.env
 /deployment/

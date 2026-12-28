@@ -439,6 +439,15 @@ runtime.onRuntimeInitialized = async () => {
                         pendingFinish = undefined;
                     }
                 };
+                runtime.keepsCustomRoomTrackVariants = () =>
+                    Boolean(plan && ([1, 2, trackWire.conversionMode].includes(plan.mode) ||
+                        plan.rounds[roundIndex]?.row >= 9));
+                runtime.canSetCustomRoomTrackVariant = (bit, value) => {
+                    const round = plan?.mode === 0 ? plan.rounds[roundIndex] : null;
+                    return !!round && round.row >= 9 && (bit === 0 || bit === 1) &&
+                        (value === 0 || value === 1 && trackWire.supportsDedicatedRound(
+                            catalogue, round, 0, 1 << bit, false));
+                };
                 runtime.customRoomTrack = (nativeMode, variants, traffic) => {
                     if (!plan) return -1;
                     const round = plan.rounds[roundIndex];

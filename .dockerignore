@@ -16,6 +16,7 @@ local
 deployment
 
 /music/
+/New_Tracks/
 
 /inputs/addon-identities.json
 /inputs/addon-identities.lock

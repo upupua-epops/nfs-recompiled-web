@@ -10,6 +10,7 @@
 #include <atomic>
 #include <cmath>
 #include <cstddef>
+#include <cstdio>
 #include <cstring>
 #include <emscripten/threading.h>
 #include <mutex>
@@ -147,6 +148,7 @@ LobbyRosterLayout::LobbyRosterLayout([[maybe_unused]] win32::WinApplication& app
         occupied[count++] = row;
         if (row < rows.size() && (app.getMemory<uint8_t>(entry + 80) & 0x10)) ++police;
     }
+    occupiedCount = count;
     const std::lock_guard<std::mutex> lock(rosterMutex);
     rosterFirst = std::clamp(rosterFirst + rosterSteps, 0, std::max(0, int(count) - int(rows.size())));
     rosterSteps = 0;
@@ -170,6 +172,32 @@ LobbyRosterLayout::LobbyRosterLayout([[maybe_unused]] win32::WinApplication& app
 }
 
 unsigned LobbyRosterLayout::nativeRow(unsigned row) const { return rows[row]; }
+
+void LobbyRosterLayout::drawOccupancy([[maybe_unused]] win32::WinApplication& app,
+                                     [[maybe_unused]] x86::CPU& owner,
+                                     [[maybe_unused]] void (*draw)(win32::WinApplication*, x86::CPU&),
+                                     [[maybe_unused]] int x, [[maybe_unused]] int y) const {
+#if defined(NFS_NETIPX18B_NATIVE_LOBBY) && defined(NFS_NETIPX16B)
+    if (!occupiedCount) return;
+    char label[20]{};
+    std::snprintf(label, sizeof(label), "Players: %u/%u", occupiedCount, unsigned(ipx16b::playerCapacity));
+
+    // Match the native headings. EA consumes the string during this call and pops both arguments.
+    auto cpu = owner;
+    cpu.esp -= sizeof(label);
+    const auto text = uint32_t(cpu.esp);
+    std::memcpy(&app.getMemory<char>(text), label, sizeof(label));
+    cpu.eax = text;
+    cpu.edx = x + 2;
+    cpu.ebx = y - 14;
+    cpu.ecx = 0x12;
+    cpu.esp -= 12;
+    app.getMemory<uint32_t>(cpu.esp + 4) = 0;
+    app.getMemory<uint32_t>(cpu.esp + 8) = 0xff649dfd;
+    draw(&app, cpu);
+    owner.terminate = cpu.terminate;
+#endif
+}
 
 void LobbyRosterLayout::preservePoliceCount(win32::WinApplication& app) const {
     if (policeCount >= 0) app.getMemory<uint32_t>(0x55e5d0) = unsigned(policeCount);

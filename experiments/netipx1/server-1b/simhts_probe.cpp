@@ -460,6 +460,17 @@ void replyRoomRequest(const RoomRequest& request, unsigned status)
 }
 
 #ifdef NFS_NETIPX18B_ROOM_OPTIONS
+std::optional<std::array<uint32_t, 2>> nativeTrackVariantsBeforeAddon;
+
+void restoreNativeTrackVariants(win32::WinApplication* app)
+{
+    if (!nativeTrackVariantsBeforeAddon) return;
+    for (unsigned i = 0; i < netipx1::lobby_options::trackVariantAddresses.size(); ++i)
+        app->getMemory<uint32_t>(netipx1::lobby_options::trackVariantAddresses[i]) =
+            (*nativeTrackVariantsBeforeAddon)[i];
+    nativeTrackVariantsBeforeAddon.reset();
+}
+
 bool applyRoomOption(win32::WinApplication* app, x86::CPU& cpu, unsigned op, unsigned value,
                      unsigned mode)
 {
@@ -475,6 +486,17 @@ bool applyRoomOption(win32::WinApplication* app, x86::CPU& cpu, unsigned op, uns
             if (value - 4 >= catalogCount) return false;
         }
         app->getMemory<uint32_t>(opponentAddress) = value;
+    } else if (trackVariant(op)) {
+        const auto bit = op - reverseTrackOp;
+        const bool supported = MAIN_THREAD_EM_ASM_INT({
+            return +Boolean(Module.canSetCustomRoomTrackVariant?.($0, $1));
+        }, bit, value);
+        if (!supported) return false;
+        if (!nativeTrackVariantsBeforeAddon)
+            nativeTrackVariantsBeforeAddon = std::array<uint32_t, 2>{
+                app->getMemory<uint32_t>(trackVariantAddresses[0]),
+                app->getMemory<uint32_t>(trackVariantAddresses[1])};
+        app->getMemory<uint32_t>(trackVariantAddresses[bit]) = value;
     } else {
         app->getMemory<uint32_t>(assists[op - firstAssistOp]) = value;
     }
@@ -741,6 +763,11 @@ bool pollCreatorControl(win32::WinApplication* app, x86::CPU& cpu,
         const bool member = peer != end;
         const bool isCreator = member && creator && *creator == request.node;
         const uint32_t mode = app->getMemory<uint32_t>(0x6fd3b8);
+#ifdef NFS_NETIPX18B_ROOM_OPTIONS
+        if (isCreator && nativeTrackVariantsBeforeAddon && (request.op == 1 || request.op == 4) &&
+            !MAIN_THREAD_EM_ASM_INT({ return +Boolean(Module.keepsCustomRoomTrackVariants?.()); }))
+            restoreNativeTrackVariants(app);
+#endif
         unsigned variants = 0;
         for (unsigned bit = 0; bit < 4; ++bit)
             if (app->getMemory<uint32_t>(0x6fd4c0 + 4 * bit)) variants |= 1u << bit;
@@ -888,6 +915,9 @@ bool pollCreatorControl(win32::WinApplication* app, x86::CPU& cpu,
                 app->getMemory<uint32_t>(dialogChoice) = previous;
                 if (next != 2 || app->getMemory<uint32_t>(0x6fd3b8) != request.value)
                     blocked(app, cpu, "native race mode selection disagreed");
+#ifdef NFS_NETIPX18B_ROOM_OPTIONS
+                restoreNativeTrackVariants(app);
+#endif
                 result = 0x80 | request.value;
                 break;
             }
@@ -897,6 +927,9 @@ bool pollCreatorControl(win32::WinApplication* app, x86::CPU& cpu,
                 cpu.eax = request.value;
                 commitNativeTrackChoice(app, cpu);
                 cpu = saved;
+#ifdef NFS_NETIPX18B_ROOM_OPTIONS
+                restoreNativeTrackVariants(app);
+#endif
                 result = 0x80 | request.value;
                 break;
             }

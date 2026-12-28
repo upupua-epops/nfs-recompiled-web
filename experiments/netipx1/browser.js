@@ -386,6 +386,7 @@ function createIpxRoomControls(module, toolbar, log, playerCreatesRoom = false, 
           || (op === 33 && value >= 0 && value < 53)
           || (op >= 34 && op <= 39 && (value === 0 || value === 1))
           || (nativeLists && op === 43 && Number.isInteger(value) && value >= 0 && value <= 2)
+          || (nativeLists && (op === 45 || op === 46) && (value === 0 || value === 1))
           || (lobbyTraffic && op === trafficRequest && Number.isInteger(value) && value >= 0 && value < 5))) {
         if (op === 2 && module.nfsRoomTracks?.presentation())
           module.nfsRoomTracks.clear(send);
@@ -468,7 +469,8 @@ function createIpxRoomControls(module, toolbar, log, playerCreatesRoom = false, 
           module._nfs_ipx18b_lobby_assists(bytes[4]);
           return;
         }
-        if ((bytes[2] >= 48 && bytes[2] <= 55) || (nativeLists && bytes[2] === 59)) {
+        if ((bytes[2] >= 48 && bytes[2] <= 55) ||
+            (nativeLists && [59, 61, 62].includes(bytes[2]))) {
           updateRoomStatus(bytes[4] & 0x80 ? 'Race setting accepted.'
             : bytes[4] === 1 ? 'Only the room creator can do this.' : 'That setting is unavailable in this mode.', Boolean(bytes[4] & 0x80));
           return;

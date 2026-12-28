@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { createRoomFrames } = require('./netipx17a_room_frames.cjs');
 
-test('native options and the HOST assists value travel through the opt-in room transport', () => {
+test('native options, track variants and the HOST assists value travel through the opt-in room transport', () => {
   const key = '0123456789abcdef0123456789abcdef';
   const host = {}, creator = {};
   const creatorNode = Buffer.from('020000000002', 'hex');
@@ -15,12 +15,14 @@ test('native options and the HOST assists value travel through the opt-in room t
     const receive = (peer, bytes) => frames.receive(peer, Buffer.from(bytes), peers,
       (target, payload) => seen.push([target, [...payload]]));
     receive(host, [0x17, 0x41, 0, ...Buffer.from(key, 'hex')]);
-    const option = [0x17, 0x41, 34, 1, 1];
-    const state = [0x17, 0x41, 56, 1, 1];
-    receive(creator, option);
-    receive(host, [...state, ...creatorNode]);
-    assert.deepEqual(seen, nativeOptions
-      ? [[host, [...option, ...creatorNode]], [creator, state]] : []);
+    for (const [request, response, value] of [[34, 56, 1], [45, 61, 0x81], [46, 62, 0x81]]) {
+      const option = [0x17, 0x41, request, 1, 1];
+      const state = [0x17, 0x41, response, 1, value];
+      receive(creator, option);
+      receive(host, [...state, ...creatorNode]);
+      assert.deepEqual(seen.splice(0), nativeOptions
+        ? [[host, [...option, ...creatorNode]], [creator, state]] : []);
+    }
   }
 });
 

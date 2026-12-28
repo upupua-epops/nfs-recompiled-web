@@ -82,7 +82,8 @@ function createRoomFrames(token, log, startHost = null,
               creator: reservation?.creator === client });
       } else if (client !== host && packet.length === 5 && id &&
                  (op >= 1 && op <= 4 || nativeOptions && op >= 32 && op <= 39 ||
-                  lobbyTraffic && op === trafficRequest || opponentNumber && op === 43)) {
+                  lobbyTraffic && op === trafficRequest || opponentNumber && op === 43 ||
+                  nativeOptions && (op === 45 || op === 46))) {
         if (starting) output(client, Buffer.from([0x17, 0x41, 21, 0, 3]));
         else if (pendingTraffic && (op === 4 || op === trafficRequest && client === reservation?.creator)) {
           // Admit Start only after the dedicated HOST has answered and the
@@ -102,7 +103,7 @@ function createRoomFrames(token, log, startHost = null,
       } else if (client === host && packet.length === 11 && id &&
                  (op >= 17 && op <= 20 || (startHost && starting && (op === 23 || roomRestart && op === 24 || op === 26)) ||
                   nativeOptions && op >= 48 && op <= 56 || lobbyTraffic && op === trafficResult ||
-                  opponentNumber && op === 59)) {
+                  opponentNumber && op === 59 || nativeOptions && (op === 61 || op === 62))) {
         const node = packet.subarray(5).toString('hex');
         if (op === trafficResult && pendingTraffic?.node === node && pendingTraffic.id === id) {
           if (pendingTraffic.value < 5 && value === (0x80 | pendingTraffic.value)) {

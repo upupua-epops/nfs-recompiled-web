@@ -1938,6 +1938,18 @@ bool handleNativeRoomVoice(WinApplication* app, const x86::CPU& cpu, U widget, U
     return true;
 }
 
+#ifdef NFS_ADDON_CAREER
+static bool canEditRoomTrackVariant(WinApplication* app, U operation) {
+    const int row = custom_event::roomSelectedTrack.load(std::memory_order_relaxed);
+    if (row < int(custom_event::originalCount) ||
+        (custom_event::roomPlanPresentation.load(std::memory_order_acquire) & 7) ||
+        app->getMemory<U>(0x6fd3b8) != 0)
+        return false;
+    const auto* track = custom_event::menu(app).at(unsigned(row));
+    return track && (track->variants & (1u << (operation - lobby_options::reverseTrackOp)));
+}
+#endif
+
 static const char* roomControlName(WinApplication* app, U widget, U offset) {
     if (!range(widget, offset + sizeof(U))) return nullptr;
     const U name = app->getMemory<U>(widget + offset);
@@ -1957,10 +1969,18 @@ static const char* roomControlName(WinApplication* app, U widget, U offset) {
             "hostonly disable5", "hostonly disable7", "hostonly disable9"};
         for (const char* button : assistButtons)
             if (guestLabel(app, name, button)) return "AssistOption";
+#ifdef NFS_ADDON_CAREER
+        if (guestLabel(app, name, "hostonly LOCATION_DIR_BUTTON")) return "Direction";
+        if (guestLabel(app, name, "hostonly LOCATION_MIR_BUTTON")) return "Mirrored";
+#endif
         if (guestLabel(app, name, "racenow")) return "Race";
     } else {
         if (guestLabel(app, name, "multracetype")) return "Mode";
         if (guestLabel(app, name, "tracks")) return "Tracks";
+#ifdef NFS_ADDON_CAREER
+        if (guestLabel(app, name, "direction")) return "Direction";
+        if (guestLabel(app, name, "mirrored")) return "Mirrored";
+#endif
         if (guestLabel(app, name, "classLimiter")) return "Class";
         if (guestLabel(app, name, "opcars")) return "Opponent";
 #ifdef NFS_GLIDE3_TOUCH_PREVIEW
@@ -1982,6 +2002,14 @@ void refreshNativeRoomControl(WinApplication* app, const x86::CPU& cpu, U widget
     if (!name || std::strcmp(name, "Race") == 0) return;
     const auto mode = app->getMemory<U>(0x6fd3b8);
     bool allowed = nativeRoomOwner();
+#ifdef NFS_ADDON_CAREER
+    if (std::strcmp(name, "Direction") == 0 || std::strcmp(name, "Mirrored") == 0) {
+        if (!addon_garage::equals(app, addon_garage::menuName(app), "location")) return;
+        const auto operation = std::strcmp(name, "Direction") == 0
+            ? lobby_options::reverseTrackOp : lobby_options::mirrorTrackOp;
+        allowed = allowed && canEditRoomTrackVariant(app, operation);
+    }
+#endif
     if (std::strcmp(name, "Voice Chat") == 0)
         allowed = allowed && (voiceLobbyConfig.load(std::memory_order_relaxed) & voiceEditable);
     if (std::strcmp(name, "Class") == 0)
@@ -2089,6 +2117,9 @@ bool requestNativeRoomChoice(WinApplication* app, const x86::CPU& cpu, U destina
         && !(destination == mode && (custom_event::roomPlanPresentation.load(std::memory_order_acquire) & 7))
 #endif
         )) return true;
+#ifdef NFS_ADDON_CAREER
+    if (lobby_options::trackVariant(operation) && !canEditRoomTrackVariant(app, operation)) return true;
+#endif
     if (operation) {
         if (lobby_options::permitted(operation, ordinal, app->getMemory<U>(0x6fd3b8)))
             sendNativeRoomRequest(operation, ordinal);
@@ -2101,7 +2132,9 @@ bool requestNativeRoomChoice(WinApplication* app, const x86::CPU& cpu, U destina
 bool cycleNativeRoomChoice(WinApplication* app, const x86::CPU& cpu, U destination,
                            U labels, U enabled) {
     const unsigned operation = lobby_options::operation(destination);
-    if ((operation != lobby_options::classOp && operation < lobby_options::firstAssistOp) ||
+    if ((operation != lobby_options::classOp &&
+         !(operation >= lobby_options::firstAssistOp && operation < lobby_options::assistStateOp) &&
+         !lobby_options::trackVariant(operation)) ||
         !namedRoomLobby(app, cpu))
         return false;
     const unsigned count = operation == lobby_options::classOp ? 4 : 2;

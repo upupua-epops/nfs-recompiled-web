@@ -28,6 +28,26 @@ ya estén en `inputs/addons/`. Para retirar un circuito, saca su carpeta
 `inputs/addons/track-trkNNN/` y recompila. Cada ejecución prepara un árbol
 nuevo desde la ISO y el Modern Patch.
 
-Cada paquete de reemplazo contiene un `addon.json` de esquema `1` con `type: "replace-track"` y `target` igual al ID de EA. Coloca los archivos QFS y FSH compatibles junto al manifiesto. El importador deja una copia de las texturas originales para el catálogo de simulación y el HOST dedicado. Los clientes muestran el reemplazo HD y la revisión IPX del circuito original conserva sus hashes de recursos EA.
+Para preparar manualmente un reemplazo de Hometown, usa esta estructura.
+
+```text
+inputs/addons/track-trk000/
+  addon.json
+  tr000.qfs
+  tr001.qfs
+  sky.fsh
+```
+
+Contenido completo de `addon.json`.
+
+```json
+{
+  "schema": 1,
+  "type": "replace-track",
+  "target": "trk000"
+}
+```
+
+Usa el ID de EA del circuito que quieres actualizar en `target`. Los QFS y FSH compatibles van junto al manifiesto. Basta con suministrar el archivo visual que quieras sustituir. Copia el mismo árbol privado `inputs/addons/` al clon de macOS o al clon que ejecutará `./build.sh --docker`. El importador deja una copia de las texturas originales para el catálogo de simulación y el HOST dedicado. Los clientes muestran el reemplazo HD y la revisión IPX del circuito original conserva sus hashes de recursos EA.
 
 Actualizar los archivos visuales no cambia el ID, los récords ni las condiciones originales de desbloqueo. Si un archivo cambia la geometría, instálalo como circuito adicional independiente.

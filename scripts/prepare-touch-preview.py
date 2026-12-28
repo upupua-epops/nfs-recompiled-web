@@ -84,7 +84,10 @@ def main():
     if source.name == 'nfs3hp.25.cpp':
         for marker, code in (
             ('    // 0049af08  31f6', '    glide3_touch::LobbyRosterLayout roster(*app, cpu,\n'
-             '        app->getMemory<int32_t>(cpu.ebp - 0x1c), app->getMemory<int32_t>(cpu.ebp - 0x28));\n'),
+             '        app->getMemory<int32_t>(cpu.ebp - 0x1c), app->getMemory<int32_t>(cpu.ebp - 0x28));\n'
+             '    roster.drawOccupancy(*app, cpu, sub_452190,\n'
+             '        app->getMemory<int32_t>(cpu.ebp - 0x1c), app->getMemory<int32_t>(cpu.ebp - 0x28));\n'
+             '    if (cpu.terminate) return;\n'),
             ('    // 0049af30  668945ec', '    cpu.ax = roster.nativeRow(cpu.ax);\n'),
             ('    // 0049b249  31f6', '    roster.preservePoliceCount(*app);\n'),
         ):

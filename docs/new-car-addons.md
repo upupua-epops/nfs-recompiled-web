@@ -34,8 +34,14 @@ los demás archivos ajenos a la carga quedan fuera. Descriptor de ejemplo
   del paquete en la colección. Debe ser único entre las altas instaladas.
   Mantén el mismo serial al actualizar y evita reutilizar el serial de
   un coche retirado para otro modelo.
-- La build toma clase y rol de FEDATA y genera el requisito. Se aceptan los
-  descriptores antiguos con `reward` para importar su contenido.
+- La build conserva el rol de FEDATA. La clase de un addon nuevo se estima
+  frente a referencias de fábrica y se consolida por serial. La clase efectiva
+  genera el requisito. Se aceptan los descriptores antiguos con `reward` para
+  importar su contenido. [Clasificación y excepciones](car-performance-classification.md)
+- El importador avisa si `Car Classification(1)` de `carp.txt` o del
+  `carpsim.txt` opcional falta, es ambigua o discrepa de FEDATA. Para la build
+  sincroniza la clase efectiva en las copias derivadas del VIV. Conversion
+  requiere que la clase del catálogo coincida con la que EA obtiene del CARP.
 
 Para quitar un coche de una build, retira únicamente su subdirectorio de
 `inputs/addons/` y vuelve a compilar. El siguiente paquete no arrastra el

@@ -16,7 +16,8 @@ function isNative(packet, size, kind, source = gamePort, destination = gamePort)
 }
 
 function createNamedRooms(startHost, log, options = {}) {
-  const { voice, directory = false, directCreate = false, playerCapacity = 16, trackCatalogue } = options;
+  const { voice, directory = false, directCreate = false, playerCapacity = 16, trackCatalogue,
+    conversion = false } = options;
   const rooms = new Map();
   const bySocket = new Map();
   const byNode = new Map();
@@ -92,7 +93,7 @@ function createNamedRooms(startHost, log, options = {}) {
     const room = { id: directory ? randomBytes(16).toString('hex') : undefined,
       name, creator: client, request: id, members: new Set(), admitted: false };
     if (trackCatalogue)
-      room.event = trackControl.createRoomTrackState(trackCatalogue);
+      room.event = trackControl.createRoomTrackState(trackCatalogue, {conversion});
     const closeRoom = () => {
       rooms.delete(key);
       byKey.delete(token);
@@ -157,7 +158,8 @@ function createNamedRooms(startHost, log, options = {}) {
     const message = trackControl.decodeFrame(packet);
     if (!message)
       return;
-    const {propose, prepare, received, rejected, clear, finish, results} = trackControl.wire;
+    const {propose, prepare, received, rejected, clear, finish, results, conversionRoster,
+      conversionStep} = trackControl.wire;
     const broadcast = (op, data) => broadcastTrack(room, peers, output, op, data);
     try {
       if (message.op === propose && client === room.creator && !room.trackStart && room.frames.joinable()) {
@@ -169,6 +171,18 @@ function createNamedRooms(startHost, log, options = {}) {
       }
       if (message.op === received)
         room.event.witness(client, message.data);
+      if (message.op === conversionRoster && client === room.host && room.trackStart?.conversion) {
+        const {id, node, conversion: grid} = room.trackStart;
+        const {request, creator, attempt, planId, machines, assignments} = message.data ?? {};
+        if (request === id && creator === node && attempt === grid.attempt && planId === grid.planId &&
+            Array.isArray(machines) && trackControl.conversionMachine(grid, machines) &&
+            trackControl.validConversionAssignments(assignments, machines.length)) {
+          room.trackStart.conversionWitness = {machines, assignments};
+        }
+      }
+      if (message.op === conversionStep && client === room.host && !room.frames.joinable() &&
+          room.event.recordConversionStep(message.data))
+        broadcast(conversionStep, message.data);
       if (message.op === finish && client === room.host && !room.frames.joinable() &&
           room.event.recordFinish(message.data)) {
         const series = room.event.seriesResult;
@@ -297,6 +311,7 @@ function createNamedRooms(startHost, log, options = {}) {
         return true;
       }
       if (room) {
+        let beforeStart;
         if (room.event?.selection && client === room.creator && id && packet.length === 5 && (op === 1 || op === 4)) {
           const members = trackMembers(room, peers);
           const nodes = trackPlayerNodes(room, peers, members);
@@ -305,19 +320,57 @@ function createNamedRooms(startHost, log, options = {}) {
             reply(output, client, op + 16, id, 2);
             return true;
           }
-          if (op === 4) room.trackStart = {id, node: peers.get(client).id, members, nodes};
+          if (op === 4) {
+            beforeStart = host => {
+              const request = {id, node: peers.get(client).id, members, nodes};
+              if (room.event.selection.mode === trackControl.conversionMode) {
+                if (host !== room.host || !members.includes(host)) return false;
+                request.conversion = room.event.reserveConversion(members, nodes);
+                // The HOST sees the exact grid before the existing native
+                // Start request. Clients see it only after native acceptance.
+                output(host, trackControl.encodeFrame(trackControl.wire.conversionStart,
+                  {...request.conversion, request: id, creator: request.node}));
+              }
+              room.trackStart = request;
+              return true;
+            };
+          }
         }
         if (client === room.host && op === 20 && packet.length === 11 &&
             room.trackStart?.id === id && room.trackStart.node === packet.subarray(5).toString('hex')) {
-          const {members, nodes} = room.trackStart;
+          const {members, nodes, conversion: grid, conversionWitness} = room.trackStart;
           room.trackStart = undefined;
           if (packet[4] === 5) {
-            const present = members.filter(member => room.members.has(member));
-            const start = room.event.begin(present, nodes);
-            broadcastTrack(room, peers, output, trackControl.wire.round, start);
+            if (grid) {
+              const committed = room.event.commitConversion(grid, conversionWitness?.machines, conversionWitness?.assignments);
+              if (!committed) {
+                log({event: 'conversion-grid-order-missing', room: room.name, attempt: grid.attempt});
+                reply(output, room.creator, 20, id, 6);
+                return true;
+              }
+              broadcastTrack(room, peers, output, trackControl.wire.round, committed);
+            } else {
+              const present = members.filter(member => room.members.has(member));
+              const start = room.event.begin(present, nodes);
+              broadcastTrack(room, peers, output, trackControl.wire.round, start);
+            }
           }
         }
-        room.frames.receive(client, packet, memberTable(room, peers), output);
+        if (client === room.host && op === 24 && packet.length === 11 && room.trackRestart?.id === id &&
+            packet.subarray(5).toString('hex') === room.trackRestart.node) {
+          const {attempt} = room.trackRestart;
+          room.trackRestart = undefined;
+          const restarted = packet[4] === 5 && room.event?.restartConversion(attempt);
+          if (restarted) {
+            // Queue the new Conversion attempt before releasing EA's accepted pause action.
+            broadcastTrack(room, peers, output, trackControl.wire.round, restarted);
+            log({event: 'conversion-restart-accepted', room: room.name, attempt: restarted.attempt});
+          }
+        }
+        room.frames.receive(client, packet, memberTable(room, peers), output, beforeStart, (id, node) => {
+          const attempt = room.event?.conversionAttempt;
+          if (attempt) room.trackRestart = {id, node, attempt};
+        });
         if (voice && client === room.host && op === 17 && id && packet.length === 11) {
           // The authenticated HOST answers the existing roster status poll.
           // Guests also need the accepted native Join before becoming eligible.

@@ -393,9 +393,10 @@ inline void render(win32::WinApplication* app, const x86::CPU& cpu)
         bool complete = false;
     };
     std::vector<RequirementLine> lines;
-    for (const auto& clause : reward->second.clauses) {
-        const auto count = std::min(clause.count,
-            addon_career::countTracks(addon_career::progress(clause)));
+    const auto counts = addon_career::progressCounts(car->id, reward->second);
+    for (size_t i = 0; i < reward->second.clauses.size(); ++i) {
+        const auto& clause = reward->second.clauses[i];
+        const auto count = counts[i];
         std::string sentence = condition(clause);
         while (draw.width(sentence) > 300) {
             auto split = sentence.rfind(' ');
@@ -408,6 +409,11 @@ inline void render(win32::WinApplication* app, const x86::CPU& cpu)
         }
         lines.push_back({sentence, std::to_string(count) + "/" + std::to_string(clause.count),
                          count == clause.count});
+    }
+    if (addon_career::revisedPorsche(car->id, reward->second) && addon_career::previousPorscheQuotas && !unlocked)
+        lines.push_back({"Includes previous police quota credit", {}});
+    if (const auto [credited, needed] = addon_career::retainedClassProgress(car->id); needed && !unlocked) {
+        lines.push_back({"Previous challenge is still eligible", std::to_string(credited) + "/" + std::to_string(needed)});
     }
     constexpr int top = 309, bottom = 405;
     const int step = lines.size() <= 1 ? 15 : std::min(15, (bottom - top) / int(lines.size() - 1));

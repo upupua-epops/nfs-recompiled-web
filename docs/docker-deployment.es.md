@@ -24,6 +24,8 @@ NFS_DOCKER_IMAGE=nfs-recompiled:diagnostics ./build.sh --docker --diagnostics
 
 `--preview` selecciona los puertos de preview con cualquiera de los dos perfiles. `./build.sh` genera el paquete tradicional. Usa un entorno de compilación Docker local de confianza. Conserva la imagen y el archivo exportado en almacenamiento privado porque contienen datos del juego y addons.
 
+Docker fija los permisos del paquete y los archivos de arranque independientemente del umask del usuario que compila. La copia del registro de identidades solo puede leerla su propietario y permanece en la etapa de compilación. Conserva las entradas originales en tu directorio privado de compilación.
+
 ## Copia, importa y arranca en Ubuntu
 
 Copia la carpeta completa `build/nfs3-portable` a tu equipo, por ejemplo mediante `scp -r`. Instala Docker Engine con Compose, Python 3 y OpenSSL. Ejecuta los comandos desde la carpeta copiada y sustituye la dirección IPv4 por la asignada a la interfaz del host Ubuntu.

@@ -2,6 +2,9 @@
 
 #include <lib/addon_garage.h>
 #include <lib/custom_event_files.h>
+#if NFS_CONVERSION_LOCAL_TRIAL
+#include <lib/conversion_rules.h>
+#endif
 #include <lib/diagnostic_logging.h>
 #include <lib/frontend_text_ids.h>
 
@@ -25,15 +28,27 @@ inline constexpr std::array<const char*, 26> labels{
 inline constexpr unsigned trackBase = textBase + labels.size();
 // The native IPX track list reserves the first ID after the last circuit.
 inline constexpr unsigned roomTextBase = trackBase + capacity + 1;
-inline constexpr std::array<const char*, 11> roomLabels{
+inline constexpr std::array<const char*, 15> roomLabels{
     "9", "10", "11", "12", "13", "14", "15", "Apply Event", "Select valid circuits and rounds",
-    "Single Race", "Custom Event"};
+    "Single Race", "Custom Event", "Conversion", "Select a civilian car for Conversion", "Laps", "Automatic"};
 inline constexpr unsigned roomHeaderId = roomTextBase + 9;
 inline constexpr unsigned roomModeLabelId = roomTextBase + 10;
 inline constexpr std::array<const char*, 6> roomNativeModeLabels{
     "Single Race", "Hot Pursuit", "Knockout (Beginner)", "Knockout (Expert)",
     "Tournament (Beginner)", "Tournament (Expert)"};
 inline constexpr std::array<Word, 4> nativeModes{0, 3, 1, 2};
+inline constexpr unsigned conversionMode = nativeModes.size();
+inline constexpr unsigned conversionLabelId = roomTextBase + 11;
+#if NFS_CONVERSION_ROOM
+inline constexpr bool roomConversionAvailable = true;
+#else
+inline constexpr bool roomConversionAvailable = false;
+#endif
+#if NFS_CONVERSION_LOCAL_TRIAL
+inline constexpr bool localConversionAvailable = true;
+#else
+inline constexpr bool localConversionAvailable = false;
+#endif
 inline constexpr unsigned originalCount = addon_garage::tracks.size();
 inline constexpr unsigned maxRounds = 8;
 inline constexpr unsigned maxRoomRounds = 15;
@@ -43,8 +58,16 @@ static_assert(roomTextBase + roomLabels.size() <= frontend_text_ids::controlsBas
 inline std::vector<char> roomRecords;
 inline bool roomEditorRequested = false;
 inline bool roomEditorEligible = false;
+inline bool openConversionEditor = false;
 
-inline void requestRoomEditor() { roomEditorRequested = true; }
+inline void requestRoomEditor(bool conversion = false) {
+    roomEditorRequested = true;
+    openConversionEditor = conversion;
+}
+inline bool roomEditorMode(win32::WinApplication* app) {
+    const unsigned mode = app->getMemory<Word>(0x6fd3b8);
+    return mode == 0 || (roomConversionAvailable && mode == 3);
+}
 #if NFS_DIAGNOSTICS
 inline unsigned long long roomSummarySites = 0;
 
@@ -161,7 +184,12 @@ public:
             app->getMemory<uint16_t>(modeList() + 2 * i) = textBase + 5 + i;
             app->getMemory<uint16_t>(modeFlags() + 2 * i) = 1;
         }
-        app->getMemory<uint16_t>(modeList() + 2 * nativeModes.size()) = 0;
+        unsigned modeCount = nativeModes.size();
+        if constexpr (localConversionAvailable) {
+            app->getMemory<uint16_t>(modeList() + 2 * modeCount) = conversionLabelId;
+            app->getMemory<uint16_t>(modeFlags() + 2 * modeCount++) = 1;
+        }
+        app->getMemory<uint16_t>(modeList() + 2 * modeCount) = 0;
         for (unsigned listIndex = 1; listIndex <= 5; ++listIndex) {
             app->getMemory<Word>(extraSelection(listIndex)) = 0;
             for (unsigned i = 0; i < maxRoomRounds; ++i)
@@ -169,7 +197,9 @@ public:
         }
         app->getMemory<uint16_t>(extraList(4)) = textBase + 7;
         app->getMemory<uint16_t>(extraList(4) + 2) = textBase + 8;
-        app->getMemory<uint16_t>(extraList(4) + 4) = 0;
+        if constexpr (roomConversionAvailable)
+            app->getMemory<uint16_t>(extraList(4) + 4) = conversionLabelId;
+        app->getMemory<uint16_t>(extraList(4) + (roomConversionAvailable ? 6 : 4)) = 0;
         for (unsigned i = 0; i < maxRounds - 1; ++i)
             app->getMemory<uint16_t>(extraList(2) + 2 * i) = textBase + 12 + i;
         app->getMemory<uint16_t>(extraList(2) + 2 * (maxRounds - 1)) = 0;
@@ -250,6 +280,8 @@ public:
 
     bool configuring = false;
     bool racing = false;
+    bool conversion = false;
+    bool civilianRequired = false;
     std::array<char, 0x20f0> previousConfig{};
     std::vector<char> previousRecords;
     std::array<unsigned, maxRounds> rounds{};
@@ -321,7 +353,7 @@ inline void fitRoomTrackCaption(win32::WinApplication* app, const x86::CPU& cpu)
         !win32::MemMap::containsRange(cpu.esp, 20))
         return;
     const unsigned presentation = roomPlanPresentation.load(std::memory_order_acquire);
-    const unsigned planMode = presentation & 3;
+    const unsigned planMode = presentation & 7;
     if (!planMode && roomSelectedTrack.load(std::memory_order_relaxed) < int(originalCount))
         return;
     constexpr Word captionCapacity = 128;
@@ -334,12 +366,17 @@ inline void fitRoomTrackCaption(win32::WinApplication* app, const x86::CPU& cpu)
         return;
     std::string caption(text, size_t(end - text));
     if (planMode) {
-        const auto* first = menu(app).at((presentation >> 10) & 63);
-        const unsigned count = (presentation >> 2) & 15;
+        const auto* first = menu(app).at((presentation >> 11) & 63);
+        const unsigned count = (presentation >> 3) & 15;
         if (!first || !count)
             return;
-        caption = first->name.substr(0, 100) + " (" + std::to_string(count) +
-            (count == 1 ? " Round)" : " Rounds)");
+        if (planMode == conversionMode) {
+            const unsigned laps = presentation >> 17;
+            caption = first->name.substr(0, 100) + (laps ? " (" + std::to_string(laps) + " Laps)" : " (Auto Laps)");
+        } else {
+            caption = first->name.substr(0, 100) + " (" + std::to_string(count) +
+                (count == 1 ? " Round)" : " Rounds)");
+        }
     }
     const auto suffix = caption.rfind(" (");
     if (suffix == std::string::npos)
@@ -403,8 +440,12 @@ inline bool list(win32::WinApplication* app, x86::CPU& cpu, addon_garage::List k
                     app->getMemory<uint16_t>(nativeFlags + 2 * row);
             }
             app->getMemory<uint16_t>(model.roomRaceList() + 12) = roomModeLabelId;
-            app->getMemory<uint16_t>(model.roomRaceList() + 14) = 0;
             app->getMemory<uint16_t>(model.roomRaceFlags() + 12) = roomEditorEligible ? 1 : 0;
+            if constexpr (roomConversionAvailable) {
+                app->getMemory<uint16_t>(model.roomRaceList() + 14) = conversionLabelId;
+                app->getMemory<uint16_t>(model.roomRaceFlags() + 14) = roomEditorEligible ? 1 : 0;
+            }
+            app->getMemory<uint16_t>(model.roomRaceList() + (roomConversionAvailable ? 16 : 14)) = 0;
             if (kind == addon_garage::List::Labels) {
                 if (!win32::MemMap::containsRange(cpu.edx, 4)) break;
                 app->getMemory<Word>(cpu.edx) = model.extraSelection(5);
@@ -481,6 +522,11 @@ inline void selectArtwork(win32::WinApplication* app, Word object)
 
 inline bool customResults() { return configuring() || isolatedRoomResults.load(std::memory_order_acquire); }
 
+inline bool localConversionRace()
+{
+    return configuring() && Menu::active->racing && Menu::active->conversion;
+}
+
 inline unsigned round(win32::WinApplication* app, Word mode)
 {
     return app->getMemory<uint16_t>(mode == 1 ? 0x6fd40c : 0x6fd3bc);
@@ -505,7 +551,8 @@ inline void activateTrack(Menu& model, unsigned row)
 inline void prepareRoomRecords(win32::WinApplication* app)
 {
     if ((roomTrackProjection.load(std::memory_order_acquire) >= 0 ||
-         roomSeriesActive.load(std::memory_order_acquire)) &&
+         roomSeriesActive.load(std::memory_order_acquire) ||
+         (roomConversionAvailable && (roomPlanPresentation.load(std::memory_order_acquire) & 7) == conversionMode)) &&
         !isolatedRoomResults.load(std::memory_order_relaxed)) {
         beginRecords(app, roomRecords);
 #ifdef __EMSCRIPTEN__
@@ -596,11 +643,12 @@ inline void syncRounds(win32::WinApplication* app, Menu& model, Word mode, bool 
 
 inline void render(win32::WinApplication* app, x86::CPU& cpu)
 {
-    if (configuring() && Menu::active->error) {
+    if (configuring() && (Menu::active->error || Menu::active->civilianRequired)) {
         const Word page = addon_garage::menuName(app);
         if (addon_garage::equals(app, page, "cstmain") || addon_garage::equals(app, page, "cstloc"))
             addon_garage::Draw(app, cpu, addon_garage::menu(app))
-                .line(labels[Menu::active->error], 210, 403, addon_garage::yellow);
+                .line(Menu::active->civilianRequired ? roomLabels[12] : labels[Menu::active->error],
+                      210, 403, addon_garage::yellow);
     }
     if (Menu::active && Menu::active->roomEditing) {
         const auto& model = *Menu::active;
@@ -615,17 +663,34 @@ inline void render(win32::WinApplication* app, x86::CPU& cpu)
                       i == model.roomRound ? addon_garage::yellow : addon_garage::blue);
         }
         if (model.roomDraftError)
-            draw.line(roomLabels.back(), 328, 415, addon_garage::yellow);
+            draw.line(roomLabels[8], 328, 415, addon_garage::yellow);
     }
 }
 
 inline void configureRoomDraft(win32::WinApplication* app, Menu& model)
 {
-    const bool knockout = app->getMemory<Word>(model.extraSelection(4)) == 1;
-    const unsigned minimum = knockout ? 1 : 2;
-    const unsigned maximum = knockout ? maxRoomRounds : maxRounds;
+    const auto mode = app->getMemory<Word>(model.extraSelection(4));
     const auto number = [](unsigned round) { return uint16_t(round <= maxRounds ? textBase + 10 + round :
         roomTextBase + round - maxRounds - 1); };
+    if (roomConversionAvailable && mode == 2) {
+        model.updateTrackSelection(app, true);
+        model.roomDraft[0] = app->getMemory<Word>(model.selection());
+        model.roomRound = 0;
+        model.roomCount = 1;
+        app->getMemory<Word>(model.extraSelection(1)) = 0;
+        app->getMemory<uint16_t>(model.extraList(1)) = number(1);
+        app->getMemory<uint16_t>(model.extraList(1) + 2) = 0;
+        app->getMemory<uint16_t>(model.extraList(2)) = roomTextBase + 14;
+        for (unsigned laps = 1; laps <= maxRounds; ++laps)
+            app->getMemory<uint16_t>(model.extraList(2) + 2 * laps) = number(laps);
+        app->getMemory<uint16_t>(model.extraList(2) + 2 * (maxRounds + 1)) = 0;
+        if (app->getMemory<Word>(model.extraSelection(2)) > maxRounds)
+            app->getMemory<Word>(model.extraSelection(2)) = 0;
+        return;
+    }
+    const bool knockout = mode == 1;
+    const unsigned minimum = knockout ? 1 : 2;
+    const unsigned maximum = knockout ? maxRoomRounds : maxRounds;
     auto count = app->getMemory<Word>(model.extraSelection(2));
     if (count + minimum > maximum)
         count = maximum - minimum;
@@ -645,6 +710,15 @@ inline void configureRoomDraft(win32::WinApplication* app, Menu& model)
     for (unsigned i = 0; i < model.roomCount; ++i)
         app->getMemory<uint16_t>(model.extraList(1) + 2 * i) = number(i + 1);
     app->getMemory<uint16_t>(model.extraList(1) + 2 * model.roomCount) = 0;
+}
+
+inline void drawRoomLapsLabel(win32::WinApplication* app, Word widget, Word label) {
+    constexpr char laps[] = "Laps";
+    if (roomConversionAvailable && Menu::active && Menu::active->roomEditing &&
+        app->getMemory<Word>(Menu::active->extraSelection(4)) == 2 &&
+        win32::MemMap::containsRange(widget, 0x14) && win32::MemMap::containsRange(label, sizeof(laps)) &&
+        addon_garage::equals(app, app->getMemory<Word>(widget + 0x10), "cstcount"))
+        std::memcpy(&app->getMemory<char>(label), laps, sizeof(laps));
 }
 
 inline bool roomEditorTransition(win32::WinApplication* app, bool eligible)
@@ -681,17 +755,18 @@ inline void roomEditorFrame(win32::WinApplication* app, bool eligible)
     const bool lobby = addon_garage::equals(app, page, "mainmult");
     roomEditorEligible = lobby && eligible;
     const unsigned presentation = roomPlanPresentation.load(std::memory_order_acquire);
-    const unsigned planMode = presentation & 3;
+    const unsigned planMode = presentation & 7;
     if (lobby) {
         auto& model = menu(app);
         const unsigned native = app->getMemory<Word>(0x5556d8);
-        const char* custom = planMode == 1 ? "Custom Tournament" : "Custom Knockout";
+        const char* custom = planMode == 1 ? "Custom Tournament" :
+            planMode == conversionMode ? roomLabels[11] : "Custom Knockout";
         const char* heading = planMode ? custom :
             (native < roomNativeModeLabels.size() ? roomNativeModeLabels[native] : roomNativeModeLabels[0]);
         for (const auto [id, value] : {std::pair{roomHeaderId, heading},
-                                        std::pair{roomModeLabelId, planMode ? custom : "Custom Event"}})
+                                        std::pair{roomModeLabelId, planMode && planMode != conversionMode ? custom : "Custom Event"}})
             std::memcpy(&app->getMemory<char>(model.text(id)), value, std::strlen(value) + 1);
-        app->getMemory<Word>(model.extraSelection(5)) = planMode ? 6 : native;
+        app->getMemory<Word>(model.extraSelection(5)) = planMode == conversionMode ? 7 : planMode ? 6 : native;
     }
     if (editor && eligible) {
         auto& model = menu(app);
@@ -702,9 +777,10 @@ inline void roomEditorFrame(win32::WinApplication* app, bool eligible)
             model.roomDraft.fill(track);
             unsigned restored = 0;
 #ifdef __EMSCRIPTEN__
-            const unsigned count = (presentation >> 2) & 15;
+            const unsigned count = (presentation >> 3) & 15;
             if ((planMode == 1 && count >= 2 && count <= maxRounds) ||
-                (planMode == 2 && count >= 1 && count <= maxRoomRounds)) {
+                (planMode == 2 && count >= 1 && count <= maxRoomRounds) ||
+                (planMode == conversionMode && count == 1)) {
                 restored = count;
                 for (unsigned i = 0; i < count; ++i) {
                     const int row = MAIN_THREAD_EM_ASM_INT({
@@ -721,9 +797,11 @@ inline void roomEditorFrame(win32::WinApplication* app, bool eligible)
             model.roomDraftError = false;
             model.roomEditing = true;
             app->getMemory<Word>(model.extraSelection(1)) = 0;
-            app->getMemory<Word>(model.extraSelection(2)) = restored ?
-                restored - (planMode == 2 ? 1 : 2) : 0;
-            app->getMemory<Word>(model.extraSelection(4)) = restored && planMode == 2 ? 1 : 0;
+            const bool selectConversion = roomConversionAvailable && (openConversionEditor || planMode == conversionMode);
+            openConversionEditor = false;
+            app->getMemory<Word>(model.extraSelection(2)) = selectConversion ? presentation >> 17 :
+                restored ? restored - (planMode == 2 ? 1 : 2) : 0;
+            app->getMemory<Word>(model.extraSelection(4)) = selectConversion ? 2 : restored && planMode == 2 ? 1 : 0;
         }
         configureRoomDraft(app, model);
     } else if (Menu::active && Menu::active->roomEditing) {
@@ -754,6 +832,11 @@ inline void roomEditorFrame(win32::WinApplication* app, bool eligible)
             flags = Menu::active->pages() > 1 ? (flags & ~0x10) : (flags | 0x10);
             app->getMemory<uint8_t>(widget + 5) = flags;
         }
+        if (editor && roomConversionAvailable && addon_garage::equals(app, link, "cstround")) {
+            const auto flags = uint8_t(app->getMemory<uint8_t>(widget + 5));
+            app->getMemory<uint8_t>(widget + 5) =
+                app->getMemory<Word>(menu(app).extraSelection(4)) == 2 ? flags | 0x10 : flags & ~0x10;
+        }
     }
 }
 
@@ -771,7 +854,10 @@ inline bool roomEditorAction(win32::WinApplication* app, x86::CPU& cpu, bool eli
     if (eligible && apply && Menu::active && Menu::active->roomEditing) {
         auto& model = *Menu::active;
         configureRoomDraft(app, model);
-        const unsigned mode = app->getMemory<Word>(model.extraSelection(4)) == 1 ? 2 : 1;
+        const unsigned type = app->getMemory<Word>(model.extraSelection(4));
+        const unsigned mode = roomConversionAvailable && type == 2 ? conversionMode : type == 1 ? 2 : 1;
+        const unsigned laps = mode == conversionMode ? Word(app->getMemory<Word>(model.extraSelection(2))) : 0;
+        const unsigned native = app->getMemory<Word>(0x6fd3b8);
         unsigned variants = 0;
         for (unsigned bit = 0; bit < 4; ++bit)
             if (app->getMemory<Word>(0x6fd4c0 + 4 * bit)) variants |= 1u << bit;
@@ -782,8 +868,9 @@ inline bool roomEditorAction(win32::WinApplication* app, x86::CPU& cpu, bool eli
         }
         tracks += ']';
 #ifdef __EMSCRIPTEN__
-        if (MAIN_THREAD_EM_ASM_INT({ return Module.saveNativeRoomEvent?.($0, $1, JSON.parse(UTF8ToString($2))) ? 1 : 0; },
-                mode, variants, tracks.c_str()))
+        if (MAIN_THREAD_EM_ASM_INT({
+                return Module.saveNativeRoomEvent?.($0, $1, JSON.parse(UTF8ToString($2)), $3, $4) ? 1 : 0;
+            }, mode, variants, tracks.c_str(), laps, native))
             return false; // EA still handles the selected button's native nextmenu.
 #endif
         model.roomDraftError = true;
@@ -814,16 +901,26 @@ inline void frame(win32::WinApplication* app, x86::CPU& cpu)
             isolatedResults.store(true, std::memory_order_release);
             model.configuring = true;
             model.error = 0;
+            model.civilianRequired = false;
             for (unsigned i = 0; i < maxRounds; ++i)
                 model.rounds[i] = i;
         }
         if (!model.racing) {
             model.updateTrackSelection(app);
             const Word mode = app->getMemory<Word>(model.modeSelection());
-            if (mode >= nativeModes.size())
+            const bool conversion = localConversionAvailable && mode == conversionMode;
+            if (!conversion && mode >= nativeModes.size())
                 return;
-            app->getMemory<Word>(0x6fd3b8) = nativeModes[mode];
-            syncRounds(app, model, nativeModes[mode], trackPage);
+            if (model.conversion != conversion) {
+                model.civilianRequired = false;
+#if NFS_CONVERSION_LOCAL_TRIAL
+                if (conversion) app->getMemory<Word>(0x6fd4b4) = ::conversion::defaultLaps(2);
+#endif
+            }
+            model.conversion = conversion;
+            const Word native = conversion ? 3 : nativeModes[mode];
+            app->getMemory<Word>(0x6fd3b8) = native;
+            syncRounds(app, model, native, trackPage);
             const auto* track = model.selected(app);
             if (track)
                 app->getMemory<Word>(0x6fd4ac) = track->profile;
@@ -864,6 +961,14 @@ inline bool acceptRace(win32::WinApplication* app, Word action)
     const Word mode = app->getMemory<Word>(0x6fd3b8);
     if (mode > 3)
         return false;
+    if (model.conversion) {
+        const Word modelId = app->getMemory<Word>(0x6fd2bc);
+        const Word record = modelId < car_catalogue::capacity ?
+            Word(app->getMemory<Word>(car_catalogue::cache + 4 * modelId)) : 0;
+        model.civilianRequired = !record || !win32::MemMap::containsRange(record, 0x384) ||
+            (app->getMemory<Word>(record + 0x380) & 0x10);
+        if (model.civilianRequired) return false;
+    }
     model.updateTrackSelection(app);
     syncRounds(app, model, mode, false);
     // EA's native traffic option stores 1 for Off.

@@ -24,6 +24,8 @@ NFS_DOCKER_IMAGE=nfs-recompiled:diagnostics ./build.sh --docker --diagnostics
 
 `--preview` selects the preview ports with either profile. A regular `./build.sh` produces the traditional server package. Use a trusted local Docker builder. Keep the built image and exported archive in private storage because they contain game data and add-ons.
 
+Docker sets the permissions of the packaged runtime and startup helpers independently of the build user's umask. The identity registry snapshot is readable only by its owner and stays in the builder stage. Keep the original inputs in your private build directory.
+
 ## Copy, import and start on Ubuntu
 
 Copy the entire `build/nfs3-portable` directory to your own machine, for example with `scp -r`. Install Docker Engine with Compose, Python 3 and OpenSSL. Run the following from the copied directory and substitute the IPv4 address assigned to the Ubuntu host interface.

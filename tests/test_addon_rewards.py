@@ -44,6 +44,31 @@ class RewardPolicy(unittest.TestCase):
         self.assertEqual(assign(self.policy, 'x001', 2, False), (0, [('F', 1, 4, 3, 15, 4, 1)]))
         self.assertEqual(assign(self.policy, 'x001', 0, True), (1, [('Q', 8, 511, 3, 15, 0, 6), ('Q', 8, 128, 3, 15, 0, 1)]))
 
+    def test_corrected_porsche_uses_class_a_without_changing_other_published_rules(self):
+        original = json.loads(REFERENCE_PATH.read_text(encoding='utf-8'))
+        corrected = {**original, 'a049': {**original['a049'], 'class': 0}}
+        rows = compile_manifest(corrected).splitlines()
+        start = rows.index(b'\ta049\t2\t2')
+        self.assertEqual(rows[start + 1:start + 3], [b'Q\t8\t73\t2\t12\t0\t2', b'Q\t8\t44\t2\t9\t0\t2'])
+        baseline = compile_manifest(original).splitlines()
+        self.assertEqual(rows[:start], baseline[:start])
+        self.assertEqual(rows[start + 3:], baseline[start + 2:])
+
+    def test_reviewed_class_change_reuses_old_challenge_only_as_history(self):
+        original = json.loads(REFERENCE_PATH.read_text(encoding='utf-8'))
+        review = {**original, 'a002': {**original['a002'], 'class': 1,
+                                      'classification': {'publishedClass': 2, 'history': [2]}}}
+        before = compile_manifest(original).splitlines(keepends=True)
+        after = compile_manifest(review).splitlines(keepends=True)
+        index = before.index(b'\ta002\t1\t0\n')
+        tier, conditions = new_conditions('a002', 1, False)
+        rows = [f'\ta002\t{len(conditions)}\t{tier}\n'.encode()]
+        rows.extend(('\t'.join(map(str, clause)) + '\n').encode() for clause in conditions)
+        self.assertEqual(after, before[:index] + rows + [b'~\ta002\tP\t1\t1\t0\n', before[index + 1]] + before[index + 2:])
+        multi = {**review['a002'], 'class': 0, 'classification': {
+            'publishedClass': 2, 'history': [2, 1], 'retiredRevisions': {'2': 1, '1': 2}}}
+        self.assertIn(b'~\ta002\tB\t2\t2\t1\n', compile_manifest({'a002': multi}))
+
     def test_all_groups_cover_three_tiers_and_are_bounded(self):
         for klass in range(3):
             for police in (False, True):

@@ -13,6 +13,44 @@
 #include "startup_image_trace.h"
 #include "race_clock_observer.h"
 
+#if NFS_CONVERSION_ROOM
+#include "../netipx1/ipx17a_race_roster.h"
+#include "conversion_room_ticks.h"
+extern "C" EMSCRIPTEN_KEEPALIVE void nfs_room_conversion_open(uint32_t attempt) {
+    conversion::roomTicks.open(attempt);
+    ipx17a::conversionPlanAccepted.store(attempt != 0, std::memory_order_relaxed);
+}
+extern "C" EMSCRIPTEN_KEEPALIVE unsigned nfs_room_conversion_step(
+    uint32_t attempt, uint32_t tick, unsigned count, uint32_t a, uint32_t b, uint32_t c, uint32_t d,
+    uint32_t departed) {
+    return conversion::roomTicks.accept(attempt, tick, count, {a, b, c, d}, departed);
+}
+#endif
+
+#if defined(NFS_CONVERSION_ASSET_TRIAL) && NFS_DIAGNOSTICS
+#if NFS_CONVERSION_ROOM
+extern "C" EMSCRIPTEN_KEEPALIVE unsigned nfs_conversion_trial_at(unsigned tick, unsigned encoded) {
+    return conversion_asset_trial::scheduleRoomFines(tick, encoded);
+}
+#endif
+extern "C" EMSCRIPTEN_KEEPALIVE unsigned nfs_conversion_trial_fine(unsigned officer, unsigned runner) {
+    return conversion_asset_trial::requestFines(officer, runner);
+}
+extern "C" EMSCRIPTEN_KEEPALIVE unsigned nfs_conversion_trial_fines(unsigned officer, unsigned runner,
+                                                                  unsigned secondOfficer, unsigned secondRunner) {
+    if (secondOfficer == secondRunner) return 0;
+    return conversion_asset_trial::requestFines(officer, runner, secondOfficer, secondRunner);
+}
+extern "C" EMSCRIPTEN_KEEPALIVE void nfs_conversion_trial_enable() {
+    conversion_asset_trial::conversionEnabled.store(true);
+}
+extern "C" EMSCRIPTEN_KEEPALIVE unsigned nfs_conversion_trial_initial_officer(unsigned ordinal) {
+    if (ordinal >= ipx17d::capacity) return 0;
+    conversion_asset_trial::ruleInitialOrdinal.store(ordinal);
+    return 1;
+}
+#endif
+
 #ifdef NFS_GLIDE3_TOUCH_PREVIEW
 extern "C" EMSCRIPTEN_KEEPALIVE unsigned nfs_music_state() { return custom_music::state.load(std::memory_order_relaxed); }
 extern "C" EMSCRIPTEN_KEEPALIVE unsigned nfs_music_draft() { return custom_music::draft.load(std::memory_order_relaxed); }

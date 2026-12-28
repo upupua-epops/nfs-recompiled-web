@@ -35,7 +35,7 @@ function createRoomFrames(token, log, startHost = null,
       publish(output, peers, 2);
       log({ event: 'room-controls-resumed' });
     },
-    receive(client, packet, peers, output) {
+    receive(client, packet, peers, output, beforeStart, beforeRestart) {
       if (packet[0] !== 0x17 || packet[1] !== 0x41) return false;
       const op = packet[2], id = packet[3], value = packet[4];
       const peer = peers.get(client);
@@ -74,7 +74,10 @@ function createRoomFrames(token, log, startHost = null,
       } else if (startHost && (op === 7 || roomRestart && op === 8 || op === 10) && client !== host && packet.length === 5 && id && value === 0) {
         if (!host || !starting) output(client, Buffer.from([0x17, 0x41, op + 16, id, 6]));
         else if (reservation?.creator !== client) output(client, Buffer.from([0x17, 0x41, op + 16, id, 1]));
-        else output(host, Buffer.concat([packet, Buffer.from(peer.id, 'hex')]));
+        else {
+          if (op === 8) beforeRestart?.(id, peer.id);
+          output(host, Buffer.concat([packet, Buffer.from(peer.id, 'hex')]));
+        }
         log({ event: op === 7 ? 'room-end-request' : op === 8 ? 'room-restart-request' : 'room-return-request', node: peer.id, id,
               creator: reservation?.creator === client });
       } else if (client !== host && packet.length === 5 && id &&
@@ -86,6 +89,10 @@ function createRoomFrames(token, log, startHost = null,
           // accepted level has been sent to all admitted clients on their WS.
           output(client, Buffer.from([0x17, 0x41, op + 16, id, 2]));
         } else if (host) {
+          if (op === 4 && beforeStart && !beforeStart(host)) {
+            output(client, Buffer.from([0x17, 0x41, op + 16, id, 2]));
+            return true;
+          }
           if (op === trafficRequest && client === reservation?.creator)
             pendingTraffic = { id, node: peer.id, value };
           panels.add(client);

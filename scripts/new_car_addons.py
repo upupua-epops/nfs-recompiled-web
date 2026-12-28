@@ -3,6 +3,7 @@
 from pathlib import Path
 import re
 import struct
+import warnings
 
 from addon_identities import CAR_ID
 from glide3_mirror_material import refpack
@@ -16,6 +17,42 @@ LANGUAGES = {f'fedata.{lang}' for lang in ('eng', 'bri', 'fre', 'ger', 'ita', 's
 RUNTIME = {'car.fce', 'carm.fce', 'car00.tga', 'cargar.tga', 'carp.txt',
            'carpsim.txt', 'fedata.fsh', 'dash.qfs', 'cop.fce', 'cop.art',
            'car.bnk', 'scar.bnk', 'ocar.bnk', 'ocard.bnk'} | LANGUAGES
+CAR_CLASSIFICATION = re.compile(
+    rb'(?im)^Car Classification\(1\)[^\S\r\n]*\r?\n([^\r\n]*)')
+CLASS_NAMES = ('A', 'B', 'C')
+
+
+def warn_performance_class(label, content, catalogue_class):
+    values = [value.strip() for value in CAR_CLASSIFICATION.findall(content)]
+    if len(values) != 1 or values[0] not in (b'0', b'1', b'2'):
+        warnings.warn(f'{label}: expected one Car Classification(1) value (0=A, 1=B, 2=C)',
+                      stacklevel=3)
+        return
+    performance_class = int(values[0])
+    if performance_class != catalogue_class:
+        warnings.warn(f"{label}: class {CLASS_NAMES[performance_class]} disagrees with "
+                      f"FEDATA class {CLASS_NAMES[catalogue_class]}", stacklevel=3)
+
+
+def synchronize_class(source, grade, original_class, car_id):
+    synchronized = {}
+    for name, (filename, content) in source.items():
+        if name in LANGUAGES:
+            if len(content) < 207 or struct.unpack_from('<H', content, 4)[0] != 9:
+                raise ValueError(f'{name}: invalid FEDATA version or length')
+            before, = struct.unpack_from('<H', content, 10)
+            if before != original_class:
+                warnings.warn(f'{car_id} {name}: class disagrees with English FEDATA', stacklevel=2)
+            content = content[:10] + struct.pack('<H', grade) + content[12:]
+        elif name in ('carp.txt', 'carpsim.txt'):
+            warn_performance_class(f'{car_id} {name}', content, original_class)
+            found = list(CAR_CLASSIFICATION.finditer(content))
+            if len(found) != 1 or found[0][1].strip() not in (b'0', b'1', b'2'):
+                raise ValueError(f'{name}: cannot synchronize an invalid Car Classification(1) field')
+            start, end = found[0].span(1)
+            content = content[:start] + re.sub(rb'[012]', str(grade).encode(), content[start:end], count=1) + content[end:]
+        synchronized[name] = filename, content
+    return synchronized
 
 
 def validate_geometry(data):
@@ -140,6 +177,7 @@ def stage_new_car(package, source, entry, car_id):
         elif name in ('car00.tga', 'cargar.tga'):
             content = canonical_texture(content)
         elif name in ('carp.txt', 'carpsim.txt'):
+            warn_performance_class(f"{car_id} ({entry['name']}) {name}", content, klass)
             content, n = re.subn(
                 rb'(?im)^(Serial Number\(0\)[^\S\r\n]*\r?\n)[^\r\n]+',
                 lambda m: m[1] + str(serial).encode('ascii'), content, count=1)

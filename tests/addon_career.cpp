@@ -259,6 +259,83 @@ static void upgradeReachableRewards()
     assert(career::legacyTrophies == 1 && career::legacyQuotas == 2 && career::legacyEscapes == 4);
 }
 
+static void upgradePorscheCategory()
+{
+    constexpr const char* partial =
+        "NFS3-CAREER-1\n0 0 0\nU a003\nQ 3 1 0 0 1\nQ 3 4 0 0 1\n";
+    assert(career::writeText(career::profilePath, partial));
+    assert(career::loadProfile());
+    career::rewards = {{"a049", {2, {{'Q', 8, 73, 2, 12, 0, 2}, {'Q', 8, 44, 2, 9, 0, 2}}}}};
+    const auto& porsche = career::rewards.at("a049");
+#ifdef __EMSCRIPTEN__
+    EM_ASM(({
+        const values = new Map();
+        globalThis.localStorage = {
+            getItem: name => values.get(name) ?? null,
+            setItem: (name, value) => values.set(name, value),
+        };
+        Module['nfsUserStorage'] = {info: () => ({root: '/nfs3-storage-test-a049'}), fileClosed: () => {}};
+    }));
+    career::retainPreviousPorscheQuotas();
+    assert(career::previousPorscheQuotas == 18);
+#else
+    career::previousPorscheQuotas = 18;
+#endif
+    assert((career::progressCounts("a049", porsche) == std::vector<unsigned>{1, 1}));
+    career::settle(true);
+    assert(career::profileText() == partial);
+    career::remember({'Q', 3, 6, 0, 0}, 1);
+#ifdef __EMSCRIPTEN__
+    career::previousPorscheQuotas = 0;
+    career::retainPreviousPorscheQuotas();
+    assert(career::previousPorscheQuotas == 18);
+#endif
+    career::remember({'Q', 3, 0, 1, 2}, 1);
+    career::settle();
+    assert(!career::grants.count("a049"));
+    career::remember({'Q', 3, 2, 1, 0}, 1);
+    career::settle();
+    assert(career::grants.count("a049") && career::grants.count("a003"));
+    career::previousPorscheQuotas = 0;
+    assert(career::loadProfile() && career::grants.count("a049"));
+    assert(career::results.count({'Q', 3, 1, 0, 0}));
+    assert((career::progressCounts("a049", porsche) == std::vector<unsigned>{1, 1}));
+}
+
+static void retainPartialClassChallenge()
+{
+    // A qualifying old result keeps the previous challenge usable. The new
+    // requirement is evaluated for both existing and newly created profiles.
+    const std::string partial = "NFS3-CAREER-1\n0 0 0\nU a003\nF 0 0 0 0 3\n";
+    career::rewards.clear();
+    career::previousClassRewards.clear();
+    career::retainedClassChallenges.clear();
+    assert(career::writeText(career::profilePath, partial) && career::loadProfile());
+    assert(career::writeText(career::manifestPath,
+        "NFS3-REWARDS-1\tnfs3-addon-rewards-v1\n"
+        "\tx009\t1\t2\nF 1 8 2 15 1 1\n~\tx009\tP\t1\t1\t1\nF 1 3 3 15 3 2\n"
+        "~\tx009\tB\t2\t1\t1\nF 1 2 3 15 3 1\n"
+        "\tx010\t1\t2\nF 1 8 2 15 1 1\n~\tx010\tP\t1\t1\t1\nF 1 2 3 15 3 1\n"));
+    assert(career::loadRewards());
+    career::retainPreviousClassChallenges();
+    assert((career::retainedClassChallenges == std::set<std::pair<std::string, char>>{{"x009", 'P'}}));
+    career::settle(true);
+    assert(career::profileText() == partial);
+    career::remember({'F', 0, 1, 0, 0}, 3);
+#ifdef __EMSCRIPTEN__
+    // Reopen after the new result. x010 cannot opt in after the first load.
+    career::retainedClassChallenges.clear();
+    career::retainPreviousClassChallenges();
+    assert((career::retainedClassChallenges == std::set<std::pair<std::string, char>>{{"x009", 'P'}}));
+#endif
+    career::settle();
+    assert(career::grants.count("x009") && !career::grants.count("x010") && career::grants.count("a003"));
+    career::remember({'F', 0, 3, 1, 0}, 1);
+    career::settle();
+    assert(career::loadProfile() && career::grants.count("x009") && career::grants.count("x010"));
+    assert(career::results.count({'F', 0, 0, 0, 0}) && career::results.count({'F', 0, 1, 0, 0}));
+}
+
 int main()
 {
     std::filesystem::create_directories("/game/fedata/save");
@@ -337,6 +414,8 @@ int main()
     career::grants.clear();
     assert(career::loadProfile() && career::grants.count("z001"));
     upgradeReachableRewards();
+    upgradePorscheCategory();
+    retainPartialClassChallenge();
     assert(career::writeText(career::profilePath, "NFS3-CAREER-1\n0 0 0\nF 0 0 0 0 3\nF 0 0 0 0 1\n"));
     assert(!career::loadProfile());
     std::puts("PASS addon career classification, Knockout, Hot Pursuit, trophies, native saves, migration, and retention");

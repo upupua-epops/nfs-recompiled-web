@@ -38,6 +38,8 @@ case "$target" in
     if [[ "$diagnostics" = ON ]]; then trace_args=(--ipx17c-clock-trace); fi
     touch_args=()
     if [[ "${NET_IPX_TOUCH_ROOM_AI:-0}" = 1 ]]; then touch_args=(--touch-room-ai); fi
+    conversion_args=()
+    if [[ "${NFS_CONVERSION_ROOM:-0}" = 1 ]]; then conversion_args=(--conversion-grid); fi
     if [[ -n "${NET_IPX_HEADLESS_GENERATION:-}" ]]; then
         object_args=(--headless-generation "$NET_IPX_HEADLESS_GENERATION"
                      --headless-objects "${NET_IPX_HOST_OBJECTS:?Missing freshly compiled HOST objects}")
@@ -49,6 +51,7 @@ case "$target" in
       --native-race-input --native-pause-input --separate-pause-emission --separate-frontend-emission \
       --ipx18a-grid --ipx18b-room-options ${host_traffic_args[@]+"${host_traffic_args[@]}"} \
       ${touch_args[@]+"${touch_args[@]}"} \
+      ${conversion_args[@]+"${conversion_args[@]}"} \
       ${object_args[@]+"${object_args[@]}"}
     ;;
   client)

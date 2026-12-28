@@ -89,7 +89,7 @@ def prepare(inputs, work, extractor):
     stock = assets / 'track-stock'
     track_simulation_files = apply_track_addons(inputs / 'addons', data, stock, catalogue_stock=True)
     import_tracks(inputs / 'tracks', assets / 'tracks', data, stock)
-    additions = apply_addons(inputs / 'addons', data, track_simulation_files)
+    additions = apply_addons(inputs / 'addons', data, track_simulation_files, reference_disc=disc)
     (data / REWARDS_MANIFEST).write_bytes(compile_manifest(additions))
     prepare_garage(data, additions)
     prepare_custom_event(data)

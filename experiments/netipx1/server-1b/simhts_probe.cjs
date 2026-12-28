@@ -281,13 +281,90 @@ runtime.onRuntimeInitialized = async () => {
                 let start;
                 let pendingFinish;
                 let reportFinish;
+                let proposedGrid;
+                let acceptedGrid;
+                let sendConversionControl;
+                const trialMailbox = process.env.NFS_CONVERSION_TRIAL_MAILBOX;
+                if (trialMailbox && runtime._nfs_conversion_trial_at) {
+                    let previous;
+                    let reading = false;
+                    setInterval(async () => {
+                        if (!acceptedGrid || reading) return;
+                        reading = true;
+                        try {
+                            const text = await fs.promises.readFile(trialMailbox, 'utf8');
+                            if (text === previous) return;
+                            const [attempt, tick, encoded] = text.trim().split(/\s+/).map(Number);
+                            if (attempt !== acceptedGrid?.attempt || !Number.isInteger(tick) ||
+                                tick < 1 || tick > 0xffffffff || !Number.isInteger(encoded) ||
+                                encoded < 1 || encoded > 0xffffffff) return;
+                            previous = text;
+                            const queued = runtime._nfs_conversion_trial_at(tick, encoded);
+                            diagnosticLog?.('[conversion-trial-input]', attempt, tick, encoded, queued);
+                        } catch (error) {
+                            if (error.code !== 'ENOENT') diagnosticLog?.('[conversion-trial-mailbox]', error.message);
+                        } finally {
+                            reading = false;
+                        }
+                    }, 40).unref();
+                }
+                runtime.hasConversionRoomPlan = () => plan?.mode === trackWire.conversionMode;
+                runtime.approvedConversionAttempt = () => acceptedGrid?.attempt ?? 0;
+                const nativeNodes = (pointer, count) => Array.from({length: count}, (_, i) =>
+                    Buffer.from(runtime.HEAPU8.subarray(pointer + 6 * i, pointer + 6 * (i + 1))).toString('hex'));
+                runtime.acceptConversionGrid = (request, pointer, count, owner, assignmentPointer) => {
+                    const grid = proposedGrid;
+                    proposedGrid = undefined;
+                    if (grid?.request !== request ||
+                        Buffer.from(runtime.HEAPU8.subarray(owner, owner + 6)).toString('hex') !== grid.creator)
+                        return 0;
+                    const machines = nativeNodes(pointer, count);
+                    const machine = trackWire.conversionMachine(grid, machines);
+                    const models = new Uint32Array(runtime.HEAPU8.buffer, assignmentPointer, 2 * count);
+                    const assignments = Array.from({length: count}, (_, i) => [models[2 * i], models[2 * i + 1]]);
+                    if (!machine || !trackWire.validConversionAssignments(assignments, count) ||
+                        !sendConversionControl?.(trackWire.encodeFrame(trackWire.wire.conversionRoster,
+                        {request, creator: grid.creator, attempt: grid.attempt, planId: grid.planId, machines, assignments})))
+                        return 0;
+                    acceptedGrid = {...grid, machines, assignments};
+                    diagnosticLog?.('[conversion-assignments]', grid.attempt, JSON.stringify({machines, assignments}));
+                    return machine;
+                };
+                runtime.approvedConversionGrid = (pointer, count, _local, output) => {
+                    if (!acceptedGrid) return 0;
+                    const machines = nativeNodes(pointer, count);
+                    if (machines.length !== acceptedGrid.machines.length ||
+                        machines.some((node, i) => node !== acceptedGrid.machines[i])) return 0;
+                    new Uint32Array(runtime.HEAPU8.buffer, output, 2 * count).set(acceptedGrid.assignments.flat());
+                    return trackWire.conversionMachine(acceptedGrid, machines) | acceptedGrid.conversion.laps << 8;
+                };
+                runtime.publishConversionStep = (attempt, tick, count, a, b, c, d, departed) => {
+                    if (acceptedGrid?.attempt !== (attempt >>> 0)) return;
+                    const packed = [a, b, c, d];
+                    const fines = Array.from({length: count}, (_, index) => {
+                        const pair = packed[index >> 2] >>> (8 * (index & 3)) & 0xff;
+                        return {officer: (pair & 15) + 1, runner: (pair >>> 4) + 1};
+                    });
+                    if (!sendConversionControl?.(trackWire.encodeFrame(trackWire.wire.conversionStep,
+                        {attempt: attempt >>> 0, tick: tick >>> 0, fines, departed})))
+                        runtime.closeDedicatedIpxBridge?.();
+                };
                 runtime.receiveDedicatedTracks = (bytes, send) => {
                     const message = trackWire.decodeFrame(Buffer.from(bytes));
                     if (message?.op === trackWire.wire.clear) {
                         plan = null;
                         preparedSky = undefined;
                         start = pendingFinish = reportFinish = undefined;
+                        proposedGrid = acceptedGrid = undefined;
                         runtime._nfs_room_track_projection(-1, -1);
+                    }
+                    if (message?.op === trackWire.wire.conversionStart) {
+                        const grid = message.data;
+                        proposedGrid = trackWire.validConversionGrid(plan, grid, roundIndex, preparation) &&
+                            Number.isInteger(grid.request) && grid.request > 0 && grid.request <= 255 &&
+                            grid.conversion.nodes.includes(grid.creator) ? grid : undefined;
+                        sendConversionControl = send;
+                        return;
                     }
                     if (message?.op === trackWire.wire.round) {
                         const announced = message.data;
@@ -296,6 +373,16 @@ runtime.onRuntimeInitialized = async () => {
                             announced.preparation === preparation &&
                             Number.isSafeInteger(announced.attempt) && announced.attempt > 0 &&
                             announced.current?.id === expected.id && announced.current.revision === expected.revision) {
+                            if (announced.previousAttempt !== undefined &&
+                                acceptedGrid?.attempt === announced.previousAttempt &&
+                                announced.attempt > announced.previousAttempt &&
+                                trackWire.validConversionGrid(plan, announced, roundIndex, preparation) &&
+                                announced.conversion.initialOfficer === acceptedGrid.conversion.initialOfficer &&
+                                announced.conversion.nodes.join() === acceptedGrid.conversion.nodes.join() &&
+                                JSON.stringify(announced.machines) === JSON.stringify(acceptedGrid.machines) &&
+                                JSON.stringify(announced.assignments) === JSON.stringify(acceptedGrid.assignments)) {
+                                acceptedGrid = announced;
+                            }
                             start = announced;
                             reportFinish = report => send(trackWire.encodeFrame(trackWire.wire.finish, report));
                         }
@@ -306,6 +393,7 @@ runtime.onRuntimeInitialized = async () => {
                     plan = null;
                     preparedSky = undefined;
                     start = pendingFinish = reportFinish = undefined;
+                    proposedGrid = acceptedGrid = undefined;
                     try {
                         const requested = trackWire.resolveRoomEvent(catalogue, message.data);
                         assert.equal(requested.planId, planId);
@@ -356,8 +444,12 @@ runtime.onRuntimeInitialized = async () => {
                     const round = plan.rounds[roundIndex];
                     // All files for this revision were prepared. EA publishes
                     // live race options, which can change in the lobby.
-                        if ([1, 2].includes(plan.mode) && (nativeMode !== 0 || variants !== round.variants))
+                    if ([1, 2].includes(plan.mode) && (nativeMode !== 0 || variants !== round.variants))
                         return -2;
+                    if (plan.mode === trackWire.conversionMode) {
+                        return nativeMode === 3 && trackWire.supportsDedicatedRound(catalogue, round,
+                            trackWire.conversionMode, variants, !!traffic) ? round.profile : -2;
+                    }
                     return trackWire.supportsDedicatedRound(catalogue, round, nativeMode, variants, !!traffic)
                         ? round.profile : -2;
                 };

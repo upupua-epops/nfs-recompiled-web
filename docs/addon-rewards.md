@@ -2,17 +2,21 @@
 
 Coloca los paquetes compatibles en `inputs/addons/` y ejecuta `./build.sh`
 o `./build.sh --preview`. Cada alta conserva su ID y serial permanentes.
-La clase y el rol se validan en FEDATA. La receta genera `addon-rewards.tsv`
+El rol se toma de FEDATA y las altas se clasifican por prestaciones frente al
+disco original. La receta genera `addon-rewards.tsv`
 aunque no haya altas, para que One Player pueda registrar logros con el juego
 base. Los descriptores antiguos se aceptan y reciben la política automática.
 
-Los 49 IDs publicados conservan las condiciones exactas del
+Los 49 IDs publicados toman sus condiciones del
 [catálogo de referencia d1f8075](../scripts/policies/addon-rewards-d1f8075.json).
 El empaquetador rechaza reutilizar esos IDs para otros modelos o renumerar
 un modelo publicado. El ID de cuatro caracteres es permanente y se declara
 en el manifiesto del addon. El importador conserva también el serial y el
-GUID nativo. Cambiar clase, fecha u orden de catálogo no reasigna un
-requisito de referencia.
+GUID nativo. Una reclasificación física aprobada sustituye únicamente el
+requisito de ese ID. El historial anterior se conserva y los perfiles que
+habían avanzado pueden completar el desafío previo. La fecha y el orden
+del catálogo no intervienen en la asignación.
+[Clasificación y clases consolidadas](car-performance-classification.md)
 
 Las altas que todavía no figuran en la referencia obtienen dos condiciones
 por su ID, con objetivos apropiados para su categoría y rol. Dos máscaras

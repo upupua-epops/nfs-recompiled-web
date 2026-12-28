@@ -3,12 +3,14 @@
 #include <lib/winapp.h>
 
 #include <cerrno>
+#include <algorithm>
 #include <cstdio>
 #include <fstream>
 #include <map>
 #include <set>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <vector>
 
@@ -79,10 +81,18 @@ struct Reward {
     std::vector<Clause> clauses;
 };
 
+struct ArchivedReward {
+    unsigned revision;
+    Reward reward;
+};
+
 inline std::map<Result, unsigned> results;
 inline std::set<std::string> grants;
 inline std::map<std::string, Reward> rewards;
+inline std::map<std::string, std::map<char, ArchivedReward>> previousClassRewards;
+inline std::set<std::pair<std::string, char>> retainedClassChallenges;
 inline unsigned legacyTrophies = 0, legacyQuotas = 0, legacyEscapes = 0;
+inline unsigned previousPorscheQuotas = 0;
 inline unsigned revision = 0, awardRevision = 0;
 inline std::vector<std::string> latestAwards;
 inline bool initialized = false, readable = true, dirty = false, writeFailed = false;
@@ -103,10 +113,21 @@ inline bool loadRewards()
     if (!std::getline(file, line) || line != "NFS3-REWARDS-1\tnfs3-addon-rewards-v1")
         return false;
     while (std::getline(file, line)) {
+        const bool previous = line.compare(0, 2, "~\t") == 0;
         std::string id;
         unsigned size, tier;
-        if (line.empty() || line.front() != '\t' || !parse(line, id, size, tier) ||
-            !validId(id) || !size || size > 8 || tier > 2 || rewards.size() >= 80 || rewards.count(id))
+        unsigned retiredRevision = 0;
+        char label = 0;
+        if (previous) {
+            if (!parse(line.substr(2), id, label, retiredRevision, size, tier) || !rewards.count(id) ||
+                !retiredRevision || retiredRevision > 65535 ||
+                std::string_view("ABCP").find(label) == std::string_view::npos || previousClassRewards[id].count(label))
+                return false;
+        } else if (line.empty() || line.front() != '\t' || !parse(line, id, size, tier) ||
+                   rewards.size() >= 80 || rewards.count(id)) {
+            return false;
+        }
+        if (!validId(id) || !size || size > 8 || tier > 2)
             return false;
         Reward reward{tier, {}};
         for (unsigned index = 0; index < size; ++index) {
@@ -116,7 +137,10 @@ inline bool loadRewards()
                 return false;
             reward.clauses.push_back(clause);
         }
-        rewards.emplace(id, std::move(reward));
+        if (previous)
+            previousClassRewards[id].emplace(label, ArchivedReward{retiredRevision, std::move(reward)});
+        else
+            rewards.emplace(id, std::move(reward));
     }
     return file.eof() && !file.bad();
 }
@@ -239,6 +263,122 @@ inline unsigned countTracks(unsigned tracks)
     return count;
 }
 
+inline std::vector<unsigned> progressCounts(const std::string& id, const Reward& reward);
+
+inline void retainPreviousClassChallenges()
+{
+    for (const auto& [id, challenges] : previousClassRewards) {
+        if (grants.count(id))
+            continue;
+        for (const auto& [label, archived] : challenges) {
+            const auto counts = progressCounts(id, archived.reward);
+            bool hasProgress = std::any_of(counts.begin(), counts.end(), [](unsigned count) { return count != 0; });
+#ifdef __EMSCRIPTEN__
+            // Record eligibility once per profile and previous challenge. Keep
+            // the original EA facts and the existing career save format.
+            hasProgress = MAIN_THREAD_EM_ASM_INT({
+                const root = Module['nfsUserStorage']?.info().root;
+                if (!root) return $3;
+                const key = root + ':class-review-v1:' + UTF8ToString($0) + ':' + String.fromCharCode($1) + ':' + $2;
+                try {
+                    const saved = localStorage.getItem(key);
+                    if (saved !== null) return Number(saved === '1');
+                    localStorage.setItem(key, $3 ? '1' : '0');
+                } catch (_) {}
+                return $3;
+            }, id.c_str(), label, archived.revision, hasProgress);
+#endif
+            if (hasProgress)
+                retainedClassChallenges.emplace(id, label);
+        }
+    }
+}
+
+inline std::pair<unsigned, unsigned> retainedClassProgress(const std::string& id)
+{
+    const auto found = previousClassRewards.find(id);
+    std::pair<unsigned, unsigned> best{};
+    if (found == previousClassRewards.end())
+        return best;
+    for (const auto& [label, archived] : found->second) {
+        if (!retainedClassChallenges.count({id, label}))
+            continue;
+        unsigned credited = 0, needed = 0;
+        for (const auto count : progressCounts(id, archived.reward))
+            credited += count;
+        for (const auto& clause : archived.reward.clauses)
+            needed += clause.count;
+        if (!best.second || credited * best.second > best.first * needed)
+            best = {credited, needed};
+    }
+    return best;
+}
+
+inline bool revisedPorsche(const std::string& id, const Reward& reward)
+{
+    return id == "a049" && reward.tier == 2 && reward.clauses.size() == 2;
+}
+
+inline void retainPreviousPorscheQuotas()
+{
+    const auto found = rewards.find("a049");
+    if (found == rewards.end() || grants.count("a049"))
+        return;
+    if (!revisedPorsche(found->first, found->second)) {
+        const auto history = previousClassRewards.find(found->first);
+        if (history == previousClassRewards.end() || !history->second.count('A') ||
+            !revisedPorsche(found->first, history->second.at('A').reward))
+            return;
+    }
+    const auto previous = progress(Clause{'Q', 8, 511, 3, 15, 0, 3});
+#ifdef __EMSCRIPTEN__
+    // Store only the migration snapshot. Keep the career file and its IDBFS
+    // manifest readable by both this build and the preceding build.
+    previousPorscheQuotas = unsigned(MAIN_THREAD_EM_ASM_INT({
+        const profile = Module['nfsUserStorage']?.info().root;
+        if (!profile) return 0;
+        const key = profile + ':a049-before-class-a';
+        try {
+            const saved = localStorage.getItem(key);
+            if (saved === null) {
+                localStorage.setItem(key, String($0));
+                return $0;
+            }
+            return /^(0|[1-9][0-9]{0,2})$/.test(saved) && Number(saved) <= 511 ? Number(saved) : 0;
+        } catch {
+            return 0;
+        }
+    }, previous)) & previous;
+#else
+    (void)previous;
+#endif
+}
+
+inline std::vector<unsigned> progressCounts(const std::string& id, const Reward& reward)
+{
+    std::vector<unsigned> counts;
+    unsigned currentTracks = 0;
+    for (const auto& clause : reward.clauses) {
+        const auto tracks = progress(clause);
+        counts.push_back(std::min(clause.count, countTracks(tracks)));
+        currentTracks |= tracks;
+    }
+    if (revisedPorsche(id, reward)) {
+        if (countTracks(previousPorscheQuotas) >= 3)
+            return {reward.clauses[0].count, reward.clauses[1].count};
+        unsigned credits = countTracks(previousPorscheQuotas & ~currentTracks);
+        // Each previous distinct track can count once. Retain at least one
+        // qualifying Expert quota in each group for an unfinished old reward.
+        for (size_t i = 0; i < counts.size() && credits; ++i) {
+            if (counts[i] < reward.clauses[i].count) {
+                ++counts[i];
+                --credits;
+            }
+        }
+    }
+    return counts;
+}
+
 inline void publishView()
 {
     std::ostringstream out;
@@ -262,8 +402,13 @@ inline void settle(bool forceView = false)
             if (grants.count(id) || grants.size() >= maxGrants)
                 continue;
             bool eligible = true;
-            for (const auto& clause : reward.clauses)
-                eligible &= countTracks(progress(clause)) >= clause.count;
+            const auto counts = progressCounts(id, reward);
+            for (size_t i = 0; i < reward.clauses.size(); ++i)
+                eligible &= counts[i] >= reward.clauses[i].count;
+            if (!eligible) {
+                const auto [credited, needed] = retainedClassProgress(id);
+                eligible = needed && credited == needed;
+            }
             if (eligible) {
                 grants.insert(id);
                 earned.push_back(id);
@@ -319,6 +464,7 @@ inline void start(win32::WinApplication* app)
     initialized = true;
     if (!loadRewards()) {
         rewards.clear();
+        previousClassRewards.clear();
         readable = false;
         std::fputs("[addon-career] Invalid reward manifest\n", stderr);
         publishView();
@@ -345,6 +491,8 @@ inline void start(win32::WinApplication* app)
         legacyTrophies |= trophies & ~observedTrophies;
         legacyQuotas |= quotas & ~observedQuotas;
         legacyEscapes |= escapes & ~observedEscapes;
+        retainPreviousPorscheQuotas();
+        retainPreviousClassChallenges();
     }
     settle(true);
 }

@@ -15,6 +15,15 @@ BANK_OPERANDS = {
 VEHICLE_MAP_OPERANDS = (
     0x40a2fc, 0x40ab4f, 0x40ab70, 0x40ab9a, 0x40abbb, 0x40abdf, 0x40ac29, 0x40ac69,
 )
+POLICE_RADIO_SAMPLES = {
+    0x40aecf: 'eax', 0x40af07: 'eax * 4', 0x40af19: 'eax', 0x40af2c: 'eax * 4',
+    0x40afd1: 'edx * 4', 0x40aff5: 'eax * 4', 0x40b03c: 'edx * 4',
+    0x40b07f: 'edx * 4', 0x40b0d5: 'edx * 4', 0x40b147: 'eax * 4', 0x40b167: 'edx * 4',
+}
+POLICE_RADIO_LEVELS = {
+    0x40aeea: 'eax', 0x40b004: 'eax * 4', 0x40b08c: 'eax * 4',
+    0x40b0e2: 'eax * 4', 0x40b176: 'eax * 4',
+}
 SCRATCH_OPERANDS = {
     0x40a06b: ("row", "ecx"), 0x40a081: ("model", "ecx"),
     0x40a0dc: ("model", "ecx"), 0x40a0fa: ("model", "edx"), 0x40a13b: ("model", "edx"),
@@ -95,6 +104,19 @@ def patch(source, unit, read_pe):
                    "pursuit_audio::byVehicle + pursuit_audio::vehicleRow(cpu.eax) * 4")
         memory(0x40a682, "cpu.eax + x86::reg32(5706020) /* 0x571124 */",
                "pursuit_audio::speechHandleAddress(cpu.edi)")
+        for base, extension, operands in (
+            (0x5524f8, 'extraPoliceRadioSample', POLICE_RADIO_SAMPLES),
+            (0x552520, 'extraPoliceRadioLevel', POLICE_RADIO_LEVELS),
+        ):
+            sites = {int(pc, 16) for pc, _, assembly in INSTRUCTION.findall(source)
+                     if re.search(rf'\b0x{base:x}\b', assembly)}
+            if sites != operands.keys():
+                raise ValueError(f'Native police radio operand inventory changed at {base:#x}: {sites}')
+            for pc, offset in operands.items():
+                address = f'x86::reg32({base}) /* 0x{base:x} */'
+                old = f'{address} + cpu.{offset}' if '*' in offset else f'cpu.{offset} + {address}'
+                memory(pc, old, f'pursuit_audio::policeRadioAddress(0x{base:x}, pursuit_audio::{extension}, cpu.{offset})')
+        before(0x40a8fe, '    pursuit_audio::initializeExtraPoliceRadio(app);')
     elif unit == 3:
         before(0x413750, "    pursuit_audio::requireSpeech(cpu.ebx);")
         memory(0x4138c3, "cpu.ebx + x86::reg32(5706020) /* 0x571124 */",

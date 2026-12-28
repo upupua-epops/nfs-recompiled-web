@@ -28,9 +28,13 @@ constexpr uint32_t sectionSize = 0x1000;
 constexpr uint32_t banks = sectionBase;
 constexpr uint32_t speech = banks + bankCount * bankStride;
 constexpr uint32_t byVehicle = speech + racerCount * bankStride;
+constexpr unsigned legacyPoliceRadioSlots = 10;
+constexpr unsigned extraPoliceRadioSlots = ipx17d::policeRegisterCapacity - legacyPoliceRadioSlots;
+constexpr uint32_t extraPoliceRadioSample = byVehicle + vehicleCount * sizeof(uint32_t);
+constexpr uint32_t extraPoliceRadioLevel = extraPoliceRadioSample + extraPoliceRadioSlots * sizeof(uint32_t);
 constexpr uint32_t legacySpeech = 0x571124;
 constexpr uint32_t bufferField = 8;
-static_assert(byVehicle + vehicleCount * 4 <= sectionBase + sectionSize);
+static_assert(extraPoliceRadioLevel + extraPoliceRadioSlots * sizeof(uint32_t) <= sectionBase + sectionSize);
 static_assert(vehicleCount <= ipx17d::capacity && bankCount <= 0x80);
 
 [[noreturn]] inline void reject(const char* table, unsigned value, unsigned limit)
@@ -48,6 +52,24 @@ inline unsigned vehicleRow(unsigned row)
 {
     if (row >= vehicleCount) reject("vehicle-row", row, vehicleCount);
     return row;
+}
+
+inline uint32_t policeRadioAddress(uint32_t original, uint32_t extension, unsigned offset)
+{
+    if (offset % sizeof(uint32_t) || offset / sizeof(uint32_t) >= ipx17d::policeRegisterCapacity)
+        reject("police-radio-offset", offset, ipx17d::policeRegisterCapacity * sizeof(uint32_t));
+    constexpr auto legacyBytes = legacyPoliceRadioSlots * sizeof(uint32_t);
+    return offset < legacyBytes ? original + offset : extension + (offset - legacyBytes);
+}
+
+template <typename App>
+inline void initializeExtraPoliceRadio(App* app)
+{
+    for (unsigned index = 0; index < extraPoliceRadioSlots; ++index) {
+        const auto offset = index * sizeof(uint32_t);
+        app->template getMemory<uint32_t>(extraPoliceRadioSample + offset) = UINT32_MAX;
+        app->template getMemory<uint32_t>(extraPoliceRadioLevel + offset) = 0;
+    }
 }
 
 struct VehicleScratch {

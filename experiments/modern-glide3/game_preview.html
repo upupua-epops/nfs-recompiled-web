@@ -464,7 +464,7 @@ var Module={canvas:document.querySelector('#canvas'),noInitialRun:true,
     info.netIpx1.playerCreatesRoom===true,info.netIpx1.namedRooms===true,info.netIpx1.lobbyTraffic===true,
     info.netIpx1.roomRestart===true,info.netIpx1.nativeRoomJoin===true,
     touchPreview ? bindNfsRoomChoices(window,document,Module.canvas,info.touchLobbyR15===true) : null,
-    info.touchLobbyR16===true,!diagnostics) : null;
+    info.touchLobbyR16===true,!diagnostics,info.netIpx1.conversion===true) : null;
    if (Module.nfsLobbyVoice) bindNfsPlayerVoice(document.getElementById('player-voice'), Module.nfsLobbyVoice);
    if(touchPreview && info.touchLobbyR15===true) bindNfsLobbyRoster(window,document,Module,nativeInputReady);
    if(info.netIpx1.roomDirectory===true && info.netIpx1.nativeRoomJoin===true)

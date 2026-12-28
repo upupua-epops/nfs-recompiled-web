@@ -63,6 +63,8 @@ Para IPX, el importador comprueba el FRD y los QFS normal y espejo para cada var
 
 ## Seleccionar circuitos y ordenar rondas
 
+**Conversion** usa un circuito y un número de vueltas. En IPX el creador lo elige en el selector de modalidades de la sala y aplica la configuración antes de Ready. [Reglas de Conversion](conversion.md)
+
 1. Para jugarlos localmente, abre **Custom Event...** desde **Game Setup**, elige el modo y abre **Track...**. Cambia de página con **Tracks 1–10** y selecciona el circuito en la lista nativa. **One Player...** conserva los modos y circuitos de la progresión original.
 2. En **Tournament**, elige de dos a ocho rondas con **Number of Rounds**. En **Knockout** local, el selector ofrece las siete rondas de la modalidad. Para fijar el orden, elige cada número en **Round** y asigna su **Track**. La selección de cada ronda queda guardada al cambiar de número.
 3. Para una carrera individual IPX, crea la sala en **Connect Players...**, elige el modo nativo y selecciona el circuito en **Location...**. **More Tracks...** recorre las páginas del catálogo IPX. Para una serie, el creador abre **Custom Event...** desde el selector de modalidades de la sala, asigna los circuitos por ronda y publica el orden con **Apply Event**. El encabezado y el selector muestran la modalidad publicada. **Location** muestra el circuito de la ronda activa y el total de rondas. Volver a abrir el editor recupera el plan publicado y **Back** descarta los cambios del borrador. Un creador solo puede aplicar un Tournament y empezar cuando haya al menos dos pilotos preparados. En **Knockout** se elige una ronda menos que el número de pilotos.

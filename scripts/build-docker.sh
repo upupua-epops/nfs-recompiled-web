@@ -28,6 +28,16 @@ git clone --depth 1 --no-local --no-checkout "$root" "$scratch/repository"
 [[ $(git rev-parse HEAD) == $(git -C "$scratch/repository" rev-parse HEAD) ]]
 git -C "$scratch/repository" remote remove origin
 cp "${NFS_PORTS_FILE:-$root/production-ports.json}" "$scratch/ports.json"
+registry="$root/inputs/addon-identities.json"
+if [[ -L "$registry" || ( -e "$registry" && ! -f "$registry" ) ]]; then
+    printf 'Expected a private regular registry file at %s\n' "$registry" >&2
+    exit 1
+fi
+if [[ -f "$registry" ]]; then
+    install -m 0600 "$registry" "$scratch/addon-identities.json"
+else
+    (umask 077; printf '{"schema":1,"assignments":{}}\n' > "$scratch/addon-identities.json")
+fi
 
 docker buildx build --platform linux/amd64 --load --tag "$staging" \
     --build-context "nfsrevision=$scratch" \
@@ -35,14 +45,14 @@ docker buildx build --platform linux/amd64 --load --tag "$staging" \
     --build-arg "NFS_DOCKER_DIAGNOSTICS=$diagnostics" \
     --build-arg "NFS_DOCKER_JOBS=$jobs" "$root"
 loaded=1
-# The builder's private registry starts with the host snapshot. Bring back
-# active assignments, merge against the latest host registry, then publish
-# the local tag. The private registry itself never enters the final image.
+# Bring back classifications and IDs before exposing the local image tag.
+# Refuse a conflicting update if another build changed the registry.
 docker run --rm --network none --read-only --entrypoint /usr/bin/python3 "$staging" -c '
 from pathlib import Path
 manifest = Path("/opt/nfs3/assets/game/vehicle-addons.json")
 print(manifest.read_text() if manifest.is_file() else "{\"schema\":1}")
 ' > "$scratch/vehicle-addons.json"
-"$registry_python" -B scripts/addon_identities.py --seed-manifest "$scratch/vehicle-addons.json"
+"$registry_python" -B scripts/addon_identities.py --seed-manifest "$scratch/vehicle-addons.json" \
+    --built-from-registry "$scratch/addon-identities.json"
 docker image tag "$staging" "$image"
 printf 'Private image loaded locally: %s (linux/amd64)\n' "$image"

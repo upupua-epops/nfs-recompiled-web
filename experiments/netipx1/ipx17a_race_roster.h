@@ -8,6 +8,9 @@
 #include <array>
 #include <cstdio>
 #include <cstdlib>
+#if NFS_CONVERSION_ROOM
+#include <atomic>
+#endif
 #if defined(__EMSCRIPTEN__) && !defined(SERVER_IPX17A_ROLE_PROBE)
 #include <emscripten/emscripten.h>
 #endif
@@ -89,23 +92,34 @@ inline bool fullDedicatedRaceRoster(win32::WinApplication* app, const x86::CPU& 
 }
 
 #ifdef NFS_NETIPX17B
+#if NFS_CONVERSION_ROOM
+inline std::atomic<bool> conversionPlanAccepted{};
+#endif
 // Two-player named rooms and wide races share the dedicated HOST without a
 // local player row. Keep the low-count predicate out of indexed barriers.
-inline bool namedDedicatedRaceRoster(win32::WinApplication* app, const x86::CPU& cpu) {
+inline bool namedDedicatedRaceRoster(win32::WinApplication* app, const x86::CPU& cpu,
+                                     bool preparingConversion = false) {
     if (fullDedicatedRaceRoster(app, cpu)) return true;
     if (!ipx16b::dedicatedLobbyCapacity(app) ||
         !win32::MemMap::containsRange(ipx16b::slotMapStorage, 2 * ipx16b::playerCapacity))
         return false;
     const auto roster = raceRoster(app, cpu);
     bool normal = false;
+#if NFS_CONVERSION_ROOM
+    const bool conversion = (preparingConversion || conversionPlanAccepted.load(std::memory_order_relaxed)) &&
+        app->getMemory<uint32_t>(0x6fd3b8) == 3 && roster.players >= 2;
+#else
+    const bool conversion = false;
+    (void)preparingConversion;
+#endif
 #if defined(NFS_GLIDE3_TOUCH_PREVIEW) || defined(NFS_NETIPX_TOUCH_ROOM_AI)
     normal = roster.players > 0 && app->getMemory<uint32_t>(0x6fd3b8) == 0;
 #endif
-    if (!normal && roster.players == 4) {
+    if (!conversion && !normal && roster.players == 4) {
         // The voice trial uses Hometown Hot Pursuit. The HOST checks Off before Start.
         if (app->getMemory<uint32_t>(0x6fd4ac) != 0 || app->getMemory<uint32_t>(0x6fd3b8) != 3)
             return false;
-    } else if (!normal && roster.players != 2) {
+    } else if (!conversion && !normal && roster.players != 2) {
         return false;
     }
     for (unsigned slot = roster.players; slot < ipx16b::playerCapacity; ++slot)

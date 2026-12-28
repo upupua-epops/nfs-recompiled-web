@@ -71,12 +71,17 @@ def prepare_garage(data, addons):
     for index in range(2):
         (menus / f'garage{index}.mnu').write_bytes(page.encode('ascii'))
 
+    (data / 'addon-garage.tsv').write_bytes(garage_manifest(addons))
+
+
+def garage_manifest(addons):
+
     def sort_key(row):
         name, car_id = row[1]['name'], row[0]
         return unicodedata.normalize('NFKD', name.casefold()), car_id
 
-    with (data / 'addon-garage.tsv').open('wb') as output:
-        output.write(b'NFS3-GARAGE-1\n')
-        for car_id, entry in sorted(addons.items(), key=sort_key):
-            name = ''.join(c if c.isprintable() else ' ' for c in entry['name']).strip() or car_id
-            output.write(f'{car_id}\t{entry["class"]}\t{int(entry["police"])}\t{name}\n'.encode('cp1252', 'replace'))
+    rows = ['NFS3-GARAGE-1\n']
+    for car_id, entry in sorted(addons.items(), key=sort_key):
+        name = ''.join(c if c.isprintable() else ' ' for c in entry['name']).strip() or car_id
+        rows.append(f'{car_id}\t{entry["class"]}\t{int(entry["police"])}\t{name}\n')
+    return ''.join(rows).encode('cp1252', 'replace')

@@ -17,5 +17,6 @@ deployment
 
 /music/
 
+/inputs/addon-identities.json
 /inputs/addon-identities.lock
 /inputs/.addon-identities-*

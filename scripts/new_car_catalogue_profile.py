@@ -339,12 +339,12 @@ def patch_garage(generation, read_pe, info):
             (0x44b392, 'a130925500', 'custom_event::frame(app, cpu);\n    if (cpu.terminate) return;\n'
              '#if defined(NFS_NETIPX18B_NATIVE_LOBBY) && defined(NFS_GLIDE3_TOUCH_PREVIEW)\n'
              '    custom_event::roomEditorFrame(app, netipx1::nativeRoomMayEdit(app, cpu) &&'
-             ' app->getMemory<uint32_t>(0x6fd3b8) == 0);\n#endif\n'
+             ' custom_event::roomEditorMode(app));\n#endif\n'
              '    addon_garage::beforeInput(app);'),
             (0x44b3ba, 'e8d1f70800', 'addon_garage::render(app, cpu);\n    custom_event::render(app, cpu);'),
             (0x44b3d9, '837df000', '#if defined(NFS_NETIPX18B_NATIVE_LOBBY) && defined(NFS_GLIDE3_TOUCH_PREVIEW)\n'
              '    if (custom_event::roomEditorTransition(app, netipx1::nativeRoomMayEdit(app, cpu) &&'
-             ' app->getMemory<uint32_t>(0x6fd3b8) == 0)) {\n'
+             ' custom_event::roomEditorMode(app))) {\n'
              '        app->getMemory<uint32_t>(cpu.ebp - 0x10) = 5;\n'
              '    }\n#endif'),
             # A standard action 5 goes through the player-name prompt before
@@ -370,7 +370,7 @@ def patch_garage(generation, read_pe, info):
         18: (
             (0x461270, '51', '#if defined(NFS_NETIPX18B_NATIVE_LOBBY) && defined(NFS_GLIDE3_TOUCH_PREVIEW)\n'
              '    if (custom_event::roomEditorAction(app, cpu, netipx1::nativeRoomMayEdit(app, cpu) &&'
-             ' app->getMemory<uint32_t>(0x6fd3b8) == 0)) return;\n#endif'),
+             ' custom_event::roomEditorMode(app))) return;\n#endif'),
             (0x461ceb, '83c414', 'custom_event::fitRoomTrackCaption(app, cpu);'),
         ),
         19: (

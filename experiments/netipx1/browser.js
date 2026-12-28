@@ -81,6 +81,8 @@ function connectNetIpx(module, url, log, room = null, legacyRoomRoster = false, 
     }
     const lobbyPing = Boolean(module.nfsLobbyPing && packagedLobby);
     const socket = lobbyPing ? new WebSocket(url, 'nfs-ipx-ui-v1') : new WebSocket(url);
+    const closeConversionTransport = () => socket.close(1000);
+    if (room && module.nfsRoomTracks) module.closeConversionTransport = closeConversionTransport;
     socket.binaryType = 'arraybuffer';
     const receiveBuffer = module._nfs_ipx_buffer();
     const sendBuffer = module._nfs_ipx_output_buffer();
@@ -145,7 +147,8 @@ function connectNetIpx(module, url, log, room = null, legacyRoomRoster = false, 
       if (!ready) {
         clearTimeout(deadline);
         ready = true;
-        if (log || lobbyPing) localNode = formatNode(bytes);
+        if (log || lobbyPing || module.nfsRoomTracks) localNode = formatNode(bytes);
+        module.nfsRoomTracks?.setLocalNode?.(localNode);
         if (lobbyPing) module.nfsLobbyPing.open(localNode);
         log?.('[netipx1] ready', new URL(url).pathname, 'node=' + localNode);
         room?.open(packet => {
@@ -159,6 +162,8 @@ function connectNetIpx(module, url, log, room = null, legacyRoomRoster = false, 
     socket.onerror = () => socket.close();
     socket.onclose = () => {
       clearTimeout(deadline);
+      if (module.closeConversionTransport === closeConversionTransport)
+        delete module.closeConversionTransport;
       module._nfs_ipx_offline();
       if (lobbyPing) module.nfsLobbyPing.close();
       room?.close?.();
@@ -171,7 +176,7 @@ function connectNetIpx(module, url, log, room = null, legacyRoomRoster = false, 
 
 function createIpxRoomControls(module, toolbar, log, playerCreatesRoom = false, namedRooms = false,
                                lobbyTraffic = false, roomRestart = false, nativeJoin = false, choices = null,
-                               nativeLists = false, productionUi = false) {
+                               nativeLists = false, productionUi = false, conversionAvailable = false) {
   const voice = namedRooms && typeof createIpxLobbyVoice === 'function'
     ? createIpxLobbyVoice(module, toolbar, log, Boolean(choices), choices?.voicePanel) : null;
   module.nfsLobbyVoice = voice;
@@ -304,14 +309,23 @@ function createIpxRoomControls(module, toolbar, log, playerCreatesRoom = false, 
     if (!send || racing || !creatorStatus(lastStatus)) return false;
     return module.nfsRoomTracks?.propose(send, 1, entrants, choices) ?? false;
   };
-  module.saveNativeRoomEvent = (mode, variants, tracks) => {
-    if (!send || racing || !creatorStatus(lastStatus) || ![1, 2].includes(mode) || !Array.isArray(tracks))
+  module.saveNativeRoomEvent = (mode, variants, tracks, laps, nativeMode) => {
+    const conversion = mode === 4 && conversionAvailable;
+    if (!send || racing || !creatorStatus(lastStatus) || (!conversion && ![1, 2].includes(mode)) ||
+        !Array.isArray(tracks))
       return false;
-    return module.nfsRoomTracks?.propose(send, mode, mode === 1 ? 2 : tracks.length + 1,
-      tracks.map(row => ({row, variants}))) ?? false;
+    const requiredMode = conversion ? 3 : 0;
+    if (nativeMode !== requiredMode && !request(2, requiredMode)) return false;
+    return module.nfsRoomTracks?.propose(send, mode, conversion || mode === 1 ? 2 : tracks.length + 1,
+      tracks.map(row => ({row, variants})), laps || null) ?? false;
   };
   module.selectNativeRoomTrack = (row, mode, variants) => {
     if (!send || racing || !creatorStatus(lastStatus)) return;
+    const active = module.nfsRoomTracks?.draft();
+    if (conversionAvailable && active?.mode === 4) {
+      module.nfsRoomTracks.propose(send, 4, 2, [{row, variants}], active.laps);
+      return;
+    }
     if (row < 2) {
       module.nfsRoomTracks?.clear(send);
       request(3, row);
@@ -352,6 +366,10 @@ function createIpxRoomControls(module, toolbar, log, playerCreatesRoom = false, 
   if (nativeSettings) {
     module.requestNativeRoomSetting = (op, value) => {
       if (racing && roomRestart && !end.hidden && !end.disabled && op === 8 && value === 0) request(op);
+      if (racing && op === 10 && value === 0 && module.nfsRoomTracks?.presentation()?.mode === 4) {
+        request(op);
+        return;
+      }
       if (nativeLists && !racing && creatorStatus(lastStatus)) {
         if (op === 44) { voice?.setMode(value, choiceSound); return; }
         if (op === trafficRequest) {

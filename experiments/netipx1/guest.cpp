@@ -1751,12 +1751,15 @@ extern "C" EMSCRIPTEN_KEEPALIVE void nfs_room_series_active(int active) {
 }
 
 extern "C" EMSCRIPTEN_KEEPALIVE void nfs_room_plan_presentation(unsigned mode, unsigned count,
-                                                                  unsigned index, unsigned firstRow) {
-    if ((mode != 1 && mode != 2) || count < 1 || count > 15 || index >= count || firstRow >= 64) {
+                                                                  unsigned index, unsigned firstRow, unsigned laps) {
+    const bool conversion = custom_event::roomConversionAvailable && mode == custom_event::conversionMode;
+    if ((!conversion && mode != 1 && mode != 2) || count < 1 || count > 15 ||
+        index >= count || firstRow >= 64 || (conversion && (count != 1 || laps > 64))) {
         custom_event::roomPlanPresentation.store(0, std::memory_order_release);
         return;
     }
-    custom_event::roomPlanPresentation.store(mode | (count << 2) | (index << 6) | (firstRow << 10),
+    custom_event::roomPlanPresentation.store(mode | (count << 3) | (index << 7) | (firstRow << 11) |
+                                             ((conversion ? laps : 0) << 17),
                                              std::memory_order_release);
 }
 
@@ -2042,9 +2045,10 @@ bool requestNativeRoomChoice(WinApplication* app, const x86::CPU& cpu, U destina
     constexpr U mode = 0x5556d8;
 #ifdef NFS_ADDON_CAREER
     if (custom_event::roomModeDestination(destination)) destination = mode;
-    if (destination == mode && ordinal == 6 && namedRoomLobby(app, cpu)) {
-        if (nativeRoomMayEdit(app, cpu) && app->getMemory<U>(0x6fd3b8) == 0)
-            custom_event::requestRoomEditor();
+    if (destination == mode && (ordinal == 6 || (ordinal == 7 && custom_event::roomConversionAvailable)) &&
+        namedRoomLobby(app, cpu)) {
+        if (nativeRoomMayEdit(app, cpu) && custom_event::roomEditorMode(app))
+            custom_event::requestRoomEditor(ordinal == 7);
         return true; // Keep EA's selected race mode and IPX state unchanged.
     }
 #endif
@@ -2082,7 +2086,7 @@ bool requestNativeRoomChoice(WinApplication* app, const x86::CPU& cpu, U destina
     if (!namedRoomLobby(app, cpu)) return false;
     if (!nativeRoomOwner() || (app->getMemory<U>(destination) == ordinal
 #ifdef NFS_ADDON_CAREER
-        && !(destination == mode && (custom_event::roomPlanPresentation.load(std::memory_order_acquire) & 3))
+        && !(destination == mode && (custom_event::roomPlanPresentation.load(std::memory_order_acquire) & 7))
 #endif
         )) return true;
     if (operation) {
@@ -2155,6 +2159,14 @@ void routeNativeRoomRestart(WinApplication* app, x86::CPU& cpu) {
     // This CLIENT keeps polling for the HOST's original phase 10.
     cpu.eax = 0;
 }
+#if NFS_CONVERSION_ROOM
+void requestConversionResultsReturn(WinApplication* app, const x86::CPU& cpu) {
+    if (nativeRestartOwner.load(std::memory_order_relaxed) && namedRoomLobby(app, cpu) &&
+        app->getMemory<U>(0x6fd3b8) == 3 && app->getMemory<U>(0x7d369c) &&
+        (custom_event::roomPlanPresentation.load(std::memory_order_acquire) & 7) == custom_event::conversionMode)
+        sendNativeRoomRequest(10, 0);
+}
+#endif
 #endif
 #endif
 
@@ -2267,9 +2279,9 @@ DedicatedRestartScope::~DedicatedRestartScope() {
     if (active) dedicatedRestartCpu = nullptr;
 }
 
-bool dedicatedRestartRoster(WinApplication* app, const x86::CPU& cpu) {
+bool dedicatedRestartRoster(WinApplication* app, const x86::CPU& cpu, bool conversionResults) {
 #ifdef NFS_NETIPX17B
-    if (!ipx17a::namedDedicatedRaceRoster(app, cpu)) return false;
+    if (!ipx17a::namedDedicatedRaceRoster(app, cpu, conversionResults)) return false;
     const U machines = app->getMemory<uint16_t>(0x7a2276);
     if (!range(0x7a01e0, 4) || app->getMemory<U>(0x7a01e0) != machines - 1 ||
         !range(gates, machines * sizeof(uint16_t)) || !range(peers, machines * sizeof(U))) return false;
@@ -2286,6 +2298,7 @@ bool dedicatedRestartRoster(WinApplication* app, const x86::CPU& cpu) {
 #else
     (void)app;
     (void)cpu;
+    (void)conversionResults;
     return false;
 #endif
 }

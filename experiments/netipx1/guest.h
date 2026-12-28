@@ -74,6 +74,9 @@ bool requestNativeRoomStart(win32::WinApplication*, const x86::CPU&);
 bool showNativeRoomRestart(win32::WinApplication*, const x86::CPU&, unsigned widget);
 void drawNativeRoomRestart(win32::WinApplication*, const x86::CPU&, unsigned widget, unsigned text);
 void routeNativeRoomRestart(win32::WinApplication*, x86::CPU&);
+#if NFS_CONVERSION_ROOM
+void requestConversionResultsReturn(win32::WinApplication*, const x86::CPU&);
+#endif
 #endif
 class DedicatedRestartScope {
 public:
@@ -84,7 +87,7 @@ public:
 private:
     bool active;
 };
-bool dedicatedRestartRoster(win32::WinApplication*, const x86::CPU&);
+bool dedicatedRestartRoster(win32::WinApplication*, const x86::CPU&, bool conversionResults = false);
 enum class IpxWaitPurpose { Discovery, Connect, PeerSetup };
 
 class ClientJoinScope {

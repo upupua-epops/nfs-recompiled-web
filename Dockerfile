@@ -13,6 +13,7 @@ WORKDIR /src
 COPY --from=nfsrevision /repository/.git /src/.git
 COPY --from=nfsrevision /ports.json /opt/nfs-ports.json
 COPY . .
+COPY --from=nfsrevision --chmod=0600 /addon-identities.json /src/inputs/addon-identities.json
 ARG TARGETARCH
 ARG NFS_DOCKER_PROFILE=production
 ARG NFS_DOCKER_DIAGNOSTICS=OFF
@@ -31,16 +32,17 @@ RUN --mount=type=cache,id=nfs3-emscripten-6.0.13-amd64,target=/src/local/dedicat
     && { case "$NFS_DOCKER_DIAGNOSTICS" in OFF) ;; ON) args+=(--diagnostics);; *) exit 2;; esac; } \
     && ./build.sh "${args[@]}" \
     && mv build/disc-*/nfs3-linux-x64 /opt/nfs3 \
-    && chmod -R a+rX /opt/nfs3
+    && /opt/nfs-python/bin/python -B docker/prepare-runtime.py /opt/nfs3
 
 FROM ubuntu:24.04
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates python3 \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=builder /opt/nfs3 /opt/nfs3
-COPY --from=builder /opt/nfs-ports.json /usr/local/share/nfs3/production-ports.json
-COPY scripts/production_settings.py docker/runtime-settings.py docker/healthcheck.cjs /usr/local/lib/nfs3/
-COPY --chmod=755 docker/entrypoint.sh /usr/local/bin/nfs3
-RUN mkdir /opt/nfs3/run && chown 10001:10001 /opt/nfs3/run
+COPY --from=builder --chmod=0644 /opt/nfs-ports.json /usr/local/share/nfs3/production-ports.json
+COPY --chmod=0644 scripts/production_settings.py docker/runtime-settings.py docker/healthcheck.cjs /usr/local/lib/nfs3/
+COPY --chmod=0755 docker/entrypoint.sh /usr/local/bin/nfs3
+RUN chmod 0755 /usr/local/lib/nfs3 /usr/local/share/nfs3 \
+    && install -d -m 0700 -o 10001 -g 10001 /opt/nfs3/run
 ARG NFS_DOCKER_PROFILE=production
 ENV NFS_DOCKER_PORTS_FILE=/usr/local/share/nfs3/production-ports.json \
     NFS_DOCKER_LAN_CONFIG=/etc/nfs3/lan.json NFS_DOCKER_PROFILE=${NFS_DOCKER_PROFILE}

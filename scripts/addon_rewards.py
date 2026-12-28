@@ -93,14 +93,33 @@ def compile_manifest(entries):
             raise ValueError(f'invalid reward ID {car_id}')
         identity = model_name(entry['name']), entry['police']
         baseline = reference.get(car_id)
+        classification = entry.get('classification', {})
+        history = classification.get('history', [])
+        original_class = classification.get('publishedClass')
         if baseline:
             if identity != (model_name(baseline['name']), baseline['police']):
                 raise ValueError(f'{car_id} is reserved for {baseline["name"]}')
-            tier, rows = baseline['tier'], baseline['clauses']
+            if car_id == 'a049' and entry.get('class') == 0:
+                tier, rows = new_conditions(car_id, 0, True)
+            elif history and entry['class'] != original_class:
+                tier, rows = new_conditions(car_id, entry['class'], entry['police'])
+            else:
+                tier, rows = baseline['tier'], baseline['clauses']
         else:
             if identity in published:
                 raise ValueError(f'{entry["name"]} must keep its published ID {published[identity]}')
             tier, rows = new_conditions(car_id, entry['class'], entry['police'])
         lines.append(f'\t{car_id}\t{len(rows)}\t{tier}')
         lines.extend('\t'.join(map(str, row)) for row in rows)
+        for old_class in history:
+            if old_class == entry['class']:
+                continue
+            if baseline and old_class == original_class:
+                label, old_tier, old_clauses = 'P', baseline['tier'], baseline['clauses']
+            else:
+                label = 'ABC'[old_class]
+                old_tier, old_clauses = new_conditions(car_id, old_class, entry['police'])
+            revision = classification.get('retiredRevisions', {}).get(str(old_class), 1)
+            lines.append(f'~\t{car_id}\t{label}\t{revision}\t{len(old_clauses)}\t{old_tier}')
+            lines.extend('\t'.join(map(str, row)) for row in old_clauses)
     return ('\n'.join(lines) + '\n').encode('ascii')

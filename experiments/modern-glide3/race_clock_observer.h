@@ -5,6 +5,7 @@
 #include "race_scheduler_audit.h"
 #include "native_visibility_audit.h"
 #include "race_snapshot.h"
+#include "conversion_lifecycle_witness.h"
 #include "graphics_audit.h"
 #include <lib/pauseaudit.h>
 #include <atomic>
@@ -297,6 +298,7 @@ void hud(win32::WinApplication* app,uint32_t car,uint32_t displayedTicks){
             touchCarFlags=1u | (interceptor?2u:0u) | (app->getMemory<uint32_t>(config+0x1c)==0?4u:0u);
         }
     }
+    if constexpr (NFS_DIAGNOSTICS) conversion_lifecycle_witness::observe(app, car, session);
     hudCar=car;hudDisplayed=displayedTicks;hudSample=true;sample(app,false);hudSample=false;
 }
 void sample(win32::WinApplication* app,bool update,bool presentation) {

@@ -8,6 +8,8 @@ Play the 1998 PC version of **Need for Speed III: Hot Pursuit** in a browser. Th
 
 ## What you can play
 
+- **Conversion.** Choose it in **Game Setup → Custom Event** or in the IPX lobby. The first valid fine turns a runner into a police interceptor. The race ends when all remaining runners escape or are converted. Before loading, the game draws compatible interceptors in each runner’s class. The IPX HOST shares the assignments with all clients, and **Restart** reuses them. [Conversion rules and setup](docs/conversion.md)
+
 - **Native rendering up to 4K UHD.** Full HD (1920 × 1080) is the default. **Options → Graphics → Screen Size** offers 640 × 480, 800 × 600, 856 × 480, 1280 × 720, 1920 × 1080, 2560 × 1440 (QHD) and 3840 × 2160 (4K UHD), subject to the browser’s WebGL 2 limits and successful framebuffer allocation. The viewport scales independently to fit the display.
 - **Keyboard, touch and Xbox.** Use the native keyboard bindings, **Race Instruments** touch controls or a configurable **Xbox controller** with analog steering and triggers. The minimap and rival standings move to the top while Race Instruments is visible and return to their usual positions when it closes. Find bindings, sensitivity and dead zones in **Options → Controls**. [Web controls](docs/web-controls.md) · [Touch controls](docs/race-instruments.md) · [Xbox controller](docs/xbox-controller.md)
 - **Player launcher.** Adjust game and voice volume below the game, and control the microphone and incoming voice independently. Fullscreen follows the display. Race Instruments appears automatically on touch screens and after the first touch on hybrid devices. On touch screens, swipe down from the top edge to exit the expanded view. [Launcher and diagnostics](docs/production-build.md#controles-del-lanzador)
@@ -38,6 +40,8 @@ The dedicated profile implements **16 human player slots**, plus the dedicated H
 The 76-vehicle Hometown test reached GO and exercised controls and traffic with **two Safari clients and 14 lightweight test clients** on loopback. The production and diagnostic packages were smoke-tested with two Chromium clients. The 16-slot result covers the mixed test setup. A race with 16 full browsers and public Internet play are outside the verified coverage. [Capacity and test results](docs/net-ipx-pursuit-rush-hour.md)
 
 ## Download and browser cache
+
+New car add-ons are classified A, B or C at build time by comparing five performance measures with twelve original EA cars. Keep the private `inputs/addon-identities.json` to retain approved classes, stable identities and reward revisions. A physical change that suggests a different class can be approved explicitly. [Classification and review](docs/car-performance-classification.md)
 
 The production build precompresses startup assets with Brotli and Gzip. Content-addressed blocks let the browser reuse unchanged data through its standard HTTP cache. The first visit after moving from an older build downloads the new blocks. The browser manages their retention. Player progress and preferences continue to use the existing storage for the same web origin.
 

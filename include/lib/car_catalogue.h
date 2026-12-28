@@ -275,13 +275,21 @@ inline uint32_t configurationAddress(uint32_t address)
 
 // A catalogue ordinal >=50 overlaps EA's separate model IDs for traffic.
 // Runtime callers supply the original 108-byte vehicle configuration.
+#if NFS_CONVERSION_LOCAL_TRIAL
+inline uint32_t conversionPoliceConfig = 0;
+#endif
 inline bool extendedRaceModel(win32::WinApplication* app, uint32_t config)
 {
     if (!win32::MemMap::containsRange(config, 0x1c))
         return false;
     const unsigned model = app->getMemory<uint32_t>(config + 0x14);
     const unsigned role = app->getMemory<uint32_t>(config + 0x18);
-    return (role & 3) && !(role & 4) && extendedCatalogueModel(app, model);
+    const bool racer = (role & 3) && !(role & 4);
+#if NFS_CONVERSION_LOCAL_TRIAL
+    return (racer || (role == 8 && config == conversionPoliceConfig)) && extendedCatalogueModel(app, model);
+#else
+    return racer && extendedCatalogueModel(app, model);
+#endif
 }
 
 inline uint32_t stockTrafficDirectory(win32::WinApplication* app, uint32_t config)

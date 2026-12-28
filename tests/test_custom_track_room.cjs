@@ -2,7 +2,8 @@
 
 const assert = require('node:assert/strict');
 const {test} = require('node:test');
-const {wire, decodeFrame, encodeFrame, resolveRoomEvent, createRoomTrackState, supportsDedicatedRound} =
+const {wire, decodeFrame, encodeFrame, resolveRoomEvent, createRoomTrackState, supportsDedicatedRound, conversionMode,
+  validConversionGrid, conversionMachine} =
   require('../experiments/netipx1/voice/custom-track-room.cjs');
 const {createNamedRooms} = require('./netipx17d_named_rooms.cjs');
 
@@ -33,6 +34,63 @@ test('events resolve stable identities and revisions, including catalogue positi
   assert.throws(() => resolveRoomEvent(catalogue, {...event, mode: 2, rounds: [addon]}),
     /Round count/);
   assert.equal(resolveRoomEvent(catalogue, {...event, mode: 2, rounds: Array(7).fill(addon)}).rounds.length, 7);
+});
+
+test('Conversion prepares the agreed circuit and chooses from the admitted roster', () => {
+  const available = {...catalogue, addons: catalogue.addons.map(track =>
+    track.id === addon.id ? {...track, variants: [...track.variants, 'pursuit']} : track)};
+  const spec = {mode: conversionMode, entrants: 2, rounds: [addon]};
+  assert.throws(() => createRoomTrackState(available).propose(spec), /not configured for Conversion/);
+  assert.throws(() => resolveRoomEvent(catalogue, spec), /selected variant/);
+  assert.throws(() => resolveRoomEvent(available, {...spec, laps: 0}), /Invalid lap count/);
+  const defaults = [[2, 2], [4, 2], [5, 3], [8, 3], [9, 4], [16, 4]];
+  for (const [count, laps] of defaults) {
+    const room = createRoomTrackState(available, {conversion: true});
+    const peers = Array.from({length: count + 1}, () => ({}));
+    const nodes = Array.from({length: count}, (_, i) => (i + 1).toString(16).padStart(12, '0'));
+    const plan = room.propose(spec);
+    assert(!room.canStartRoster([nodes[0]]));
+    assert(!room.canStartRoster([nodes[0], nodes[0]]));
+    for (const peer of peers.slice(0, -1)) assert(room.witness(peer, plan));
+    assert.throws(() => room.reserveConversion(peers, nodes), /requires a prepared roster/);
+    assert(room.witness(peers.at(-1), plan));
+    const discarded = room.reserveConversion(peers, nodes);
+    const start = room.reserveConversion(peers, nodes);
+    const assignments = nodes.map((_, i) => [6, i % 2 ? 59 : 65]);
+    assert(!room.commitConversion(discarded, nodes, assignments));
+    assert(!room.commitConversion(start, nodes.slice(1), assignments));
+    assert(!room.commitConversion(start, nodes, assignments.slice(1)));
+    assert(!room.commitConversion(start, nodes, nodes.map(() => [6, 256])));
+    assert.deepEqual(room.commitConversion(start, nodes, assignments).assignments, assignments);
+    assert.equal(start.current.row, 63);
+    assert.equal(start.conversion.laps, laps);
+    assert(nodes.includes(start.conversion.initialOfficer));
+    assert(validConversionGrid(plan, start, plan.index, plan.preparation));
+    assert(!validConversionGrid(plan, start, plan.index, plan.preparation + 1));
+    assert(!validConversionGrid(plan, {...start, conversion: {...start.conversion, laps: 15}},
+      plan.index, plan.preparation));
+    const reversed = [...nodes].reverse();
+    assert.equal(conversionMachine(start, reversed), reversed.indexOf(start.conversion.initialOfficer) + 1);
+    assert.equal(conversionMachine(start, reversed.slice(1)), 0);
+    assert.equal(conversionMachine(start, ['020000000000', ...reversed.slice(1)]), 0);
+    assert(!room.recordFinish({...start, rows: []}));
+    assert(room.recordConversionStep({attempt: start.attempt, tick: 512, fines: [], departed: 1 << (count - 1)}));
+    assert(!room.recordConversionStep({attempt: start.attempt, tick: 513, fines: [], departed: 1 << count}));
+    assert(!room.recordConversionStep({attempt: start.attempt, tick: 513, fines: [], departed: 0}));
+    assert.equal(room.restartConversion(start.attempt - 1), null);
+    const restarted = room.restartConversion(start.attempt);
+    assert.equal(restarted.previousAttempt, start.attempt);
+    assert.deepEqual(restarted.conversion, start.conversion);
+    assert.deepEqual(restarted.machines, nodes);
+    assert.deepEqual(restarted.assignments, assignments);
+    assert(!room.recordConversionStep({attempt: start.attempt, tick: 513, fines: []}));
+    assert(room.recordConversionStep({attempt: restarted.attempt, tick: 1, fines: []}));
+  }
+  const room = createRoomTrackState(available, {conversion: true});
+  const plan = room.propose({...spec, laps: 7});
+  const peers = [{}, {}, {}];
+  for (const peer of peers) assert(room.witness(peer, plan));
+  assert.equal(room.reserveConversion(peers, ['020000000001', '020000000002']).conversion.laps, 7);
 });
 
 test('the HOST checks live EA options against all verified files of the selected circuit', () => {
@@ -281,4 +339,121 @@ test('a named room gates native Start on asset preparation while preserving the 
     message.output.equals(accepted.subarray(0, 5)));
   assert(roundAt >= 0 && roundAt < startAt);
   assert.deepEqual(decodeFrame(messages[roundAt].output).data.current, decodeFrame(prepared[0].output).data.rounds[0]);
+});
+
+test('the dedicated HOST receives its Conversion grid before native Start is forwarded', async () => {
+  const sockets = Object.fromEntries(['creator', 'guest', 'host', 'other'].map(name => [name, {name}]));
+  const peers = new Map(Object.values(sockets).map((socket, index) =>
+    [socket, {id: `02000000000${index + 1}`}]));
+  const identity = name => peers.get(sockets[name]).id;
+  const node = name => Buffer.from(identity(name), 'hex');
+  const sent = [];
+  const output = (socket, frame) => sent.push({socket: socket.name, frame});
+  let launch;
+  const rooms = createNamedRooms((_, options) => {
+    launch = options;
+    return new Promise(() => {});
+  }, () => {}, {trackCatalogue: catalogue, conversion: true, lobbyTraffic: true, roomRestart: true});
+  const receive = (name, frame) => rooms.receive(sockets[name], frame, peers, output);
+  const control = (op, id, value, suffix = []) => Buffer.from([0x17, 0x41, op, id, value, ...suffix]);
+  const datagram = (length, kind, destination) => {
+    const packet = Buffer.alloc(11 + length);
+    node(destination).copy(packet);
+    packet.writeUInt16BE(0x4000, 6);
+    packet.writeUInt16BE(0x4000, 8);
+    packet.writeUInt32BE(kind, 11);
+    return packet;
+  };
+  receive('creator', control(5, 1, 0, Buffer.from('Conversion')));
+  await new Promise(setImmediate);
+  receive('host', Buffer.from([0x17, 0x41, 0, ...Buffer.from(launch.roomKey, 'hex')]));
+  receive('host', control(17, 1, 2, node('creator')));
+  receive('creator', encodeFrame(wire.propose, {mode: conversionMode, entrants: 2, rounds: [stock]}));
+  const join = datagram(140, 0xea616464, 'host');
+  join.writeUInt32BE(1, 15);
+  node('host').copy(join, 23);
+  node('guest').copy(join, 59);
+  rooms.beforeNative(sockets.guest, join, peers, output);
+  const acceptedJoin = datagram(36, 0xea727370, 'guest');
+  acceptedJoin.writeUInt32BE(1, 15);
+  acceptedJoin.writeUInt32BE(1, 39);
+  assert(rooms.allowNative(sockets.host, sockets.guest, acceptedJoin, output));
+  const profile = datagram(106, 0xea646174, 'host');
+  profile[15] = 0xfe;
+  profile[16] = 96;
+  profile.writeUInt32LE(3, 21);
+  rooms.beforeNative(sockets.guest, profile, peers, output);
+  const preparations = sent.filter(({frame}) => decodeFrame(frame)?.op === wire.prepare);
+  assert.deepEqual(preparations.map(({socket}) => socket), ['creator', 'host', 'guest']);
+  for (const {socket, frame} of preparations)
+    receive(socket, encodeFrame(wire.received, decodeFrame(frame).data));
+
+  receive('creator', control(41, 2, 4));
+  receive('creator', control(4, 3, 0));
+  assert.deepEqual(sent.at(-1), {socket: 'creator', frame: control(20, 3, 2)});
+  assert(!sent.some(({frame}) => decodeFrame(frame)?.op === wire.conversionStart));
+  receive('host', control(57, 2, 0x84, node('creator')));
+
+  receive('creator', control(4, 4, 0));
+  const initial = decodeFrame(sent.at(-2).frame);
+  assert.equal(sent.at(-2).socket, 'host');
+  assert.equal(initial.op, wire.conversionStart);
+  assert.deepEqual(sent.at(-1), {socket: 'host', frame: control(4, 4, 0, node('creator'))});
+  assert(!sent.some(({frame}) => decodeFrame(frame)?.op === wire.round));
+  receive('host', control(20, 4, 6, node('creator')));
+  assert(!sent.some(({frame}) => decodeFrame(frame)?.op === wire.round));
+
+  receive('creator', control(4, 5, 0));
+  const {creator, request, ...reserved} = decodeFrame(sent.at(-2).frame).data;
+  assert.equal(request, 5);
+  assert.equal(creator, identity('creator'));
+  assert(reserved.attempt > initial.data.attempt);
+  assert.deepEqual(reserved.conversion.nodes, ['creator', 'guest'].map(identity));
+  assert(reserved.conversion.nodes.includes(reserved.conversion.initialOfficer));
+  assert.equal(reserved.conversion.laps, 2);
+  receive('guest', control(20, 5, 5, node('creator')));
+  assert(!sent.some(({frame}) => decodeFrame(frame)?.op === wire.round));
+  const machines = [...reserved.conversion.nodes].reverse();
+  const assignments = [[6, 59], [38, 62]];
+  const witness = {creator, request, attempt: reserved.attempt, planId: reserved.planId, machines, assignments};
+  receive('host', encodeFrame(wire.conversionRoster, witness));
+  receive('guest', encodeFrame(wire.conversionRoster, {...witness, assignments: [...assignments].reverse()}));
+  receive('host', encodeFrame(wire.conversionRoster, {...witness, assignments: [[6, 256], [38, 62]]}));
+  receive('host', control(20, 5, 5, node('creator')));
+  const rounds = sent.filter(({frame}) => decodeFrame(frame)?.op === wire.round);
+  assert.deepEqual(rounds.map(({socket}) => socket), ['creator', 'host', 'guest']);
+  for (const {frame} of rounds) assert.deepEqual(decodeFrame(frame).data, {...reserved, machines, assignments});
+  const nativeReply = sent.findIndex(({socket, frame}) => socket === 'creator' && frame.equals(control(20, 5, 5)));
+  assert(nativeReply > sent.indexOf(rounds.at(-1)));
+
+  const step = {attempt: reserved.attempt, tick: 512, fines: []};
+  receive('guest', encodeFrame(wire.conversionStep, step));
+  receive('host', encodeFrame(wire.conversionStep, {...step, attempt: initial.data.attempt}));
+  assert(!sent.some(({frame}) => decodeFrame(frame)?.op === wire.conversionStep));
+  receive('host', encodeFrame(wire.conversionStep, step));
+  receive('host', encodeFrame(wire.conversionStep, step));
+  receive('host', encodeFrame(wire.conversionStep, {...step, tick: 514}));
+  receive('host', encodeFrame(wire.conversionStep, {...step, tick: 513, fines: [{officer: 2, runner: 2}]}));
+  const next = {...step, tick: 513, fines: [{officer: 2, runner: 1}]};
+  receive('host', encodeFrame(wire.conversionStep, next));
+  const steps = sent.filter(({frame}) => decodeFrame(frame)?.op === wire.conversionStep);
+  assert.deepEqual(steps.map(({socket}) => socket), ['creator','host','guest','creator','host','guest']);
+  assert.deepEqual(steps.map(({frame}) => decodeFrame(frame).data), [step, step, step, next, next, next]);
+
+  const announcedRounds = () => sent.filter(({frame}) => decodeFrame(frame)?.op === wire.round);
+  receive('host', control(24, 12, 5, node('creator')));
+  receive('guest', control(8, 12, 0));
+  assert.equal(announcedRounds().length, 3);
+  receive('creator', control(8, 13, 0));
+  assert.deepEqual(sent.at(-1), {socket: 'host', frame: control(8, 13, 0, node('creator'))});
+  receive('host', control(24, 13, 6, node('creator')));
+  receive('host', control(24, 13, 5, node('creator')));
+  assert.equal(announcedRounds().length, 3);
+  receive('creator', control(8, 14, 0));
+  receive('host', control(24, 14, 5, node('creator')));
+  const restarted = announcedRounds().slice(3);
+  assert.deepEqual(restarted.map(({socket}) => socket), ['creator','host','guest']);
+  for (const {frame} of restarted) assert.deepEqual(decodeFrame(frame).data,
+    {...reserved, machines, assignments, attempt: reserved.attempt + 1, previousAttempt: reserved.attempt});
+  assert.deepEqual(sent.at(-1), {socket: 'creator', frame: control(24, 14, 5)});
 });

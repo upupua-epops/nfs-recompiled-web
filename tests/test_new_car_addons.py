@@ -9,6 +9,7 @@ from pathlib import Path
 import struct
 from tempfile import TemporaryDirectory
 import unittest
+import warnings
 
 from test_car_addons import apply_addons, fedata, model, performance, read_viv, texture, viv, write_viv
 from addon_identities import REGISTRY, seed_registry
@@ -49,6 +50,28 @@ class NewCars(unittest.TestCase):
         with redirect_stdout(io.StringIO()):
             apply_addons(inputs, game)
         return inputs, game
+
+    def test_performance_class_disagreement_warns_without_rewriting_classes(self):
+        with TemporaryDirectory() as name, redirect_stdout(io.StringIO()):
+            inputs, game = fixture(Path(name), 2)
+            archive = inputs / 'x001/CAR.VIV'
+            members = read_viv(archive)
+            members['carp.txt'] = ('carp.txt', performance(1, 2, 1400))
+            members['carpsim.txt'] = ('carpsim.txt', performance(1, 0, 1401).replace(b'\n', b'\r\n'))
+            archive.write_bytes(write_viv(members))
+            source = archive.read_bytes()
+            with warnings.catch_warnings(record=True) as notices:
+                warnings.simplefilter('always')
+                additions = apply_addons(inputs, game)
+            self.assertCountEqual([str(item.message) for item in notices], [
+                'x001 (Original-name collision) carp.txt: class C disagrees with FEDATA class B',
+                'x001 (Original-name collision) carpsim.txt: class A disagrees with FEDATA class B',
+            ])
+            self.assertEqual(additions['x001']['class'], 1)
+            self.assertEqual(archive.read_bytes(), source)
+            staged = read_viv(game / 'gamedata/carmodel/x001/car.viv')
+            self.assertEqual(staged['carp.txt'][1], performance(51, 2, 1400))
+            self.assertEqual(staged['carpsim.txt'][1], performance(51, 0, 1401).replace(b'\n', b'\r\n'))
 
     def test_limits_and_shared_manifest(self):
         for count in (49, 50, 51, 65):

@@ -201,6 +201,8 @@ def main():
             dedicatedLobby=True, lobbyTraffic=True, roomRestart=True, nativeRoomJoin=True,
             roomDirectory=True, directCreate=True, trafficStorage='hometown-pursuit-rush-capacity76',
             vehicleCapacity=76, trafficProfile='off', trafficPool=0)
+        if cache.get('NFS_CONVERSION_ROOM') == 'ON':
+            result['netIpx1']['conversion'] = True
         result['pursuitPopulation'] = {'allInterceptorAiRunners': 8, 'compactFromRacers': 9,
                                        'rushHourTraffic': 40}
         result['lobbyVoice'] = {'scope': 'lobby-and-race', 'modes': ['Full', 'Team', 'Proximity'],

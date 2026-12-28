@@ -796,6 +796,7 @@ def main():
     cli.add_argument('--trace-ipx17a-shutdown', action='store_true')
     cli.add_argument("--ipx17b", action="store_true")
     cli.add_argument("--ipx-traffic-storage", action="store_true")
+    cli.add_argument("--conversion-grid", action="store_true")
     cli.add_argument("--ipx18a-grid", action="store_true")
     cli.add_argument("--ipx18b-room-options", action="store_true")
     cli.add_argument("--touch-room-ai", action="store_true")
@@ -886,6 +887,8 @@ def main():
         cli.error("--ipx-traffic-storage is for the dedicated HOST Loading component")
     if args.ipx18a_grid and not args.ipx17b:
         cli.error("--ipx18a-grid requires the dedicated HOST profile")
+    if args.conversion_grid and not (args.ipx_traffic_storage and args.ipx18a_grid and args.ipx18b_room_options):
+        cli.error("--conversion-grid requires the expanded dedicated race grid")
     if args.ipx17b and not args.ipx17a_lobby_capacity:
         cli.error("--ipx17b requires --ipx17a-lobby-capacity")
     if args.ipx17b_view_watch and not args.ipx17b:
@@ -1650,6 +1653,13 @@ def main():
                         if read_pe(site, len(raw) // 2).hex() != raw:
                             raise ValueError(f"Unexpected Results modal input {site:x}")
                     source = source.replace(marker, '    if (frdprobe::resultsFrontendCpu == &cpu && frdprobe::resultsGameSetupAttempted &&\n        !frdprobe::resultsModalConfirmed && !cpu.terminate && app->executionContextHeld(cpu) &&\n        app->getMemory<uint16_t>(0x7a22da) != 0 &&\n        app->getMemory<uint32_t>(0x7a22e0) == 3 &&\n        app->getMemory<uint16_t>(0x7a2276) == frdprobe::resultsRoomPopulation + 1 &&\n        app->getMemory<uint32_t>(0x7a01e0) == frdprobe::resultsRoomPopulation &&\n        app->getMemory<uint8_t>(0x558b10) == 1 &&\n        app->getMemory<uint32_t>(0x558b14) == 1 &&\n        app->getMemory<uint32_t>(0x558b18) == 0x44e510 &&\n        app->getMemory<uint32_t>(0x558b20) == 0x6644b4 &&\n        app->getMemory<uint32_t>(0x558b30) == 2 &&\n        app->getMemory<uint32_t>(0x558b34) == 0x6644ac) {\n        const uint32_t immediate = app->getMemory<uint32_t>(0x559234);\n        const int32_t fade = int32_t(app->getMemory<uint32_t>(0x661064));\n        if (immediate || fade >= 255) {\n            const uint32_t selection = app->getMemory<uint32_t>(0x558b3c);\n            // The observed modal has Ok at index 0 and Cancel at index 1.\n            // Let EA process Left as a separate native input before Enter.\n            const uint32_t key = selection == 0 ? 0x0d :\n                (selection == 1 && !frdprobe::resultsModalMoved ? 0x4b00 : 0);\n            if (key) {\n                frdprobe::resultsModalMoved |= key == 0x4b00;\n                frdprobe::resultsModalConfirmed = key == 0x0d;\n                std::printf("[voice-results-dialog] selection=%u key=%x immediate=%u fade=%d at=%.3f\\n",\n                            selection, key, immediate, fade, emscripten_get_now());\n                const auto esp = cpu.esp;\n                cpu.eax = key;\n                cpu.esp -= 4;\n                sub_445e60(app, cpu);\n                if (cpu.terminate) return;\n                NFS2_ASSERT(cpu.esp == esp);\n                if (cpu.eax == 11 && key == 0x0d) frdprobe::resultsReturningToSetup = true;\n                std::printf("[voice-results-dialog] returned=%u nextSelection=%u at=%.3f\\n",\n                            uint32_t(cpu.eax), uint32_t(app->getMemory<uint32_t>(0x558b3c)), emscripten_get_now());\n                goto L_0x0044b483;\n            }\n        } else {\n            static thread_local bool reportedWaiting = false;\n            if (!reportedWaiting) {\n                reportedWaiting = true;\n                std::printf("[voice-results-dialog] waiting for native input immediate=%u fade=%d at=%.3f\\n",\n                            immediate, fade, emscripten_get_now());\n            }\n        }\n    }\n    // The diagnostic fixture activates EA\'s real Game Setup widget. The\n    // original return flows into the menu and its normal transition handler.\n    if (frdprobe::resultsFrontendCpu == &cpu && !frdprobe::resultsGameSetupAttempted &&\n        !cpu.terminate && app->executionContextHeld(cpu) &&\n        app->getMemory<uint16_t>(0x7a22da) != 0 &&\n        app->getMemory<uint32_t>(0x7a22e0) == 3 &&\n        app->getMemory<uint16_t>(0x7a2276) == frdprobe::resultsRoomPopulation + 1 &&\n        app->getMemory<uint32_t>(0x7a01e0) == frdprobe::resultsRoomPopulation) {\n        const uint32_t page = app->getMemory<uint32_t>(0x559230);\n        if (page == 0x6040d0) {\n            const auto eax = cpu.eax, ebx = cpu.ebx, ecx = cpu.ecx, edx = cpu.edx;\n            const auto esi = cpu.esi, edi = cpu.edi, ebp = cpu.ebp, ip = cpu.ip, esp = cpu.esp;\n            const auto flags = cpu.flags;\n            // This is the lookup used by the postgame initializer at 0x44f433.\n            cpu.eax = page;\n            cpu.edx = 0x539564;  // "Main_Menu"\n            cpu.esp -= 4;\n            sub_442a40(app, cpu);\n            if (cpu.terminate) return;\n            NFS2_ASSERT(cpu.esp == esp);\n            const auto widget = uint32_t(cpu.eax);\n            uint32_t dispatcher = 0;\n            uint32_t action = 0;\n            if (widget && win32::MemMap::containsRange(widget, 0xbc)) {\n                dispatcher = app->getMemory<uint32_t>(widget + 0x30);\n                action = app->getMemory<uint32_t>(widget + 0x64);\n            }\n            const bool valid = dispatcher == 0x461270 && action == 0x44e600;\n            uint32_t result = 0;\n            if (valid) {\n                frdprobe::resultsGameSetupAttempted = true;\n                std::printf("[voice-results-game-setup] entered page=%x widget=%x dispatcher=%x action=%x at=%.3f\\n",\n                            page, widget, dispatcher, action, emscripten_get_now());\n                // Use the same register arguments as the selected-widget CALL\n                // at 0x44a35d. EA owns the callback, eligibility and result.\n                cpu.eax = widget;\n                cpu.edx = page;\n                cpu.ebx = 0x0d;\n                cpu.ip = dispatcher;\n                cpu.esp -= 4;\n                app->dynamic_call(cpu.ip, cpu);\n                if (cpu.terminate) return;\n                NFS2_ASSERT(cpu.esp == esp);\n                result = cpu.eax;\n                std::printf("[voice-results-game-setup] returned result=%u at=%.3f\\n", result, emscripten_get_now());\n            } else if (widget) {\n                frdprobe::resultsGameSetupAttempted = true;\n                std::printf("[voice-results-game-setup] unexpected widget=%x dispatcher=%x action=%x at=%.3f\\n",\n                            widget, dispatcher, action, emscripten_get_now());\n            }\n            cpu.eax = eax;\n            cpu.ebx = ebx;\n            cpu.ecx = ecx;\n            cpu.edx = edx;\n            cpu.esi = esi;\n            cpu.edi = edi;\n            cpu.ebp = ebp;\n            cpu.ip = ip;\n            cpu.flags = flags;\n            if (result) {\n                cpu.eax = result;\n                goto L_0x0044b483;\n            }\n        }\n    }\n' + marker)
+                if args.conversion_grid and unit == 14:
+                    gate = '        if (page == 0x6040d0) {\n            const auto eax = cpu.eax'
+                    if source.count(gate) != 1:
+                        raise ValueError('Unexpected dedicated Results action gate')
+                    source = ('bool allowDedicatedResultsReturn(win32::WinApplication*, const x86::CPU&);\n' +
+                              source.replace(gate, '        if (page == 0x6040d0 && allowDedicatedResultsReturn(app, cpu)) {\n'
+                                                   '            const auto eax = cpu.eax'))
                 if args.authority_offline and unit == 14:
                     source = instrument_authority(source, read_pe, unit)
                 patched.write_text(source)
@@ -2257,6 +2267,18 @@ def main():
         apply_audio(command, generation, output, read_pe)
     from voice_results_session_audit import instrument
     instrument(command, generation, output, read_pe, same_room=True, return_only=True)
+    if args.conversion_grid:
+        adapter = runpy.run_path(str(checkout / "scripts/prepare-conversion-asset-trial.py"))
+        for unit in (0, 2, 7, 21, 30, 32):
+            part = f"nfs3hp.{unit}.cpp"
+            original, = [arg for arg in command if isinstance(arg, Path) and
+                         (arg.name == part + ".o" or
+                          arg.name.startswith(part.removesuffix(".cpp") + ".") and arg.suffix == ".cpp")]
+            text = (generation / part).read_text() if original.suffix == ".o" else original.read_text()
+            patched = output / f"nfs3hp.{unit}.conversion.cpp"
+            patched.write_text(adapter["apply_hooks"](part, text, args.pe, host_grid=True))
+            command[command.index(original)] = patched
+        command[1:1] = ["-DNFS_CONVERSION_ROOM=1", f"-I{checkout / 'experiments/modern-glide3'}"]
     if (args.pe.parent / 'car-catalogue.tsv').is_file():
         constructor = output / 'nfs3hp.cpp'
         source = constructor.read_text()

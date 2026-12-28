@@ -9,6 +9,14 @@
 #include "../server-3a/world_footprint.h"
 #endif
 #include "room_return_state.h"
+#if NFS_CONVERSION_ROOM
+#include "conversion_grid_vehicle.h"
+#if NFS_DIAGNOSTICS
+extern "C" EMSCRIPTEN_KEEPALIVE unsigned nfs_conversion_trial_at(unsigned tick, unsigned encoded) {
+    return conversion_asset_trial::scheduleRoomFines(tick, encoded);
+}
+#endif
+#endif
 #include <nfs3hp.h>
 #include <lib/file.h>
 #include "headless_observer.h"
@@ -435,6 +443,9 @@ std::deque<RoomRequest> roomRequests;
 bool creatorEndDispatched = false;
 bool voiceResultsProbeRequested = false;
 bool voiceLobbyMayResume = false;
+#if NFS_CONVERSION_ROOM
+bool conversionResultsAwaitingCreator = false;
+#endif
 constexpr unsigned returnToLobbyOp = 10;
 
 void replyRoomRequest(const RoomRequest& request, unsigned status)
@@ -484,7 +495,7 @@ void publishRoomAssists(win32::WinApplication* app, const RoomRequest& request)
 
 #ifdef NFS_NETIPX18A_GRID
 std::optional<bool> lobbyPlayerIsInterceptor(win32::WinApplication* app, x86::CPU& cpu,
-                                             unsigned machine, bool report)
+                                             unsigned machine, bool report, uint32_t* selectedModel = nullptr)
 {
     for (unsigned slot = 0; slot < ipx17a::lobbyPlayerRows(app); ++slot) {
         const auto slotAddress = ipx17a::slotMapAddress(app) + 2 * slot;
@@ -509,6 +520,7 @@ std::optional<bool> lobbyPlayerIsInterceptor(win32::WinApplication* app, x86::CP
         if (!descriptor || !win32::MemMap::containsRange(descriptor, 0x384))
             return std::nullopt;
         const bool interceptor = (app->getMemory<uint32_t>(descriptor + 0x380) & 0x10) != 0;
+        if (selectedModel) *selectedModel = model;
         if (report)
             NFS_DIAGNOSTIC(std::printf("[ipx18a-interceptor] machine=%u slot=%u model=%u police=%d\n",
                         machine, slot, model, int(interceptor)));
@@ -516,6 +528,16 @@ std::optional<bool> lobbyPlayerIsInterceptor(win32::WinApplication* app, x86::CP
     }
     return std::nullopt;
 }
+
+#if NFS_CONVERSION_ROOM
+template<uint32_t Address>
+void conversionNative(win32::WinApplication* app, x86::CPU& cpu) {
+    // Same pinned, registered routines used at the translated grid and
+    // resource hooks. Supply the return slot for this dynamic call.
+    app->getMemory<uint32_t>(cpu.esp) = component;
+    app->dynamic_call(Address, cpu);
+}
+#endif
 
 #ifdef NFS_NETIPX17D_TRAFFIC_STORAGE
 bool canStartExpandedPursuit(win32::WinApplication* app, x86::CPU& cpu, bool report)
@@ -544,7 +566,7 @@ bool canStartExpandedPursuit(win32::WinApplication* app, x86::CPU& cpu, bool rep
 #endif
 #endif
 
-bool supportedStartRoster(win32::WinApplication* app, const x86::CPU& cpu)
+bool supportedStartRoster(win32::WinApplication* app, const x86::CPU& cpu, bool preparingConversion = false)
 {
     if (!ipx16b::dedicatedLobbyCapacity(app)) return true;
 #if defined(NFS_NETIPX17B) && defined(NFS_NETIPX18B_ROOM_OPTIONS) && defined(NFS_NETIPX17D_TRAFFIC_STORAGE)
@@ -553,7 +575,7 @@ bool supportedStartRoster(win32::WinApplication* app, const x86::CPU& cpu)
         if (app->getMemory<uint32_t>(0x6fd3b8) == 0)
             return ipx17a::namedDedicatedRaceRoster(app, cpu);
 #endif
-        return ipx17a::namedDedicatedRaceRoster(app, cpu);
+        return ipx17a::namedDedicatedRaceRoster(app, cpu, preparingConversion);
     }
 #endif
     return ipx17a::fullDedicatedRaceRoster(app, cpu);
@@ -606,7 +628,7 @@ void emitVoiceRoster(unsigned phase, unsigned kind, const VoiceRoster& rows, uns
 #ifdef NFS_NETIPX18A_GRID
 void captureVoiceStart(win32::WinApplication* app, x86::CPU& cpu, unsigned mode,
                        const std::array<std::array<uint8_t, 6>, ipx16b::playerCapacity>& live,
-                       unsigned count)
+                       unsigned count, unsigned conversionOfficer)
 {
     pendingVoiceCount = 0;
 #ifdef SERVER_IPX17A_ROLE_PROBE
@@ -627,9 +649,13 @@ void captureVoiceStart(win32::WinApplication* app, x86::CPU& cpu, unsigned mode,
         if (machine == 0 || machine > count) return;
         unsigned role = 0;
         if (mode == 3) {
-            const auto interceptor = lobbyPlayerIsInterceptor(app, cpu, machine, false);
-            if (!interceptor) return;
-            role = *interceptor ? 2 : 1;
+            if (conversionOfficer) {
+                role = machine == conversionOfficer ? 2 : 1;
+            } else {
+                const auto interceptor = lobbyPlayerIsInterceptor(app, cpu, machine, false);
+                if (!interceptor) return;
+                role = *interceptor ? 2 : 1;
+            }
         }
         startVoiceRoster[machine - 1] = voicePeer(live[machine - 1], role);
     }
@@ -724,6 +750,12 @@ bool pollCreatorControl(win32::WinApplication* app, x86::CPU& cpu,
 #endif
         const int customTrack = isCreator && (request.op == 1 || request.op == 4)
             ? MAIN_THREAD_EM_ASM_INT({ return Module.customRoomTrack?.($0, $1, $2) ?? -1; }, mode, variants, trafficRequested) : -1;
+        bool conversionRoom = false;
+        unsigned conversionOfficer = 0;
+#if NFS_CONVERSION_ROOM
+        if (isCreator && (request.op == 1 || request.op == 4))
+            conversionRoom = MAIN_THREAD_EM_ASM_INT({ return +Boolean(Module.hasConversionRoomPlan?.()); });
+#endif
         const uint32_t track = customTrack >= 0 ? unsigned(customTrack) : uint32_t(app->getMemory<uint32_t>(trackIndex));
         const bool expandedPursuit = creatorHotPursuit && mode == 3 && track == 0 &&
             ipx16b::dedicatedLobbyCapacity(app);
@@ -770,13 +802,35 @@ bool pollCreatorControl(win32::WinApplication* app, x86::CPU& cpu,
         }
 #endif
         bool ready = rosterDelivered && ipx17a::testStartBoundary && ipx17a::lobbyPeersReady(app) &&
-            supportedStartRoster(app, cpu);
+            supportedStartRoster(app, cpu, conversionRoom);
 #ifdef NFS_NETIPX_TOUCH_ROOM_AI
         if (normalRoom) ready &= normalPlan.canStart;
 #endif
 #if defined(NFS_NETIPX18A_GRID) && defined(NFS_NETIPX17D_TRAFFIC_STORAGE)
-        if (!start && expandedPursuit && ready && isCreator && (request.op == 1 || request.op == 4))
+        if (!start && !conversionRoom && expandedPursuit && ready && isCreator && (request.op == 1 || request.op == 4))
             settingsSupported = canStartExpandedPursuit(app, cpu, request.op == 4);
+#if NFS_CONVERSION_ROOM
+        if (conversionRoom) {
+            const auto roster = ipx17a::raceRoster(app, cpu);
+            settingsSupported = mode == 3 && customTrack >= 0 && roster.players >= 2 &&
+                roster.players == population.value_or(0);
+            conversion_asset_trial::PoliceAssignments entrants{};
+            for (unsigned machine = 1; settingsSupported && machine <= roster.players; ++machine)
+                settingsSupported = !lobbyPlayerIsInterceptor(app, cpu, machine, request.op == 4,
+                    &entrants[machine - 1].civilian).value_or(true);
+            if (!start && ready && settingsSupported && request.op == 4) {
+                const auto assignments = conversion_asset_trial::drawPolice(*app, cpu, entrants, roster.players,
+                    conversionNative<0x438bd0>, conversionNative<0x439a50>,
+                    conversionNative<0x42c950>, conversionNative<0x42c2a0>, conversionNative<0x42ca80>);
+                if (assignments) {
+                    conversionOfficer = MAIN_THREAD_EM_ASM_INT({
+                        return Module.acceptConversionGrid?.($0, $1, $2, $3, $4) ?? 0;
+                    }, request.serial, live.data(), roster.players, request.node.data(), assignments->data());
+                }
+                settingsSupported = conversionOfficer > 0 && conversionOfficer <= roster.players;
+            }
+        }
+#endif
 #endif
         if (customTrack == -2) settingsSupported = false;
 #ifdef NFS_NETIPX18B_ROOM_OPTIONS
@@ -791,7 +845,7 @@ bool pollCreatorControl(win32::WinApplication* app, x86::CPU& cpu,
         }
 #endif
 #ifdef NFS_NETIPX18A_GRID
-        if (!start && settingsSupported && mode == 3 && !expandedPursuit && member &&
+        if (!start && settingsSupported && mode == 3 && !conversionRoom && !expandedPursuit && member &&
             (request.op == 1 || (request.op == 4 && isCreator))) {
             const auto machine = unsigned(peer - live.begin()) + 1;
             const bool report = request.op == 4;
@@ -849,6 +903,10 @@ bool pollCreatorControl(win32::WinApplication* app, x86::CPU& cpu,
             case 4:
                 result = !settingsSupported ? 6 : ready ? 5 : 2;
                 start = result == 5;
+#if NFS_CONVERSION_ROOM
+                if (start)
+                    ipx17a::conversionPlanAccepted.store(conversionOfficer != 0, std::memory_order_relaxed);
+#endif
                 if (start)
                     eventResultRow = -1;
                 if (start && customTrack >= 0) {
@@ -870,7 +928,7 @@ bool pollCreatorControl(win32::WinApplication* app, x86::CPU& cpu,
                 }
 #endif
 #ifdef NFS_NETIPX18A_GRID
-                if (start) captureVoiceStart(app, cpu, mode, live, population.value_or(0));
+                if (start) captureVoiceStart(app, cpu, mode, live, population.value_or(0), conversionOfficer);
 #endif
                 break;
             }
@@ -2710,6 +2768,24 @@ void observeCustomTrackResult(win32::WinApplication* app, const x86::CPU& cpu)
 
 void observeVoiceNativeResults(win32::WinApplication* app, const x86::CPU& cpu, unsigned pc)
 {
+#if NFS_CONVERSION_ROOM
+    // A Conversion can finish through a genuine fine without a classified
+    // lap finisher. Arm the existing dedicated Results frontend before its
+    // first draw, using the terminal Conversion outcome captured by EA.
+    if (pc == 0x4a3ed7 && !voiceResultsProbeRequested && voiceRace && !cpu.terminate &&
+        app->executionContextHeld(cpu) && conversion_asset_trial::raceSummary.generation &&
+        conversion_asset_trial::raceSummary.outcome != conversion::Outcome::Running &&
+        app->getMemory<uint32_t>(0x6fd3b8) == 3 && app->getMemory<uint32_t>(0x7d369c) &&
+        app->getMemory<uint32_t>(0x7d36b4) == 0 && voiceRaceCount >= 2 &&
+        voiceRaceCount <= frdprobe::nativeLobbyReturnCapacity &&
+        netipx1::dedicatedRestartRoster(app, cpu, true) &&
+        MAIN_THREAD_EM_ASM_INT({ return +Boolean(Module.hasConversionRoomPlan?.()); })) {
+        voiceResultsProbeRequested = true;
+        frdprobe::resultsRoomPopulation = voiceRaceCount;
+        conversionResultsAwaitingCreator = true;
+        NFS_DIAGNOSTIC(std::printf("[conversion-native-results] pc=4a3ed7 roster=%u attempt-complete=1\n", voiceRaceCount));
+    }
+#endif
     if (pc == 0x44e1ca) {
 #ifdef SERVER_IPX17A_ROLE_PROBE
         observeCustomTrackResult(app, cpu);
@@ -2736,6 +2812,26 @@ void observeVoiceNativeResults(win32::WinApplication* app, const x86::CPU& cpu, 
                 uint32_t(app->getMemory<uint32_t>(0x7d36b4)),
                 uint32_t(app->getMemory<uint32_t>(0x7d36a0)), emscripten_get_now()));
 }
+
+#if NFS_CONVERSION_ROOM
+bool allowDedicatedResultsReturn(win32::WinApplication* app, const x86::CPU& cpu)
+{
+    if (!conversionResultsAwaitingCreator) return true;
+    std::deque<RoomRequest> pending;
+    {
+        const std::lock_guard<std::mutex> lock(roomRequestsLock);
+        pending.swap(roomRequests);
+    }
+    for (const auto& request : pending) {
+        const auto age = emscripten_get_now() - request.receivedAt;
+        const bool accepted = request.op == returnToLobbyOp && requestedRoomOwner == request.node &&
+            liveRaceMember(app, cpu, request.node) && age >= 0 && age <= 5000;
+        replyRoomRequest(request, accepted ? 5 : 6);
+        if (accepted) conversionResultsAwaitingCreator = false;
+    }
+    return !conversionResultsAwaitingCreator;
+}
+#endif
 
 void restoreRetiredFrontendBatches(win32::WinApplication* app, x86::CPU& cpu)
 {

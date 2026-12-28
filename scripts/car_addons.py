@@ -212,13 +212,13 @@ def addon_files(package, spec, stock, car):
     return files, imported, excluded
 
 
-def apply_addons(directory, prepared, track_simulation_files=()):
+def apply_addons(directory, prepared, track_simulation_files=(), reference_disc=None):
     if not directory.exists():
         return {}
     if not directory.is_dir() or directory.is_symlink():
         raise ValueError('inputs/addons must be a directory')
     from addon_identities import REGISTRY, edit_registry, resolve
-    from new_car_addons import CAPACITY, read_new_car, stage_new_car
+    from new_car_addons import CAPACITY, read_new_car, stage_new_car, synchronize_class
 
     replacements, arrivals = {}, {}
     for package in sorted(directory.iterdir()):
@@ -247,7 +247,7 @@ def apply_addons(directory, prepared, track_simulation_files=()):
             serial = entry['serial']
             if serial in arrivals:
                 raise ValueError(f'{package.name}: duplicate serial {serial} (also {arrivals[serial][0].name})')
-            arrivals[serial] = package, source, entry
+            arrivals[serial] = package, source, entry, spec.get('classificationOverride')
             continue
         if kind != 'replace-car':
             reason = 'new track catalog entries are not supported yet' if kind == 'new-track' else 'unknown addon type'
@@ -270,13 +270,31 @@ def apply_addons(directory, prepared, track_simulation_files=()):
     if len(arrivals) > 80 or stock_count + len(arrivals) > CAPACITY:
         raise ValueError(f'catalogue has {stock_count + len(arrivals)} cars, capacity is {CAPACITY} with up to 80 addons')
     stock_ids = {car.name.lower() for car in stock}
-    with edit_registry(directory.parent / REGISTRY) as assignments:
-        resolve([entry for _, _, entry in arrivals.values()], stock_ids, assignments)
+    if reference_disc is not None:
+        from addon_rewards import REFERENCE_PATH
+        from car_performance import assign, factory_scale
+        reference = factory_scale(reference_disc)
+        published = json.loads(REFERENCE_PATH.read_text(encoding='utf-8'))
+    with edit_registry(directory.parent / REGISTRY) as (assignments, classifications):
+        known_serials = set(assignments)
+        resolve([entry for _, _, entry, _ in arrivals.values()], stock_ids, assignments)
         additions = {}
         for serial in sorted(arrivals):
-            package, source, entry = arrivals.pop(serial)
-            car_id = assignments[str(serial)]
+            package, source, entry, override = arrivals.pop(serial)
+            serial_key = str(serial)
+            car_id = assignments[serial_key]
             try:
+                if reference_disc is not None:
+                    prior = classifications.get(serial_key)
+                    old_class = entry['class']
+                    if prior is None and (serial_key in known_serials or car_id in published):
+                        prior = {'class': old_class, 'reason': 'previously published catalogue', 'history': []}
+                        if car_id in published and not (car_id == 'a049' and old_class == 0):
+                            prior['publishedClass'] = old_class
+                    record, assessment = assign(reference, source, {**entry, 'id': car_id}, prior, override)
+                    source = synchronize_class(source, record['class'], old_class, car_id)
+                    entry.update({'class': record['class'], 'classification': record, 'performanceAssessment': assessment})
+                    classifications[serial_key] = record
                 additions[car_id] = stage_new_car(package, source, entry, car_id)
             except (OSError, ValueError) as error:
                 raise ValueError(f'{package.name}: {error}') from error

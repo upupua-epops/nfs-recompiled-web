@@ -8,6 +8,8 @@ Juega en el navegador a **Need for Speed III: Hot Pursuit** para PC (1998). Este
 
 ## Qué puedes jugar
 
+- **Conversion.** Elige este modo en **Game Setup → Custom Event** o en el lobby IPX. La primera multa válida convierte a un corredor en interceptor. La carrera termina cuando los corredores restantes escapan o son convertidos. Antes de cargar se sortean interceptores compatibles de la clase de cada corredor. El HOST IPX comparte el reparto con todos los clientes y **Restart** lo conserva. [Reglas y configuración de Conversion](docs/conversion.md)
+
 - **Renderizado nativo hasta 4K UHD.** Full HD (1920 × 1080) es el valor inicial. **Options → Graphics → Screen Size** ofrece 640 × 480, 800 × 600, 856 × 480, 1280 × 720, 1920 × 1080, 2560 × 1440 (QHD) y 3840 × 2160 (4K UHD), según los límites WebGL 2 del navegador y la asignación de los framebuffers. La vista se adapta a la pantalla de forma independiente.
 - **Teclado, táctil y Xbox.** Usa las teclas nativas, los controles táctiles **Race Instruments** o un **mando Xbox** configurable con dirección y gatillos analógicos. El minimapa y la tabla de rivales suben mientras Race Instruments está visible y vuelven a su posición habitual cuando se oculta. Consulta las asignaciones, la sensibilidad y las zonas muertas en **Options → Controls**. [Controles web](docs/web-controls.md) · [Controles táctiles](docs/race-instruments.md) · [Mando Xbox](docs/xbox-controller.md)
 - **Lanzador para jugadores.** Ajusta el volumen del juego y de la voz debajo del juego, con controles independientes para el micrófono y la escucha. La pantalla completa se adapta a la pantalla. Race Instruments aparece automáticamente en pantallas táctiles y tras el primer toque en equipos híbridos. En pantallas táctiles, desliza hacia abajo desde el borde superior para salir de la vista expandida. [Lanzador y diagnósticos](docs/production-build.md#controles-del-lanzador)
@@ -38,6 +40,8 @@ El perfil dedicado admite **16 plazas para jugadores humanos**, además del HOST
 La prueba de Hometown con 76 vehículos llegó a GO y ejercitó los controles y el tráfico con **dos clientes Safari y 14 clientes ligeros de prueba** en loopback. Las builds de producción y diagnóstico pasaron pruebas focalizadas con dos clientes Chromium. El resultado de 16 plazas corresponde a la configuración mixta. Una carrera con 16 navegadores completos y el juego por Internet quedan fuera de la cobertura verificada. [Capacidad y resultados](docs/net-ipx-pursuit-rush-hour.md)
 
 ## Descarga y caché del navegador
+
+La build clasifica los coches nuevos en A, B o C comparando cinco medidas de prestaciones con doce coches originales de EA. Conserva `inputs/addon-identities.json` en privado para mantener las clases aprobadas, las identidades y las revisiones de los premios. Si un cambio de física sugiere otra clase, puedes aprobarlo explícitamente. [Clasificación y revisión](docs/car-performance-classification.md)
 
 La build de producción precomprime los recursos iniciales con Brotli y Gzip. Los bloques identificados por contenido permiten reutilizar los datos que no cambian mediante la caché HTTP habitual. La primera visita tras actualizar desde una build anterior descarga los bloques nuevos. El navegador gestiona su retención. El progreso y las preferencias siguen usando el almacenamiento existente del mismo origen web.
 

@@ -21,7 +21,7 @@ the preceding integration attempt.
 Before changing any project files, checkpoint
 `65c8bc2f86c0132a1b334e936de95cc4217717ce` was committed with the exact message
 **Stable single player with base version** and pushed normally to
-`https://github.com/upupua-epops/nfs3-web.git`, branch `port-web`.
+`https://github.com/upupua-epops/nfs-recompiled-web.git`, branch `port-web`.
 It includes the previously uncommitted resource analysis and player-name fix.
 No additional integration commit or push has been made.
 
@@ -362,7 +362,7 @@ Normal metadata publication still rejects incomplete Modern translations. To
 repeat this explicitly incomplete startup preview after reviewing its inventory:
 
 ```sh
-source "/Volumes/WD Black SN770 2TB/Development/emsdk/emsdk_env.sh"
+source "$NFS_DEVELOPMENT_ROOT/emsdk/emsdk_env.sh"
 export EM_CACHE="$PWD/local/emscripten-cache"
 export EM_PORTS="$PWD/local/emscripten-ports"
 

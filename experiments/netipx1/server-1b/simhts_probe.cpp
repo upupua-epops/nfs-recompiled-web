@@ -611,6 +611,8 @@ struct VoicePeer {
 
 using VoiceRoster = std::array<VoicePeer, ipx16b::playerCapacity>;
 VoiceRoster startVoiceRoster;
+std::array<unsigned, ipx16b::playerCapacity> voiceOrdinalByMachine{};
+std::array<unsigned, ipx16b::playerCapacity> publishedVoiceRoles{};
 #ifdef SERVER_IPX17A_ROLE_PROBE
 ipx17a::RaceRoster eventResultRoster;
 bool eventResultObserved = false;
@@ -624,6 +626,7 @@ unsigned pendingVoiceCount = 0;
 unsigned pendingVoiceKind = 0;
 unsigned voiceRaceCount = 0;
 bool voiceRace = false;
+bool voiceConversion = false;
 bool voiceLobbyAnnounced = false;
 double nextVoicePresence = 0;
 
@@ -680,12 +683,14 @@ void captureVoiceStart(win32::WinApplication* app, x86::CPU& cpu, unsigned mode,
             }
         }
         startVoiceRoster[machine - 1] = voicePeer(live[machine - 1], role);
+        voiceOrdinalByMachine[machine - 1] = row;
+        publishedVoiceRoles[machine - 1] = role;
     }
 #ifdef SERVER_IPX17A_ROLE_PROBE
     eventResultRoster = roster;
 #endif
     pendingVoiceCount = count;
-    pendingVoiceKind = mode == 3;
+    pendingVoiceKind = conversionOfficer ? 2 : unsigned(mode == 3);
 }
 #endif
 
@@ -707,6 +712,7 @@ void publishLobbyVoice(const win32::WinApplication* app, const x86::CPU& cpu,
 void publishVoiceStart() {
     if (!pendingVoiceCount) return;
     voiceRaceCount = pendingVoiceCount;
+    voiceConversion = pendingVoiceKind == 2;
     emitVoiceRoster(1, pendingVoiceKind, startVoiceRoster, voiceRaceCount);
     pendingVoiceCount = 0;
     voiceRace = true;
@@ -2604,12 +2610,32 @@ void traceVoicePositions(win32::WinApplication* app, const ipx17a::RaceRoster& r
 
 #undef VOICE_LIVE_POSITIONS
 
+void publishConversionVoiceRoles() {
+#if NFS_CONVERSION_ROOM
+    if (!voiceConversion || !conversion_asset_trial::roomConversionGrid ||
+        !conversion_asset_trial::raceRules.generation()) return;
+    auto rows = startVoiceRoster;
+    auto roles = publishedVoiceRoles;
+    for (unsigned i = 0; i < voiceRaceCount; ++i) {
+        const auto* driver = conversion_asset_trial::raceRules.entry(voiceOrdinalByMachine[i]);
+        if (driver)
+            roles[i] = driver->role == conversion::Role::Police ||
+                driver->role == conversion::Role::LeftPolice ? 2 : 1;
+        rows[i].role = roles[i];
+    }
+    if (roles == publishedVoiceRoles) return;
+    publishedVoiceRoles = roles;
+    emitVoiceRoster(6, 2, rows, voiceRaceCount);
+#endif
+}
+
 void observeDedicatedVoicePresence(win32::WinApplication* app, const x86::CPU& cpu)
 {
     if (!voiceRace || !app->executionContextHeld(cpu) || !ipx17a::useHostCommandClock(app, cpu) ||
         !app->getMemory<uint32_t>(0x7d3680) || app->getMemory<uint32_t>(0x7d369c) ||
         app->getMemory<uint32_t>(0x56010c))
         return;
+    publishConversionVoiceRoles();
     const double now = emscripten_get_now();
     if (now < nextVoicePresence) return;
     nextVoicePresence = now + 300;

@@ -12,6 +12,7 @@
 #include <lib/car_catalogue.h>
 #include <lib/diagnostic_logging.h>
 #include <lib/conversion_rules.h>
+#include <lib/custom_opponent_names.h>
 #include <lib/winapp.h>
 #include "../netipx1/ipx17a_race_roster.h"
 #include "../netipx1/ipx17d_traffic_layout.h"
@@ -36,6 +37,7 @@ inline constexpr uint32_t finesReceived = 0x2c8;
 inline constexpr uint32_t finesIssued = 0x2cc;
 inline constexpr uint32_t pursuitTarget = 0x624;
 inline constexpr uint32_t pursuitRecord = 0x628;
+inline constexpr unsigned pursuitOfficerSlots = (0x50 - 0x30) / sizeof(uint32_t);
 inline constexpr uint32_t humanPursuitState = 0x6e0;
 inline constexpr uint32_t humanRunners = 0x553074;
 inline constexpr uint32_t humanPolice = 0x553078;
@@ -84,6 +86,7 @@ struct RunnerResources {
     uint32_t policeAssignment = 0;
     uint32_t filledPoliceRow = 0;
     uint32_t previousPoliceEntry = 0;
+    std::array<uint32_t, 2> previousAssignment{};
     bool appendedPoliceRow = false;
     uint32_t runnerIndex = 0;
     uint32_t filledHumanPoliceRow = 0;
@@ -155,6 +158,52 @@ inline std::atomic<unsigned> ruleInitialOrdinal{ipx17d::capacity};
 inline bool diagnosticFine = false;
 inline bool localConversionGrid = false;
 inline bool roomConversionGrid = false;
+
+inline bool conversionHudActive() {
+    return localConversionGrid || (roomConversionGrid && raceRules.generation());
+}
+
+inline bool omitConversionTimingRow(WinApplication& app, uint32_t car) {
+    return conversionHudActive() && (app.getMemory<uint8_t>(car + actorFlags) & 0x20);
+}
+
+// The two HUD renderers consume a rank and total in EAX/EDX. Read the
+// native order and apply the timing panel's role filter to those arguments.
+inline void conversionPositionDisplay(WinApplication& app, x86::CPU& cpu, uint32_t viewer) {
+    if (!conversionHudActive()) return;
+    constexpr uint32_t order = 0x5612b0; // Ranked actors supplied by sub_4cde00.
+    const uint32_t count = cpu.edx;
+    if (!count || count > conversion::maxParticipants) return;
+    unsigned total = 0, position = 0;
+    for (unsigned i = 0; i < count; ++i) {
+        const auto car = app.getMemory<uint32_t>(order + 4 * i);
+        if (!car || omitConversionTimingRow(app, car)) continue;
+        ++total;
+        if (car == viewer) position = total;
+    }
+    if (position) {
+        cpu.eax = position;
+        cpu.edx = total;
+    }
+}
+
+inline bool omitConversionRunnerMarker(WinApplication& app, uint32_t car, uint32_t viewer) {
+    if (!conversionHudActive()) return false;
+    const bool policeView = (app.getMemory<uint8_t>(viewer + actorFlags) & 0x20) != 0;
+    if (app.getMemory<uint8_t>(car + actorFlags) & 0x20) return !policeView;
+    const auto* driver = raceRules.entry(app.getMemory<uint32_t>(car + 0x1f0));
+    return policeView && driver && driver->role != conversion::Role::Runner;
+}
+
+inline bool conversionPoliceMarker(WinApplication& app, uint32_t officer, uint32_t viewer, bool native) {
+    if (!conversionHudActive() || (app.getMemory<uint8_t>(viewer + actorFlags) & 0x20))
+        return native;
+    if (officer == viewer) return false;
+    if (app.getMemory<uint32_t>(officer + controller) == policeAi) return native;
+    // EA's human pursuit controller activates the siren only in pursuit.
+    const auto state = app.getMemory<uint32_t>(officer + humanPursuitState);
+    return state >= 3 && state <= 7 && (app.getMemory<uint8_t>(officer + 0x710) & 0x10);
+}
 struct PoliceAssignment {
     uint32_t civilian;
     uint32_t interceptor;
@@ -587,6 +636,16 @@ inline uint32_t actorAt(WinApplication& app, uint32_t ordinal) {
     return pointer;
 }
 
+inline bool localPursuitHasRoom(WinApplication& app, uint32_t runner) {
+    if (!localConversionGrid) return true;
+    if (!MemMap::containsRange(runner, ipx17d::carStride)) return false;
+    const auto record = read(app, runner + pursuitRecord);
+    if (!MemMap::containsRange(record, 0x60)) return false;
+    // 401969 initializes a new pursuit. In an existing pursuit, the next
+    // DWORD at 4019b1 must stay below the ticket state at record + 0x50.
+    return !read(app, record + 0x1c) || read(app, record + 0x2c) < pursuitOfficerSlots;
+}
+
 struct Fine {
     uint32_t officer = 0;
     uint32_t runner = 0;
@@ -610,7 +669,8 @@ inline bool retainConversionRunner(WinApplication& app, const Fine& fine) {
     if (!fine.runner || !conversionEnabled.load(std::memory_order_relaxed) ||
         read(app, fine.runner + actorState)) return false;
     const auto* trial = trialFor(fine.runner);
-    return trial && !trial->original.shape && !trial->acceptedFine &&
+    return trial && !trial->original.shape &&
+        (!trial->acceptedFine || (localConversionGrid && trial->human && raceRules.retirementRequested())) &&
         raceRules.canFine(raceRules.generation(), read(app, fine.officer + 0x1f0),
                          read(app, fine.runner + 0x1f0));
 }
@@ -633,7 +693,7 @@ inline void afterFine(WinApplication& app, const Fine& fine) {
         read(app, fine.runner + actorState)));
     auto* trial = trialFor(fine.runner);
     if (trial && conversionEnabled.load(std::memory_order_relaxed) && !trial->original.shape &&
-        issued == fine.issued + 1 && received == fine.received + 1 && !read(app, fine.runner + actorState)) {
+        !(localConversionGrid && trial->acceptedFine) && issued == fine.issued + 1 && received == fine.received + 1 && !read(app, fine.runner + actorState)) {
 #if NFS_CONVERSION_ROOM
         if (roomConversionGrid && !roomAuthority(app)) {
             const auto runner = read(app, fine.runner + 0x1f0);
@@ -759,9 +819,10 @@ inline void convertOne(WinApplication& app, const x86::CPU& owner, Trial& curren
     const auto nativeRole = unsigned(app.getMemory<uint8_t>(car + actorFlags));
     const auto runners = read(app, runnerCount);
     const auto humanOfficers = read(app, humanPolice);
-    // The native IPX ticket briefly raises bit 1 on the existing human
-    // runner. Its controller and registered race ordinal still identify it.
-    const unsigned roleMask = roomConversionGrid && current.human ? 0x2du : 0x2fu;
+    // EA can leave bit 1 set on the human runner while completing a
+    // native ticket. The accepted fine and native roster still identify it.
+    const bool localNativeHumanFine = localConversionGrid && current.human && current.natural;
+    const unsigned roleMask = current.human && (roomConversionGrid || localNativeHumanFine) ? 0x2du : 0x2fu;
     if (original.shape || !app.executionContextHeld(owner) || actorAt(app, ordinal) != car ||
         !runners || runners > conversion::maxParticipants ||
         (current.human && humanOfficers >= conversion::maxParticipants) || read(app, 0x55fe24) ||
@@ -798,12 +859,22 @@ inline void convertOne(WinApplication& app, const x86::CPU& owner, Trial& curren
                 read(app, retired + pursuitTarget) || read(app, retired + pursuitRecord)) continue;
             const auto assignment = ipx17d::policeAssignments + index * ipx17d::policeAssignmentStride;
             const auto roadblock = ipx17d::policeRoadblocks + index * ipx17d::policeRoadblockStride;
-            if (read(app, assignment) || read(app, assignment + 4) || read(app, roadblock)) continue;
+            const auto action = read(app, assignment);
+            const auto lane = read(app, assignment + 4);
+            // 4041c5 parks the officer through 403830 with action 2,
+            // no target and only the lane parity in the second word.
+            const bool parked = localConversionGrid && action == 2 && lane == ((index & 1) << 16);
+            if (read(app, roadblock) || (!parked && (action || lane)) || read(app, retired + 0x730)) continue;
             policeSlot = index;
             break;
         }
     }
-    if (policeSlot == ipx17d::policeRegisterCapacity) return;
+    if (policeSlot == ipx17d::policeRegisterCapacity) {
+        if (localConversionGrid && current.human && !retirementReported &&
+            raceRules.requestRetirementForFine(raceRules.generation(), current.fineOfficer, ordinal))
+            current.acceptedFine = true;
+        return;
+    }
     const auto cap = current.rawSpeedCap;
     const auto velocity = [&](uint32_t axis) {
         return float(app.getMemory<float>(car + bodyVelocity + axis * 4));
@@ -818,7 +889,7 @@ inline void convertOne(WinApplication& app, const x86::CPU& owner, Trial& curren
     const auto registration = read(app, registrationCount);
     const auto assignment = ipx17d::policeAssignments + policeSlot * ipx17d::policeAssignmentStride;
     const auto roadblock = ipx17d::policeRoadblocks + policeSlot * ipx17d::policeRoadblockStride;
-    if (read(app, roadblock) || read(app, assignment) || read(app, assignment + 4)) {
+    if (read(app, roadblock) || (policeSlot == count && (read(app, assignment) || read(app, assignment + 4)))) {
         NFS_DIAGNOSTIC(std::fputs("[conversion-change] police slot still holds a native assignment\n", stderr));
         return;
     }
@@ -826,13 +897,14 @@ inline void convertOne(WinApplication& app, const x86::CPU& owner, Trial& curren
     original.specialTexture = read(app, car + 0x9a8);
     original.record = read(app, car + pursuitRecord);
     original.pursuitState = read(app, car + humanPursuitState);
-    original.flags = nativeRole;
+    original.flags = localNativeHumanFine ? nativeRole & ~0x02u : nativeRole;
     original.model = read(app, descriptor + 0x14);
     original.descriptorRole = read(app, descriptor + 0x18);
     original.policeIndex = read(app, car + policeIndex);
     original.policeAssignment = read(app, car + policeAssignment);
     original.filledPoliceRow = ipx17d::policeCars + policeSlot * 4;
     original.previousPoliceEntry = read(app, original.filledPoliceRow);
+    original.previousAssignment = {read(app, assignment), read(app, assignment + 4)};
     original.appendedPoliceRow = policeSlot == count;
     original.runnerIndex = runnerIndex;
     if (current.human) {
@@ -870,6 +942,8 @@ inline void convertOne(WinApplication& app, const x86::CPU& owner, Trial& curren
         app.getMemory<uint32_t>(humanPolice) = humanOfficers + 1;
     }
     app.getMemory<uint32_t>(car + policeIndex) = policeSlot;
+    app.getMemory<uint32_t>(assignment) = 0;
+    app.getMemory<uint32_t>(assignment + 4) = 0;
     app.getMemory<uint32_t>(car + policeAssignment) = assignment;
     app.getMemory<uint32_t>(original.filledPoliceRow) = car;
     if (original.appendedPoliceRow) app.getMemory<uint32_t>(policeCount) = count + 1;
@@ -1095,10 +1169,16 @@ inline void reportNativeEnd(WinApplication& app) {
         const auto descriptor = car ? read(app, car + 0x220) : 0;
         // The name is an 11-byte field in the native live vehicle row.
         if (descriptor && MemMap::containsRange(descriptor, ipx17d::configStride)) {
-            for (std::size_t i = 0; i + 1 < driver.name.size(); ++i) {
-                const auto value = app.getMemory<uint8_t>(descriptor + 0x34 + i);
-                if (!value) break;
-                driver.name[i] = value >= 0x20 && value <= 0x7e ? char(value) : '?';
+            const auto field = descriptor + custom_opponents::nameOffset;
+            if (custom_opponents::aliasIndex(app, field) >= 0) {
+                driver.name[0] = char(custom_opponents::aliasPrefix);
+                driver.name[1] = app.getMemory<char>(field + 1);
+            } else {
+                for (std::size_t i = 0; i < custom_opponents::nameCapacity; ++i) {
+                    const auto value = app.getMemory<uint8_t>(field + i);
+                    if (!value) break;
+                    driver.name[i] = value >= 0x20 && value <= 0x7e ? char(value) : '?';
+                }
             }
         }
         if (!driver.name[0]) std::snprintf(driver.name.data(), driver.name.size(), "Driver %u", ordinal + 1);
@@ -1124,7 +1204,7 @@ inline bool validOfficerPursuit(WinApplication& app, uint32_t car) {
         actorAt(app, read(app, target + 0x1f0)) != target || read(app, target + pursuitRecord) != record ||
         !MemMap::containsRange(record, 0x60)) return false;
     const auto officers = read(app, record + 0x2c);
-    if (officers > 8) return false;
+    if (officers > pursuitOfficerSlots) return false;
     for (uint32_t i = 0; i < officers; ++i)
         if (read(app, record + 0x30 + i * 4) == car) return true;
     return false;
@@ -1185,7 +1265,13 @@ inline void retireReinforcements(WinApplication& app, const x86::CPU& owner,
 }
 
 inline void observeRetirement(WinApplication& app) {
-    if (!retiredCount || retirementReported) return;
+    if (!retiredCount) return;
+    // Give the pending native ticket its credit before retiring its issuer.
+    const bool waitingForSlot = localConversionGrid && trials[0].acceptedFine;
+    if (retirementReported) {
+        if (!waitingForSlot) raceRules.confirmRetirement();
+        return;
+    }
     for (unsigned i = 0; i < retiredCount; ++i)
         if (!dormant(app, retiredPolice[i])) return;
     const auto tick = read(app, raceTick);
@@ -1204,7 +1290,7 @@ inline void observeRetirement(WinApplication& app) {
                  "dormantCount=%u->%u nativePoliceRows=%u requestedAt=%u\n", tick, initialOrdinal, retiredCount,
                  retirementDormantBefore, read(app, dormantCount), read(app, policeCount), retirementTick));
     retirementReported = true;
-    raceRules.confirmRetirement();
+    if (!waitingForSlot) raceRules.confirmRetirement();
 }
 
 inline void observePoliceActivity(WinApplication& app, bool initial = false) {
@@ -1310,8 +1396,8 @@ inline void restoreOne(WinApplication& app, const x86::CPU& owner, Trial& curren
     }
     app.getMemory<uint32_t>(car + policeIndex) = original.policeIndex;
     app.getMemory<uint32_t>(car + policeAssignment) = original.policeAssignment;
-    app.getMemory<uint32_t>(assignment) = 0;
-    app.getMemory<uint32_t>(assignment + 4) = 0;
+    app.getMemory<uint32_t>(assignment) = original.previousAssignment[0];
+    app.getMemory<uint32_t>(assignment + 4) = original.previousAssignment[1];
     app.getMemory<uint32_t>(original.filledPoliceRow) = original.previousPoliceEntry;
     if (original.appendedPoliceRow) app.getMemory<uint32_t>(policeCount) = index;
     original = {};

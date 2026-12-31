@@ -85,7 +85,7 @@ or erase transparent RGB without a demonstrated contract mismatch.
 ## Latest log: access resolved and witness scope
 
 The current user log is visible as
-`/Users/gago/Downloads/nfs3-glide3-game-preview-20261031T165638Z-browser-log.txt`
+`$USER_HOME/Downloads/nfs3-glide3-game-preview-20261031T165638Z-browser-log.txt`
 (163,712 bytes) became readable after the user supplied it again. Its SHA-256 is
 `3307096a51ef3e4a3e553eed8b7e3324861e7890ff503d15f9475e5f8dcb8b19`.
 An intact analysis copy is now under ignored

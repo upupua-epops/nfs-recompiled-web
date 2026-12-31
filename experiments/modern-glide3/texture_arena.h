@@ -18,6 +18,12 @@ public:
     static constexpr int MaxLod = 9, MaxEdge = 1 << MaxLod;
     static constexpr uint32_t Alignment=16, DefaultBudget=GLIDE3_TMU_BUDGET_MIB*1024*1024;
     explicit TextureArena(uint32_t budget=DefaultBudget):m_budget(budget) {}
+    // This only extends the virtual interval. Uploads still allocate texture
+    // storage individually, and existing address ranges stay resident.
+    void extendTo(uint32_t budget) {
+        if (budget <= 64*1024*1024 && !(budget % Alignment))
+            m_budget = std::max(m_budget, budget);
+    }
     bool valid() const {return m_budget>=Alignment && m_budget<=64*1024*1024 && !(m_budget%Alignment);}
     uint32_t budget() const {return m_budget;}
     uint32_t minimum() const {return 0;}

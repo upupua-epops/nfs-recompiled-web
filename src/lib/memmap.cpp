@@ -1,3 +1,6 @@
+#ifdef NFS_GLIDE3_RACE_PERFORMANCE
+#include "range_witness.h"
+#endif
 #include <lib/diagnostic_logging.h>
 #include <lib/webperformance.h>
 #include <lib/memmap.h>
@@ -21,8 +24,8 @@ namespace win32
 {
 
 #ifdef NFS_MODERN_ADDON_MEMORY
-// A 64 MiB EA heap with the same 32 MiB of dynamic mapping headroom as stock.
-static constexpr x86::reg32 s_simulatedMemory = 96*1024*1024;
+// An 80 MiB EA heap with the same 32 MiB of dynamic mapping headroom as stock.
+static constexpr x86::reg32 s_simulatedMemory = 112*1024*1024;
 #else
 static constexpr x86::reg32 s_simulatedMemory = 64*1024*1024;
 #endif
@@ -156,6 +159,9 @@ MemMap::MemMap(x86::reg32 size, bool allowFailure)
     {
         s_blocks[s] = 1;
     }
+#ifdef NFS_GLIDE3_RACE_PERFORMANCE
+    glide_batch::rangeEpoch.fetch_add(1,std::memory_order_release);
+#endif
     s_memMaps.push_back(this);
     s_lock->unlock();
     protect(s_memory + s_sectionSize + s_blockSize + m_block * 4096, m_blockCount*4096, true, true);
@@ -165,12 +171,18 @@ MemMap::MemMap(x86::reg32 size, bool allowFailure)
 MemMap::~MemMap()
 {
     if (m_block == x86::reg32(-1)) return;
+#ifdef NFS_GLIDE3_RACE_PERFORMANCE
+    glide_batch::rangeEpoch.fetch_add(1,std::memory_order_release);
+#endif
     protect(s_memory + s_sectionSize + s_blockSize + m_block * 4096, m_blockCount*4096, false, false);
     s_lock->lock();
     for (std::vector<MemMap*>::iterator it = s_memMaps.begin(); it != s_memMaps.end(); ++it)
     {
         if (*it == this)
         {
+#ifdef NFS_GLIDE3_RACE_PERFORMANCE
+            glide_batch::rangeEpoch.fetch_add(1,std::memory_order_release);
+#endif
             s_memMaps.erase(it);
             break;
         }
@@ -229,8 +241,29 @@ uint32_t MemMap::containsRanges(const x86::reg32* addresses, unsigned count, x86
     for(unsigned i=0;i<count;++i)
         if(uint64_t(addresses[i])+size<=(uint64_t(1)<<32))eligible|=uint32_t(1)<<i;
     if(!eligible)return 0;
+#ifdef NFS_GLIDE3_RACE_PERFORMANCE
+    const auto mode=glide_batch::active;
+    const bool useWitness=mode && mode!=5 && eligible==7 && count==3 && timing==RangeLockTiming::Always;
+    bool verifyWitness=false;
+    if(useWitness){
+        const auto epoch=glide_batch::rangeEpoch.load(std::memory_order_acquire);
+        auto& witness=glide_batch::ranges;
+        witness.refresh(epoch);
+        bool covered=true;
+        for(unsigned i=0;i<3;++i)
+            covered=covered && witness.covers(addresses[i],uint64_t(addresses[i])+size);
+        if(covered && glide_batch::rangeEpoch.load(std::memory_order_acquire)==epoch){
+            ++glide_batch::metrics.rangeHits;
+            if(!(mode&8))return eligible;
+            verifyWitness=true;
+        }else ++glide_batch::metrics.rangeMisses;
+    }
+#endif
     if(timing==RangeLockTiming::Sampled)s_lock->lockSampledResource();
     else s_lock->lock();
+#ifdef NFS_GLIDE3_RACE_PERFORMANCE
+    if(useWitness)glide_batch::ranges.refresh(glide_batch::rangeEpoch.load(std::memory_order_relaxed));
+#endif
     auto accept=[&](unsigned i,uint64_t base,uint64_t bytes){
         if(addresses[i]<base || uint64_t(addresses[i])+size>base+bytes)return false;
         // Nearby vertices usually share this mapping. Reuse the result only
@@ -238,6 +271,9 @@ uint32_t MemMap::containsRanges(const x86::reg32* addresses, unsigned count, x86
         for(unsigned j=i;j<count;++j)
             if((eligible&(uint32_t(1)<<j)) && addresses[j]>=base && uint64_t(addresses[j])+size<=base+bytes)
                 found|=uint32_t(1)<<j;
+#ifdef NFS_GLIDE3_RACE_PERFORMANCE
+        if(useWitness)glide_batch::ranges.remember(base,base+bytes);
+#endif
         return true;
     };
     for(unsigned i=0;i<count;++i){
@@ -246,6 +282,16 @@ uint32_t MemMap::containsRanges(const x86::reg32* addresses, unsigned count, x86
         for(const auto* map:s_memMaps)if(accept(i,map->getBlockStart(),map->getBlockSize())){accepted=true;break;}
         if(!accepted)for(const auto& section:s_sections)if(accept(i,section.baseAddress,section.size))break;
     }
+#ifdef NFS_GLIDE3_RACE_PERFORMANCE
+    if(verifyWitness){
+        ++glide_batch::metrics.rangeChecks;
+        if(found!=eligible){
+            ++glide_batch::metrics.rangeMismatches;
+            std::fputs("[glide-batch-mismatch] reused mapping bounds diverged from locked lookup\\n",stderr);
+            std::abort();
+        }
+    }
+#endif
     s_lock->unlock();
     return found;
 }
@@ -280,6 +326,9 @@ x86::reg8* MemMap::init(x86::reg32 baseAddress, const std::vector<Section>& sect
         }
     }
     s_lock = new Mutex("MemMap");
+#ifdef NFS_GLIDE3_RACE_PERFORMANCE
+    glide_batch::rangeEpoch.fetch_add(1,std::memory_order_release);
+#endif
     s_sections = sections;
     return s_memory;
 }
@@ -292,6 +341,9 @@ void MemMap::fini()
         delete *it;
     }
     NFS2_ASSERT(s_memMaps.empty());
+#ifdef NFS_GLIDE3_RACE_PERFORMANCE
+    glide_batch::rangeEpoch.fetch_add(1,std::memory_order_release);
+#endif
     s_sections.clear();
     dealloc(s_memory, s_simulatedMemory + s_blockSize + s_sectionSize);
     s_memory = nullptr;

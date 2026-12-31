@@ -40,6 +40,7 @@ std::atomic<unsigned> roomChoiceSound{0};
 constexpr uint32_t layoutUnit = 65535;
 std::atomic<uint32_t> hudTop{UINT32_MAX};
 int timingTop = -1;
+bool conversionPoliceTiming = false;
 race_timing::Rows timingRows;
 
 int requestedHudTop(win32::WinApplication& app) {
@@ -363,10 +364,12 @@ void sampleDrivingInput(win32::WinApplication& app) {
     sampledBrake = std::max(uint8_t(sampledBrake), uint8_t(axes >> 16));
 }
 
-TimingLayout::TimingLayout(win32::WinApplication& app, uint32_t view)
-    : previous(timingTop), previousRows(timingRows) {
+TimingLayout::TimingLayout(win32::WinApplication& app, uint32_t view, bool conversionPolice)
+    : previous(timingTop), previousRows(timingRows), previousPolice(conversionPoliceTiming) {
     timingTop = requestedHudTop(app);
     timingRows = {};
+    conversionPoliceTiming = conversionPolice;
+    if (conversionPolice) return;
     const auto count = app.getMemory<uint32_t>(0x7254f8);
     if (view != 0 || count <= race_timing::rowLimit || count > 16) return;
 
@@ -382,6 +385,7 @@ TimingLayout::TimingLayout(win32::WinApplication& app, uint32_t view)
 TimingLayout::~TimingLayout() {
     timingTop = previous;
     timingRows = previousRows;
+    conversionPoliceTiming = previousPolice;
 }
 
 unsigned visibleTimingRows(unsigned nativeCount) { return timingRows.visible(nativeCount); }
@@ -391,11 +395,22 @@ void placeTiming(win32::WinApplication& app, uint32_t view) {
     if (view != 0) return;
     // 481c50 has calculated both Y endpoints. 47f650 uses them for
     // the panel and 48ae70 uses the same top for native text.
-    auto top = app.getMemory<int32_t>(0x724780);
-    auto bottom = app.getMemory<int32_t>(0x724788);
+    const int top = app.getMemory<int32_t>(0x724780);
+    const int bottom = app.getMemory<int32_t>(0x724788);
     const int height = int(app.getMemory<uint32_t>(0x7cdacc));
-    if (bottom <= top || top < 0 || bottom > height) return;
-    const int target = timingTop < 0 ? int(top) : std::min(timingTop, height - (bottom - top));
+    const int64_t panelHeight = int64_t(bottom) - top;
+    if (panelHeight <= 0 || panelHeight > height) return;
+    int bottomAnchor = bottom;
+    if (conversionPoliceTiming) {
+        bottomAnchor = app.getMemory<int32_t>(0x7498a4);
+        // An entrant who started as a runner has no police viewport anchor.
+        // Reuse that view's native runner bottom edge after conversion.
+        if (bottomAnchor < panelHeight || bottomAnchor > height)
+            bottomAnchor = app.getMemory<int32_t>(0x749834);
+    }
+    if (bottomAnchor < panelHeight || bottomAnchor > height) return;
+    const int desktopTop = bottomAnchor - int(panelHeight);
+    const int target = timingTop < 0 ? desktopTop : std::min(timingTop, height - int(panelHeight));
     if (glide3_race::touchAudit.load(std::memory_order_relaxed)) {
         static std::array<int, 3> previous{};
         const std::array<int, 3> current{int(top), int(bottom), target - int(top)};
@@ -404,8 +419,8 @@ void placeTiming(win32::WinApplication& app, uint32_t view) {
             NFS_DIAGNOSTIC(std::fprintf(stderr, "[touch-timing] nativeY=%d,%d dy=%d\n", current[0], current[1], current[2]));
         }
     }
-    bottom = int(bottom) + target - int(top);
-    top = target;
+    app.getMemory<int32_t>(0x724788) = target + int(panelHeight);
+    app.getMemory<int32_t>(0x724780) = target;
 }
 
 MinimapLayout::MinimapLayout(win32::WinApplication& game) : app(game) {

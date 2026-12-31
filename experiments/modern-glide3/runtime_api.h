@@ -5,6 +5,9 @@
 #include <nfs3hp.h>
 #include <lib/window.h>
 #include "race_clock_bridge.h"
+#ifdef NFS_ADDON_CAREER
+#include <lib/custom_event.h>
+#endif
 #endif
 #include <winapi/kernel32.h>
 #include <winapi/user32.h>
@@ -330,7 +333,24 @@ x86::reg32 glideTexMax(win32::WinApplication* base,x86::CPU& cpu,x86::sreg32 tmu
         std::fprintf(stderr,"[glide3-tmu-unavailable] TMU=%d evidence=%s; cannot provide a texture interval without verified provider\n",tmu,app.glide.backendEvidence());
         for(const auto& contract:contracts) if(!std::strcmp(contract.name,"_grTexMaxAddress@4"))missingGlide(contract,base,cpu);
     }
-    if(driver_glide3::diagnostics::reportTMU(1))std::fprintf(stderr,"[glide3-tmu] TMU0 budget=%u min=0 maxStart=%u endExclusive=%u alignment=16 policy=virtual-not-VRAM uploads=bounded-single-level-subset\n",app.textures.budget(),app.textures.maximum(),app.textures.budget());return app.textures.maximum();
+    auto maximum = app.textures.maximum();
+#if defined(NFS_GLIDE3_GAME_PREVIEW) && defined(NFS_ADDON_CAREER)
+    // Conversion also keeps the replacement shapes of its runners resident.
+    // On the maximum local grid THRASH exhausted its virtual interval before
+    // loading the HUD sprites. Leave the ordinary limit in place elsewhere.
+    using Arena = driver_glide3::TextureArena;
+    auto budget = Arena::DefaultBudget;
+    if (custom_event::localConversionRace()) {
+        budget = std::max(budget, 48u * 1024 * 1024);
+        app.textures.extendTo(budget);
+    }
+    maximum = budget - Arena::Alignment;
+#endif
+    if (driver_glide3::diagnostics::reportTMU(1))
+        std::fprintf(stderr, "[glide3-tmu] TMU0 budget=%u min=0 maxStart=%u endExclusive=%u alignment=16 policy=virtual-not-VRAM uploads=bounded-single-level-subset\n",
+            maximum + driver_glide3::TextureArena::Alignment, maximum,
+            maximum + driver_glide3::TextureArena::Alignment);
+    return maximum;
 }
 x86::reg32 glideTexSize(win32::WinApplication* base,x86::CPU& cpu,x86::sreg32 small,x86::sreg32 large,x86::sreg32 aspect,x86::sreg32 format) {
     const auto result=driver_glide3::TextureArena::bytes(small,large,aspect,format);

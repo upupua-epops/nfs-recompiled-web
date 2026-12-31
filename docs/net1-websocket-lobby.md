@@ -21,7 +21,7 @@ section records the current evidence and its limits.
 
 Branch: `port-web`; preserved pre-NET-1 baseline:
 `ead2feae9ed5b905ab8f17b8274fffd7dc35ef02`.
-Origin: `https://github.com/upupua-epops/nfs3-web.git`.
+Origin: `https://github.com/upupua-epops/nfs-recompiled-web.git`.
 No branch switch, reset or cleanup was used for this investigation. The user has
 authorized one NET-1-only checkpoint; unrelated headless/space-review work is
 outside its scope.
@@ -518,7 +518,7 @@ itself select the native game's host/join role.
 If rebuilding is necessary, preserve the current previews and use:
 
 ```sh
-source "/Volumes/WD Black SN770 2TB/Development/emsdk/emsdk_env.sh"
+source "$NFS_DEVELOPMENT_ROOT/emsdk/emsdk_env.sh"
 export EM_CACHE="$PWD/local/emscripten-cache"
 export EM_PORTS="$PWD/local/emscripten-ports"
 python3 -B scripts/prepare-net1-address-profile.py \

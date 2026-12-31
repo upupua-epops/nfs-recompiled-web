@@ -10,7 +10,7 @@ Investigation date: 2026-10-25. The preceding DirectSound/manual-validation
 checkpoint is **7f1456557f732426bfde14b27469ad5f4e61eda0**, titled
 **Fix DirectSound lifecycle and validate consecutive races in Safari**. Its normal
 push to `origin/port-web` succeeded before geometry edits. Origin was verified as
-`https://github.com/upupua-epops/nfs3-web.git`. The reviewed checkpoint includes
+`https://github.com/upupua-epops/nfs-recompiled-web.git`. The reviewed checkpoint includes
 the actual DirectSound runtime files, headers, controlled test and documentation;
 see [source/checkpoint review](directsound-lifecycle-diagnostics.md).
 

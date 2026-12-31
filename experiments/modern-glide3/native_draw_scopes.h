@@ -1,3 +1,6 @@
+#ifdef NFS_GLIDE3_RACE_PERFORMANCE
+#include "race-performance/native_draw_scopes.h"
+#else
 // Included inside driver_probe. Scope boundaries are real native exports,
 // verified against the exact input DLL by glide3_draw_scope_reference.py.
 // Every reachable call is grDrawTriangle or grDrawLine: no callbacks, yield,
@@ -64,3 +67,4 @@ template<size_t... I> void installNativeDrawScopesImpl(DriverApp& app,std::index
     (alias(I,(*library)[nativeDrawNames[I]].first,&nativeDrawScope<I>),...);
 }
 void installNativeDrawScopes(DriverApp& app){installNativeDrawScopesImpl(app,std::make_index_sequence<9>{});}
+#endif

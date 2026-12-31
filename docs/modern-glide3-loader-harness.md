@@ -200,7 +200,7 @@ local/modern-tools-py313/bin/python -B scripts/generate-modern-glide3.py \
   --harness-control-generation build/modern-fog-menu-v2/disassembly_modern \
   --output build/modern-glide3-loader-generation-v4
 
-source "/Volumes/WD Black SN770 2TB/Development/emsdk/emsdk_env.sh"
+source "$NFS_DEVELOPMENT_ROOT/emsdk/emsdk_env.sh"
 export EM_CACHE="$PWD/local/emscripten-cache"
 export EM_PORTS="$PWD/local/emscripten-ports"
 # Rebuild the shared core in the separate control directory after source changes.

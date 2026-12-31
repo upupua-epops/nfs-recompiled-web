@@ -1,3 +1,6 @@
+#ifdef NFS_GLIDE3_RACE_PERFORMANCE
+#include "race-performance/cost_audit.h"
+#else
 #pragma once
 #include <array>
 #include <algorithm>
@@ -146,3 +149,4 @@ inline std::string snapshot(double end){
     const auto text=s.str();reset(end);return text;
 }
 }
+#endif

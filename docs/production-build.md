@@ -10,6 +10,8 @@ recursos, protocolos y perfiles de guardado.
 ./build.sh --preview --diagnostics  # Desarrollo, puertos de preview
 ```
 
+Usa `./build.sh --lod=on` para exigir LOD válidos. Conserva la caché privada y las excepciones con los insumos si necesitas reproducir las mallas en otra plataforma. Consulta la [guía de LOD](reviewed-vehicle-lods.md).
+
 Cada llamada genera un paquete nuevo. Ejecuta `./service verify`,
 `./service start` y `./service status` desde el paquete. Usa
 `./service stop` para cerrarlo.

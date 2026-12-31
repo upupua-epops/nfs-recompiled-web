@@ -59,7 +59,7 @@ def extract_inputs(inputs, work, extractor):
     return disc, patch, dlls
 
 
-def prepare(inputs, work, extractor):
+def prepare(inputs, work, extractor, lod_mode="auto"):
     disc, patch, dlls = extract_inputs(inputs, work, extractor)
     base, modern, original, driver, preview, game, headless, assets = (work / name for name in
         ('original-data', 'modern-data', 'original-translation', 'driver', 'glide3-translation',
@@ -89,7 +89,8 @@ def prepare(inputs, work, extractor):
     stock = assets / 'track-stock'
     track_simulation_files = apply_track_addons(inputs / 'addons', data, stock, catalogue_stock=True)
     import_tracks(inputs / 'tracks', assets / 'tracks', data, stock)
-    additions = apply_addons(inputs / 'addons', data, track_simulation_files, reference_disc=disc)
+    additions = apply_addons(inputs / 'addons', data, track_simulation_files, reference_disc=disc,
+                           lod_cache=inputs / "lod-private", lod_mode=lod_mode)
     (data / REWARDS_MANIFEST).write_bytes(compile_manifest(additions))
     prepare_garage(data, additions)
     prepare_custom_event(data)
@@ -116,9 +117,10 @@ def main():
     parser.add_argument('--inputs', required=True, type=Path)
     parser.add_argument('--work', required=True, type=Path)
     parser.add_argument('--extractor', required=True)
+    parser.add_argument('--lod', choices=('auto', 'on', 'off'), default='auto')
     args = parser.parse_args()
     try:
-        prepare(args.inputs.resolve(), args.work.resolve(), args.extractor)
+        prepare(args.inputs.resolve(), args.work.resolve(), args.extractor, args.lod)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         parser.exit(1, f'Could not prepare the disc build: {error}\nSee the inputs section of README.md.\n')
 

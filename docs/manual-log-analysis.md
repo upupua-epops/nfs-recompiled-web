@@ -11,7 +11,7 @@ No engine, launcher, asset or persistence behavior was changed in this phase.
 ## Evidence and scope
 
 The supplied file was available at
-`/Users/gago/Downloads/nfs3-perf-20261024T205132Z-browser-log.txt`. A separate copy
+`$USER_HOME/Downloads/nfs3-perf-20261024T205132Z-browser-log.txt`. A separate copy
 and read-only audit outputs are under ignored
 `local/manual-log-audit-xsnc1exz/`. The input has 390,770 bytes and SHA-256
 `4e64259ea5f3482c2a9acb64e30eea605a89f434cddb1c6fb99d3e193bbab3f9`.

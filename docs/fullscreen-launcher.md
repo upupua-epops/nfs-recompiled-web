@@ -139,7 +139,7 @@ Local outputs are ignored under `local/fullscreen/`:
 Reproduce the controller check with the existing SDK Node:
 
 ```sh
-source "/Volumes/WD Black SN770 2TB/Development/emsdk/emsdk_env.sh"
+source "$NFS_DEVELOPMENT_ROOT/emsdk/emsdk_env.sh"
 node scripts/check-web-fullscreen.cjs
 node scripts/check-web-launcher.cjs build/web-modern-fullscreen
 node scripts/check-web-build.cjs build/web-modern-fullscreen

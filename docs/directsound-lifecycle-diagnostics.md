@@ -154,7 +154,7 @@ interleaving exploration, a thread-sanitizer run or full DirectSound conformance
 To build and repeat the focused technical check using existing tools:
 
 ```sh
-source "/Volumes/WD Black SN770 2TB/Development/emsdk/emsdk_env.sh"
+source "$NFS_DEVELOPMENT_ROOT/emsdk/emsdk_env.sh"
 NFS_WEB_MODE=debug bash scripts/build-web.sh
 node scripts/run-web-probe.cjs build/web-modern-debug/web_audio_lifecycle_test.js
 ```

@@ -233,7 +233,9 @@ function createIpxLobbyVoice(module, toolbar, log, english = false, lobby = null
     if (!renderParticipants) return;
     const inSession = view.state === 'available' && view.mode !== 3 &&
       ['lobby', 'starting', 'race'].includes(view.phase) && room?.state === 'connected';
-    renderParticipants(inSession ? Array.from(room.remoteParticipants.values()).slice(0, 15) : []);
+    renderParticipants(inSession ? Array.from(room.remoteParticipants.values())
+      .filter(participant => !view.team || (performance.now() <= spatialUntil && spatialPeers.has(participant.identity)))
+      .slice(0, 15) : []);
   }
 
   async function publishNativeName() {
@@ -329,7 +331,7 @@ function createIpxLobbyVoice(module, toolbar, log, english = false, lobby = null
   }
 
   function updateSpatial() {
-    if (!view.spatial || room?.state !== 'connected') return;
+    if ((!view.spatial && !view.team) || room?.state !== 'connected') return;
     const allowed = performance.now() <= spatialUntil ? spatialPeers : new Map();
     const identities = [...allowed.keys()].sort();
     const signature = identities.join(',');
@@ -337,18 +339,19 @@ function createIpxLobbyVoice(module, toolbar, log, english = false, lobby = null
       room.localParticipant.setTrackSubscriptionPermissions(false,
         identities.map(participantIdentity => ({ participantIdentity, allowAll: true })));
       appliedPermissions = signature;
+      if (view.team) updateParticipants();
     }
     for (const [track, entry] of tracks) {
       const target = allowed.get(entry.identity) ?? 0;
       const distance = target - entry.proximity;
       if (distance === 0) continue;
-      entry.proximity = Math.abs(distance) < 0.01 ? target : entry.proximity + 0.3 * distance;
+      entry.proximity = view.team || Math.abs(distance) < 0.01 ? target : entry.proximity + 0.3 * distance;
       applyPlayback(track, entry);
     }
   }
 
   function receiveSpatial(next) {
-    if (!view.spatial || next.revision !== view.revision || !Array.isArray(next.peers) || next.peers.length > 15 ||
+    if ((!view.spatial && !view.team) || next.revision !== view.revision || !Array.isArray(next.peers) || next.peers.length > 15 ||
         !Number.isFinite(next.lifetimeMs) || next.lifetimeMs <= 0 || next.lifetimeMs > 1200) return;
     const allowed = new Map();
     for (const pair of next.peers) {
@@ -511,7 +514,7 @@ function createIpxLobbyVoice(module, toolbar, log, english = false, lobby = null
     on(sdk.RoomEvent.TrackSubscribed, (track, publication, participant) => {
       if (!active() || track.kind !== 'audio' || publication.source !== sdk.Track.Source.Microphone) return;
       const element = track.attach();
-      const entry = { element, identity: participant.identity, participant, proximity: view.spatial ? 0 : 1 };
+      const entry = { element, identity: participant.identity, participant, proximity: view.spatial || view.team ? 0 : 1 };
       tracks.set(track, entry);
       applyPlayback(track, entry);
       media.append(element);
@@ -542,6 +545,8 @@ function createIpxLobbyVoice(module, toolbar, log, english = false, lobby = null
     });
     on(sdk.RoomEvent.Reconnected, () => {
       if (!active()) return;
+      appliedPermissions = undefined;
+      updateSpatial();
       void publishNativeName();
       watch(current, sdk);
     });
@@ -580,14 +585,14 @@ function createIpxLobbyVoice(module, toolbar, log, english = false, lobby = null
         url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
       stage = 'rtc';
       trace?.('rtc-connecting', view.phase, revision);
-      await current.connect(url.toString(), grant.token, { autoSubscribe: !view.spatial });
+      await current.connect(url.toString(), grant.token, { autoSubscribe: !view.spatial && !view.team });
       if (!active()) { await current.disconnect(true); return; }
       stage = 'connected';
       retries = 0;
       void publishNativeName();
       render(muted ? 'Voz conectada con el micrófono silenciado' : 'Voz conectada');
       traceIce(current, 'connected');
-      if (view.spatial) {
+      if (view.spatial || view.team) {
         // Establish the empty ACL before publishing a microphone in this channel.
         current.localParticipant.setTrackSubscriptionPermissions(false, []);
         appliedPermissions = '';

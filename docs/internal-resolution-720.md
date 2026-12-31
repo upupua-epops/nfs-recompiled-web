@@ -209,7 +209,7 @@ PYTHONDONTWRITEBYTECODE=1 local/modern-tools-py313/bin/python \
 PYTHONDONTWRITEBYTECODE=1 local/modern-tools-py313/bin/python \
   scripts/generate-video-selection-probe.py --patch-directory local/web-data-modern \
   --output build/video-selection-fixture-720/video_selection_fixture.h
-source "/Volumes/WD Black SN770 2TB/Development/emsdk/emsdk_env.sh"
+source "$NFS_DEVELOPMENT_ROOT/emsdk/emsdk_env.sh"
 export EM_CACHE="$PWD/local/emscripten-cache"
 export EM_PORTS="$PWD/local/emscripten-ports"
 emcmake cmake -S . -B build/web-modern-720 -G Ninja \

@@ -4,6 +4,9 @@
 #include "ipx17a_race_roster.h"
 #include "ipx17b_wire.h"
 #include "lobby_room_options.h"
+#ifdef NFS_ADDON_CAREER
+#include <lib/custom_event.h>
+#endif
 #include <algorithm>
 #include <array>
 #include <random>
@@ -44,7 +47,40 @@ inline unsigned gridPlayers(win32::WinApplication* app, const x86::CPU& cpu) {
     return players;
 }
 
+inline unsigned localCustomCompactRows(win32::WinApplication* app) {
+#ifdef NFS_ADDON_CAREER
+    const unsigned mode = word(app, 0x6fd3b8);
+    if (word(app, 0x6fd3b0) != 0 || mode > 3)
+        return 0;
+    const auto rivals = custom_event::raceOpponentCount(app);
+    if (!rivals || *rivals >= ipx16b::playerCapacity)
+        return 0;
+    const unsigned humanRunners = word(app, 0x6fd518);
+    const unsigned humanPolice = word(app, 0x6fd51c);
+    const unsigned aiRunners = word(app, 0x6fd520);
+    const unsigned aiPolice = word(app, 0x6fd524);
+    const unsigned traffic = word(app, 0x6fd528);
+    if (humanRunners > 1 || humanPolice != 1 - humanRunners || aiRunners > *rivals ||
+        aiPolice > ipx17d::policeRegisterCapacity || !ipx17d::supportedTrafficPool(traffic))
+        return 0;
+    const unsigned runners = humanRunners + aiRunners;
+    if (word(app, 0x6fd510) != runners + humanPolice + aiPolice + traffic)
+        return 0;
+    // An interceptor counts toward the compact-grid threshold, but uses EA's
+    // separate pursuit placement. Conversion can assign that role to an AI.
+    const unsigned initialAi = custom_event::localConversionRace() && humanRunners ? 1 : 0;
+    const unsigned participants = runners + humanPolice + initialAi;
+    if (mode == 2 ? participants > 1 + *rivals : participants != 1 + *rivals)
+        return 0;
+    return participants > stockAnchors ? runners : 0;
+#else
+    return 0;
+#endif
+}
+
 inline unsigned compactCount(win32::WinApplication* app, const x86::CPU& cpu) {
+    if (const unsigned local = localCustomCompactRows(app))
+        return local;
     if (const unsigned racers = ipx17b::pursuitGridRows(app))
         return racers > stockAnchors ? racers : 0;
     const unsigned players = gridPlayers(app, cpu);
@@ -134,12 +170,34 @@ inline void publishGridDraw(win32::WinApplication* app, const x86::CPU& cpu) {
 #endif
 
 inline void observePlacement(win32::WinApplication* app, const x86::CPU& cpu) {
-    if (!ipx17a::raceRoster(app, cpu).players)
+    const bool network = ipx17a::raceRoster(app, cpu).players != 0;
+#if NFS_DIAGNOSTICS && defined(NFS_ADDON_CAREER)
+    const bool local = !network && word(app, 0x6fd3b0) == 0 && custom_event::raceOpponentCount(app);
+    if (!network && !local)
         return;
+#else
+    if (!network)
+        return;
+#endif
     const uint32_t car = word(app, cpu.ebp - 4);
     if (!win32::MemMap::containsRange(car, 0x224))
         return;
     const unsigned row = word(app, car + 0x1f8);
+#if NFS_DIAGNOSTICS && defined(NFS_ADDON_CAREER)
+    if (local) {
+        const unsigned role = word(app, car + 0x200) & 0x30;
+        if (role != 0x10)
+            std::fprintf(stderr, "[custom-grid] row=%u slot=%d role=%x segment=%u lateral=%d forward=%d "
+                "x=%.6f y=%.6f z=%.6f compact=%u runners=%u:%u police=%u:%u\n",
+                row, !role && row < ipx16b::playerCapacity ? int(word(app, order + 4 * row)) : -1,
+                role, word(app, car + 8), int32_t(word(app, cpu.ebp - 0x2c)),
+                int32_t(word(app, cpu.ebp - 0x24)), double(app->getMemory<float>(car + 0x98)),
+                double(app->getMemory<float>(car + 0x9c)), double(app->getMemory<float>(car + 0xa0)),
+                localCustomCompactRows(app), word(app, 0x6fd518), word(app, 0x6fd520),
+                word(app, 0x6fd51c), word(app, 0x6fd524));
+        return;
+    }
+#endif
     const unsigned mode = word(app, 0x6fd3b8);
     const unsigned count = gridPlayers(app, cpu);
     if (count && row < word(app, 0x6fd510) - word(app, 0x6fd528)) {

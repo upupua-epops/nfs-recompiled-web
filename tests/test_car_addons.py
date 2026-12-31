@@ -108,7 +108,7 @@ class VehicleAddonsTest(unittest.TestCase):
         manifest = json.loads((self.stock / 'vehicle-addons.json').read_text())
         self.assertEqual(manifest['files'], ['gamedata/carmodel/cout/car.viv', 'nfs3.ini'])
         self.assertEqual(len(manifest['sha256']), 64)
-        self.assertEqual(self.ini.read_bytes(), b'AllowHugeTextures=1\nOwnHeapLimitMb=64\n')
+        self.assertEqual(self.ini.read_bytes(), b'AllowHugeTextures=1\nOwnHeapLimitMb=80\n')
 
     def test_bad_texture_and_duplicates_are_rejected_before_writes(self):
         original = self.car.read_bytes()

@@ -30,7 +30,7 @@ tests pass; this candidate's Safari migration/durability awaits the user.
 The VirtualProtect checkpoint is **2f6ae2da8f9922db5eeb97a22aa418bd7f84176a**,
 **Correct VirtualProtect failure semantics for the web runtime**. Its normal
 push to `origin/port-web` was verified before persistence edits; origin is
-`https://github.com/upupua-epops/nfs3-web.git`. The user's manual startup,
+`https://github.com/upupua-epops/nfs-recompiled-web.git`. The user's manual startup,
 navigation/name, race-entry/driving and listening sample for that checkpoint
 does not establish a completed race or validate this new storage build.
 The persistence checkpoint is titled **Persist player settings and fix audio
@@ -353,7 +353,7 @@ investigated in this persistence checkpoint or the subsequent CRT task.
 ### Commands and user checks
 
 ```sh
-source "/Volumes/WD Black SN770 2TB/Development/emsdk/emsdk_env.sh"
+source "$NFS_DEVELOPMENT_ROOT/emsdk/emsdk_env.sh"
 export NFS_MODERN_DISASSEMBLY_DIR="$PWD/build/modern-storage-final/disassembly_modern"
 NFS_WEB_MODE=debug bash scripts/build-web.sh
 NFS_WEB_MODE=perf bash scripts/build-web.sh

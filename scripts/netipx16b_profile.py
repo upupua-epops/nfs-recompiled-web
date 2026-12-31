@@ -306,9 +306,15 @@ def prepare_17b_wire(source, part):
         # Keep EA's original comparison for every pair of distinct cars.
         edit(0x4cdd43, "8b00",
              "    const uint32_t first = cpu.edx;\n"
+             "    const uint32_t sortingCars = app->getMemory<uint32_t>(0x5612f0);\n"
+             "    bool customEventSort = false;\n"
+             "#ifdef NFS_ADDON_CAREER\n"
+             "    customEventSort = custom_event::configuring() && custom_event::Menu::active->racing &&\n"
+             "        app->getMemory<uint32_t>(0x6fd3b0) <= 1 && sortingCars >= ipx16b::playerCapacity;\n"
+             "#endif\n"
              "    if (first == uint32_t(app->getMemory<uint32_t>(cpu.eax)) &&\n"
-             "        app->getMemory<uint32_t>(0x5612f0) == ipx16b::playerCapacity &&\n"
-             "        ipx16b::dedicatedLobbyCapacity(app)) {\n"
+             "        ((sortingCars == ipx16b::playerCapacity && ipx16b::dedicatedLobbyCapacity(app)) ||\n"
+             "         customEventSort)) {\n"
              "        cpu.eax = 0;\n"
              "        goto L_0x004cddf2;\n"
              "    }")
@@ -382,4 +388,6 @@ def instrument(source, part, extended=False):
     ):
         if part in sites:
             source = relocate_range(source, base, size, sites[part], destination)
-    return '#include <cstring>\n#include "ipx16b_layout.h"\n' + source
+    custom_event_header = ('#ifdef NFS_ADDON_CAREER\n#include <lib/custom_event.h>\n#endif\n'
+                           if part == 'nfs3hp.32.cpp' else '')
+    return custom_event_header + '#include <cstring>\n#include "ipx16b_layout.h"\n' + source

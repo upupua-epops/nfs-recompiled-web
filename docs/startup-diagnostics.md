@@ -63,7 +63,7 @@ cause; the corrected diagnostic probes did not reproduce them.
 ## Verification and reproduction
 
 ```sh
-source "/Volumes/WD Black SN770 2TB/Development/emsdk/emsdk_env.sh"
+source "$NFS_DEVELOPMENT_ROOT/emsdk/emsdk_env.sh"
 NFS_WEB_MODE=debug bash scripts/build-web.sh
 node scripts/check-web-diagnostics.cjs build/web-debug
 node scripts/check-web-build.cjs build/web-debug

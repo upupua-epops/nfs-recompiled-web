@@ -261,3 +261,5 @@ en esa misma carpeta. La evidencia experimental está en
 `ipx-r7-original/`, `solo-final-r7-merc/` y `solo-final-r7-jag/`.
 Los servicios estables conservaron sus artefactos según la comparación
 HTTP anterior y posterior a los ensayos.
+
+See [automatic vehicle LODs](reviewed-vehicle-lods.md) for Blender policy, cache reuse and validation of the original High mesh.

@@ -20,6 +20,31 @@ def save_menu(menus, name, chunks):
     (menus / (name + '.mnu')).write_bytes(''.join(chunks).encode('ascii'))
 
 
+def prepare_local_opponent(menus):
+    chunks = []
+    for kind, fields, chunk in read_menu(menus, 'opponent'):
+        name = fields.get('listname')
+        if name == 'oppnumber':
+            entry = {key: value for key, value in fields.items() if key != 'codelink'}
+            # EA overlays Number and Opponent Skill at y=173 because only one
+            # is normally visible. Custom Event needs both, so give Number
+            # and each following row its own native 35-pixel menu slot.
+            chunk = section(kind, **dict(entry, y=int(fields['y']) + 35,
+                                         listname='cstopponents',
+                                         codelink='cstopponents', maxvisitem=8))
+        elif name == 'traffic':
+            entry = {key: value for key, value in fields.items() if key != 'codelink'}
+            chunk = section(kind, **dict(entry, y=int(fields['y']) + 35,
+                                         listname='csttraffic',
+                                         codelink='csttraffic', maxvisitem=5))
+        elif kind == 'button' and fields.get('ypos') in ('5', '6'):
+            chunk = section(kind, **dict(fields, y=int(fields['y']) + 35))
+        elif kind == 'button' and fields.get('codelink') == 'escape':
+            chunk = section(kind, **dict(fields, nextmenu='cstmain'))
+        chunks.append(chunk)
+    save_menu(menus, 'cstopp', chunks)
+
+
 def prepare_custom_event(data):
     menus = data / 'fedata/menus'
     setup = read_menu(menus, 'setux')
@@ -46,6 +71,13 @@ def prepare_custom_event(data):
 
     chunks = []
     for kind, fields, chunk in read_menu(menus, 'main'):
+        if kind in ('button', 'cascade') and fields.get('ypos', '').isdigit() and \
+                1 <= int(fields['ypos']) <= 6:
+            # The native layout uses ypos to place setup rows. Reserve a row
+            # below the five visible choices without changing their widgets.
+            fields = dict(fields, y=int(fields['y']) + 54,
+                          ypos=int(fields['ypos']) + 1)
+            chunk = section(kind, **fields)
         if kind == 'text' and (fields.get('text') == 'kMenuMAINONEPLAYE001' or
                                fields.get('codelink') == 'shiftme'):
             # The Custom Event droplist already presents the current mode.
@@ -55,9 +87,12 @@ def prepare_custom_event(data):
         if kind == 'button' and fields.get('nextmenu') == 'location':
             entry = {key: value for key, value in fields.items() if key != 'codelink'}
             chunk = section(kind, **dict(entry, text=TRACK_TITLE, nextmenu='cstloc'))
+        elif kind == 'button' and fields.get('nextmenu') == 'opponent':
+            entry = {key: value for key, value in fields.items() if key != 'codelink'}
+            chunk = section(kind, **dict(entry, nextmenu='cstopp'))
         chunks.append(chunk)
         if kind == 'title':
-            chunks.append(section('droplist', x=101, y=69, priority=0, maxvisitem=4,
+            chunks.append(section('droplist', x=101, y=69, priority=0, maxvisitem=5,
                                   listname='cstmodes', invert=0, flip=0))
     save_menu(menus, 'cstmain', chunks)
 
@@ -89,6 +124,8 @@ def prepare_custom_event(data):
                                               priority=row if kind == 'cascade' else fields['priority']))
         chunks.append(chunk)
     save_menu(menus, 'cstloc', chunks)
+
+    prepare_local_opponent(menus)
 
     chunks = []
     for kind, fields, chunk in read_menu(menus, 'cstloc'):

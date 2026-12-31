@@ -34,6 +34,13 @@ function createVoiceProximity({ api, policy, log, audit = false, now = epochNow 
   function graph(state, game, at) {
     const members = [...state.members].filter(player => player.granted);
     const edges = new Map(members.map(player => [player, new Map()]));
+    if (state.mode === 1) {
+      for (const a of members) for (const b of members) {
+        if (a !== b && state.match.roster.get(a.node) === state.match.roster.get(b.node))
+          edges.get(a).set(b, 1);
+      }
+      return edges;
+    }
     if (at - game.received < limits.lifetimeMs) {
       for (let i = 0; i < members.length; i++) {
         const a = members[i], posA = game.rows.get(a.node);
@@ -54,10 +61,12 @@ function createVoiceProximity({ api, policy, log, audit = false, now = epochNow 
     return edges;
   }
 
-  async function maintain(state) {
-    if (state.phase !== 'race' || state.mode !== 2) return;
-    const match = state.match, game = stateFor(state), at = now(), channel = match.proximity;
-    if (at < game.next) return;
+  async function maintain(state, changedRoles = false) {
+    if (state.phase !== 'race' ||
+        (state.mode !== 2 && (state.mode !== 1 || state.match.kind !== 'conversion'))) return;
+    const match = state.match, game = stateFor(state), at = now();
+    const channel = state.mode === 1 ? match.teams : match.proximity;
+    if (!changedRoles && at < game.next) return;
     game.next = at + limits.pollMs;
     const current = () => state.match === match && state.phase === 'race';
     function publish(edges) {

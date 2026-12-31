@@ -26,7 +26,7 @@ remains static evidence; it does not establish widescreen acceptance.
 
 The 800x600 milestone was committed and pushed normally to `origin/port-web` as
 **a4b98046ae0c468296eff383b4105c4df61f2307**, **Support validated 800x600 internal
-rendering**. Origin was verified as `https://github.com/upupua-epops/nfs3-web.git`;
+rendering**. Origin was verified as `https://github.com/upupua-epops/nfs-recompiled-web.git`;
 the remote head matched. The user confirmed that build's 800x600, race entry,
 return to menu, fullscreen and return to 640x480 look correct. Their log/capture
 summary reports real 800x600 dimensions, unchanged internal size in fullscreen,

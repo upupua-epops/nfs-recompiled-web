@@ -1,3 +1,6 @@
+#ifdef NFS_GLIDE3_RACE_PERFORMANCE
+#include "race-performance/draw_pipeline.h"
+#else
 #pragma once
 #include "draw_contract.h"
 #include "line_geometry.h"
@@ -485,3 +488,4 @@ public:
     }
 };
 }
+#endif

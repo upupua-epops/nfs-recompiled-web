@@ -8,7 +8,12 @@
 #include <lib/registry.h>
 #include <web_build_info.h>
 #include "web_fog_menu.h"
+#ifdef NFS_GLIDE3_RACE_PERFORMANCE
+#include "race-performance/stable.h"
+#include "race-performance/split_runtime.h"
+#else
 #include "runtime_api.h"
+#endif
 #include "game_image_sections.h"
 #include "startup_image_trace.h"
 #include "race_clock_observer.h"
@@ -208,6 +213,13 @@ void prepareGameGraphics(DriverApp& app,x86::CPU& cpu) {
 int main(int argc,char** argv) {
     driver_glide3::graphics_audit::applyRequest();
     driver_glide3::cost::initialize();
+#ifdef NFS_GLIDE3_RACE_PERFORMANCE
+    final_perf::requested.store(final_perf::Quiet | final_perf::Overlap | final_perf::CadenceTrial |
+        final_perf::SlimTelemetry | final_perf::ThreadStamp | final_perf::CalibratedBudget,
+        std::memory_order_relaxed);
+    const auto logicalCores=emscripten_num_logical_cores();
+    final_perf::reviewLanes=logicalCores>=8 ? 4 : logicalCores>=4 ? 2 : 1;
+#endif
     NFS2_USE(argc);NFS2_USE(argv);
     win32::File::setDataDirectory("/game");win32::File::setCdDirectory("/game");
     unsigned subsystems = SDL_INIT_EVENTS | SDL_INIT_VIDEO | SDL_INIT_AUDIO;
@@ -231,6 +243,10 @@ int main(int argc,char** argv) {
     graphics.startupImageTrace=driver_glide3::diagnostics::imageDetail;
     {
         NFS2_ASSERT(measuredGameCatalog);driver_probe::DriverApp app(*measuredGameCatalog);app.graphics=&graphics;glide3.registerSymbols(&app);
+#ifdef NFS_GLIDE3_RACE_PERFORMANCE
+        app.registeredDrawTokens={glide3["_grDrawTriangle@12"].first,glide3["_grDrawLine@8"].first};
+        NFS2_ASSERT(app.registeredDrawTokens[0] && app.registeredDrawTokens[1]);
+#endif
 #ifdef NFS_NET4E12P_PASSIVE
         net4e12p::Session net4e12p_diagnostics(&app);
 #endif
@@ -277,5 +293,7 @@ int main(int argc,char** argv) {
     SDL_Quit();return 0;
 }
 
+#if NFS_DIAGNOSTICS
 extern "C" EMSCRIPTEN_KEEPALIVE void nfs_glide3_diagnostics_detail(int enabled) {driver_glide3::diagnostics::verbose=(enabled&1)!=0;driver_glide3::diagnostics::imageDetail=(enabled&2)!=0;driver_glide3::diagnostics::primitiveChecks=(enabled&4)!=0;driver_glide3::diagnostics::clearTrace=(enabled&8)!=0;driver_glide3::diagnostics::bridgeReuse=(enabled&16)==0;driver_glide3::diagnostics::serializedReuse=(enabled&32)==0;driver_glide3::diagnostics::batching=(enabled&64)==0;driver_glide3::diagnostics::deltaState=(enabled&128)==0;driver_glide3::diagnostics::ownershipReuse=(enabled&256)==0;driver_glide3::diagnostics::drawSampling=(enabled&512)==0;}
 extern "C" EMSCRIPTEN_KEEPALIVE const char* nfs_glide3_diagnostics_snapshot() {static std::string result;result=driver_glide3::diagnostics::snapshot();return result.c_str();}
+#endif

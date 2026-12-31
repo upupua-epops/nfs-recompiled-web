@@ -94,7 +94,7 @@ The source nfs3.exe/controller/reference archives remain intact.
 A fresh reproduction uses existing tools only:
 
 ```sh
-source "/Volumes/WD Black SN770 2TB/Development/emsdk/emsdk_env.sh"
+source "$NFS_DEVELOPMENT_ROOT/emsdk/emsdk_env.sh"
 export EM_CACHE="$PWD/local/emscripten-cache"
 export EM_PORTS="$PWD/local/emscripten-ports"
 # Use NEW ignored output paths; see the generator's --help.

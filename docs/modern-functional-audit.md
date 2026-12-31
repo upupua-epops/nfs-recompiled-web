@@ -28,7 +28,7 @@ was produced. Modern remains the only active target at
 
 Checkpoint **63106b4bd8e6b7d9af1b64206e91c7caa914823e**:
 **Stabilize Modern Patch web runtime and implement snapshot audio**.
-Branch `port-web`, exact origin `https://github.com/upupua-epops/nfs3-web.git`.
+Branch `port-web`, exact origin `https://github.com/upupua-epops/nfs-recompiled-web.git`.
 The normal push succeeded; a subsequent remote-head query returned this same
 hash. Sources, generators, configuration, tests and documentation were reviewed;
 game/patch data, local references, builds and logs were excluded. The audit
@@ -43,7 +43,7 @@ and its configurations. Automation did not finish a race. Counters do not establ
 audible correctness, and the snapshot sound was not specifically reported tested.
 
 The supplied log was read from
-`/Users/gago/Downloads/nfs3-modern-perf-20261025T142100Z-browser-log.txt`:
+`$USER_HOME/Downloads/nfs3-modern-perf-20261025T142100Z-browser-log.txt`:
 682,904 bytes, SHA-256
 `c34f0d10584ca27623d03d882d3e6183f9ddf3ab1833a91872a788e1f22b1a4d`.
 The user-designated attachment contained the request; the log itself was treated

@@ -13,6 +13,7 @@
 #endif
 
 #include <sstream>
+#include <optional>
 
 namespace custom_event {
 
@@ -31,6 +32,11 @@ inline constexpr unsigned roomTextBase = trackBase + capacity + 1;
 inline constexpr std::array<const char*, 15> roomLabels{
     "9", "10", "11", "12", "13", "14", "15", "Apply Event", "Select valid circuits and rounds",
     "Single Race", "Custom Event", "Conversion", "Select a civilian car for Conversion", "Laps", "Automatic"};
+inline constexpr unsigned trafficTextBase = roomTextBase + roomLabels.size();
+inline constexpr std::array<const char*, 5> trafficLabels{
+    "Off", "Original (8)", "Medium (16)", "High (24)", "Rush Hour (40)"};
+inline constexpr unsigned opponentsTextBase = trafficTextBase + trafficLabels.size();
+inline constexpr unsigned opponentChoices = 16;
 inline constexpr unsigned roomHeaderId = roomTextBase + 9;
 inline constexpr unsigned roomModeLabelId = roomTextBase + 10;
 inline constexpr std::array<const char*, 6> roomNativeModeLabels{
@@ -52,9 +58,14 @@ inline constexpr bool localConversionAvailable = false;
 inline constexpr unsigned originalCount = addon_garage::tracks.size();
 inline constexpr unsigned maxRounds = 8;
 inline constexpr unsigned maxRoomRounds = 15;
+inline constexpr unsigned maxLocalRounds = 15;
 inline constexpr unsigned pageSize = 10;
 static_assert(labels.size() == frontend_text_ids::customEventFixedLabels);
-static_assert(roomTextBase + roomLabels.size() <= frontend_text_ids::controlsBase);
+static_assert(opponentsTextBase + opponentChoices <= frontend_text_ids::controlsBase);
+inline constexpr uint16_t roundLabel(unsigned ordinal) {
+    return uint16_t(ordinal <= maxRounds ? textBase + 10 + ordinal :
+        roomTextBase + ordinal - maxRounds - 1);
+}
 inline std::vector<char> roomRecords;
 inline bool roomEditorRequested = false;
 inline bool roomEditorEligible = false;
@@ -152,12 +163,15 @@ class Menu final : public win32::GenericResource {
 public:
     static inline Menu* active = nullptr;
 
-    explicit Menu(win32::WinApplication* app) : area_(listOffset + listStride * 6)
+    explicit Menu(win32::WinApplication* app) : area_(listOffset + listStride * 8)
     {
         for (unsigned i = 0; i < labels.size(); ++i)
             put(app, text(textBase + i), labels[i]);
         for (unsigned i = 0; i < roomLabels.size(); ++i)
             put(app, text(roomTextBase + i), roomLabels[i]);
+        for (unsigned i = 0; i < trafficLabels.size(); ++i)
+            put(app, text(trafficTextBase + i), trafficLabels[i]);
+        setOpponentLabels(app, false);
         for (unsigned i = 0; i < addon_garage::tracks.size(); ++i)
             tracks.push_back({{}, addon_garage::tracks[i], i, 63});
         std::ifstream catalogue("/nfs3-custom-tracks/catalogue.tsv");
@@ -190,19 +204,25 @@ public:
             app->getMemory<uint16_t>(modeFlags() + 2 * modeCount++) = 1;
         }
         app->getMemory<uint16_t>(modeList() + 2 * modeCount) = 0;
-        for (unsigned listIndex = 1; listIndex <= 5; ++listIndex) {
+        for (unsigned listIndex = 1; listIndex <= 7; ++listIndex) {
             app->getMemory<Word>(extraSelection(listIndex)) = 0;
-            for (unsigned i = 0; i < maxRoomRounds; ++i)
+            for (unsigned i = 0; i < maxChoices - 1; ++i)
                 app->getMemory<uint16_t>(extraFlags(listIndex) + 2 * i) = 1;
         }
+        for (unsigned i = 0; i < trafficLabels.size(); ++i)
+            app->getMemory<uint16_t>(extraList(6) + 2 * i) = trafficTextBase + i;
+        app->getMemory<uint16_t>(extraList(6) + 2 * trafficLabels.size()) = 0;
+        for (unsigned i = 0; i < opponentChoices; ++i)
+            app->getMemory<uint16_t>(extraList(7) + 2 * i) = opponentsTextBase + i;
+        app->getMemory<uint16_t>(extraList(7) + 2 * opponentChoices) = 0;
         app->getMemory<uint16_t>(extraList(4)) = textBase + 7;
         app->getMemory<uint16_t>(extraList(4) + 2) = textBase + 8;
         if constexpr (roomConversionAvailable)
             app->getMemory<uint16_t>(extraList(4) + 4) = conversionLabelId;
         app->getMemory<uint16_t>(extraList(4) + (roomConversionAvailable ? 6 : 4)) = 0;
-        for (unsigned i = 0; i < maxRounds - 1; ++i)
-            app->getMemory<uint16_t>(extraList(2) + 2 * i) = textBase + 12 + i;
-        app->getMemory<uint16_t>(extraList(2) + 2 * (maxRounds - 1)) = 0;
+        for (unsigned i = 0; i < maxLocalRounds - 1; ++i)
+            app->getMemory<uint16_t>(extraList(2) + 2 * i) = roundLabel(i + 2);
+        app->getMemory<uint16_t>(extraList(2) + 2 * (maxLocalRounds - 1)) = 0;
         for (unsigned i = 0; i < pages(); ++i) {
             app->getMemory<uint16_t>(extraList(3) + 2 * i) = textBase + 19 + i;
             const unsigned first = i * pageSize + 1;
@@ -228,7 +248,18 @@ public:
     Word roomRaceFlags() const { return extraFlags(5); }
     Word extraSelection(unsigned index) const { return selection() + listOffset + listStride * index; }
     Word extraList(unsigned index) const { return extraSelection(index) + 4; }
-    Word extraFlags(unsigned index) const { return extraList(index) + 2 * (maxRoomRounds + 1); }
+    Word extraFlags(unsigned index) const { return extraList(index) + 2 * maxChoices; }
+
+    void setOpponentLabels(win32::WinApplication* app, bool countsOnly) const
+    {
+        for (unsigned i = 0; i < opponentChoices; ++i) {
+            auto label = std::to_string(i);
+            if (!countsOnly)
+                label += (i == 1 ? " Opponent / " : " Opponents / ") +
+                    std::to_string(i + 1) + (i ? " Racers" : " Racer");
+            put(app, text(opponentsTextBase + i), label);
+        }
+    }
 
     const Track* selected(win32::WinApplication* app) const
     {
@@ -284,7 +315,7 @@ public:
     bool civilianRequired = false;
     std::array<char, 0x20f0> previousConfig{};
     std::vector<char> previousRecords;
-    std::array<unsigned, maxRounds> rounds{};
+    std::array<unsigned, maxLocalRounds> rounds{};
     std::array<Word, 4> conditions{};
     unsigned editingRound = 0;
     unsigned roundCount = 1;
@@ -303,8 +334,9 @@ public:
 private:
     static constexpr unsigned stride = 256;
     static constexpr unsigned textOffset = 8 + 4 * (capacity + 1);
-    static constexpr unsigned listOffset = textOffset + stride * (roomTextBase + roomLabels.size() - textBase);
-    static constexpr unsigned listStride = 4 + 4 * (maxRoomRounds + 1);
+    static constexpr unsigned listOffset = textOffset + stride * (opponentsTextBase + opponentChoices - textBase);
+    static constexpr unsigned maxChoices = opponentChoices + 1;
+    static constexpr unsigned listStride = 4 + 4 * maxChoices;
 
     static void put(win32::WinApplication* app, Word address, const std::string& value)
     {
@@ -332,7 +364,8 @@ inline bool text(win32::WinApplication* app, x86::CPU& cpu)
         cpu.esp += 4; // Equivalent to the native RET at 0x4d185c.
         return true;
     };
-    if ((id >= textBase && id < trackBase + capacity) || (id >= roomTextBase && id < roomTextBase + roomLabels.size()))
+    if ((id >= textBase && id < trackBase + capacity) ||
+        (id >= roomTextBase && id < opponentsTextBase + opponentChoices))
         return returnText(menu(app).text(id));
     if (Menu::active && Menu::active->configuring && id >= 0x66 && id < 0x6e) {
         const auto& model = *Menu::active;
@@ -468,6 +501,10 @@ inline bool list(win32::WinApplication* app, x86::CPU& cpu, addon_garage::List k
         extra = 3;
     else if (addon_garage::equals(app, cpu.eax, "cstroommode"))
         extra = 4;
+    else if (addon_garage::equals(app, cpu.eax, "csttraffic"))
+        extra = 6;
+    else if (addon_garage::equals(app, cpu.eax, "cstopponents"))
+        extra = 7;
     else if (!selectingTrack && !addon_garage::equals(app, cpu.eax, "cstmodes"))
         return false;
     auto& model = menu(app);
@@ -485,6 +522,110 @@ inline bool list(win32::WinApplication* app, x86::CPU& cpu, addon_garage::List k
 }
 
 inline bool configuring() { return Menu::active && Menu::active->configuring; }
+
+inline constexpr Word nativeLapSelection = 0x6fd4b0;
+inline constexpr Word tournamentDefaultLapSelection = 1; // Four laps in EA's list.
+
+inline bool useNativeTournamentLapDefault(win32::WinApplication* app)
+{
+    return !configuring() || Menu::active->racing ||
+        app->getMemory<Word>(0x6fd3b0) > 1;
+}
+
+inline unsigned minimumLocalOpponents(win32::WinApplication* app, Word mode, bool conversion)
+{
+    if (mode == 1 || conversion)
+        return 1;
+    if (mode != 3)
+        return 0;
+    const Word modelId = app->getMemory<Word>(0x6fd2bc);
+    const Word record = modelId < car_catalogue::capacity ?
+        Word(app->getMemory<Word>(car_catalogue::cache + 4 * modelId)) : 0;
+    // A human interceptor needs at least one civilian target.
+    return record && win32::MemMap::containsRange(record, 0x384) &&
+        (app->getMemory<Word>(record + 0x380) & 0x10) ? 1 : 0;
+}
+
+inline std::optional<unsigned> raceTrafficLevel(win32::WinApplication* app)
+{
+    if (!configuring() || !Menu::active->racing)
+        return std::nullopt;
+    const auto& model = *Menu::active;
+    unsigned trackRow = model.raceTrack;
+    const Word mode = app->getMemory<Word>(0x6fd3b8);
+    if (mode == 1 || mode == 2) {
+        // EA constructs each championship grid before configureRace activates
+        // the new track. Check traffic support against this round's track.
+        const unsigned current = app->getMemory<uint16_t>(mode == 1 ? 0x6fd40c : 0x6fd3bc);
+        if (current >= model.roundCount)
+            return std::nullopt;
+        trackRow = model.rounds[current];
+    }
+    const auto* track = model.at(trackRow);
+    if (!track)
+        return std::nullopt;
+    const unsigned selected = app->getMemory<Word>(model.extraSelection(6));
+    if (selected >= trafficLabels.size())
+        return std::nullopt;
+    return (track->variants & 16) ? selected : 0;
+}
+
+inline std::optional<unsigned> raceOpponentCount(win32::WinApplication* app)
+{
+    if (!configuring() || !Menu::active->racing)
+        return std::nullopt;
+    const auto& model = *Menu::active;
+    if (app->getMemory<Word>(0x6fd3b8) == 2)
+        return model.roundCount;
+    const unsigned selected = app->getMemory<Word>(model.extraSelection(7));
+    return selected < opponentChoices ? std::optional<unsigned>(selected) : std::nullopt;
+}
+
+inline void setSingleRaceRivals(win32::WinApplication* app)
+{
+    if (app->getMemory<Word>(0x6fd3b0) <= 1 && app->getMemory<Word>(0x6fd3b8) == 0)
+        if (const auto count = raceOpponentCount(app)) {
+            app->getMemory<Word>(0x6fd520) = *count;
+        }
+}
+
+inline void setKnockoutGridSize(win32::WinApplication* app, x86::CPU& cpu)
+{
+    if (app->getMemory<Word>(0x6fd3b0) <= 1 && app->getMemory<Word>(0x6fd3b8) == 2)
+        if (const auto count = raceOpponentCount(app))
+            cpu.edi = *count + 1;
+}
+
+inline void setTournamentGridSize(win32::WinApplication* app, x86::CPU& cpu)
+{
+    if (app->getMemory<Word>(0x6fd3b0) <= 1 && app->getMemory<Word>(0x6fd3b8) == 1)
+        if (const auto count = raceOpponentCount(app))
+            cpu.esi = *count + 1;
+}
+
+inline uint16_t tournamentPoints(win32::WinApplication* app, unsigned position)
+{
+    // The PE contains eight point values; the following words are unrelated
+    // code/data. Preserve EA's original top-eight table and give lower places
+    // zero, as the existing custom IPX Tournament does.
+    if (configuring() && Menu::active->racing && app->getMemory<Word>(0x6fd3b8) == 1 &&
+        position >= 8)
+        return 0;
+    return app->getMemory<uint16_t>(0x454f10 + position * 2);
+}
+
+inline Word tournamentTrackLabel(win32::WinApplication* app, unsigned roundIndex)
+{
+    // This separate EA result-caption path also indexes its eight-track
+    // Tournament schedule. Use the selected local round before that read.
+    if (configuring() && Menu::active->racing && app->getMemory<Word>(0x6fd3b8) == 1) {
+        if (roundIndex >= Menu::active->roundCount)
+            return 8; // EA's existing non-track caption path.
+        const auto* track = Menu::active->at(Menu::active->rounds[roundIndex]);
+        return track ? track->profile : 8;
+    }
+    return app->getMemory<Word>(0x55d004 + roundIndex * 4);
+}
 
 inline int artworkIndex(win32::WinApplication* app)
 {
@@ -538,6 +679,13 @@ inline int roundEnds(win32::WinApplication* app, Word mode, unsigned remaining =
     if (!configuring() || !Menu::active->racing || Word(app->getMemory<Word>(0x6fd3b8)) != mode)
         return -1;
     return Menu::active->raceRound + remaining + 1 >= Menu::active->roundCount;
+}
+
+inline void boundNativeRoundLookup(win32::WinApplication* app, x86::CPU& cpu, Word mode)
+{
+    if (configuring() && Menu::active->racing && app->getMemory<Word>(0x6fd3b8) == mode &&
+        Word(cpu.eax) >= (mode == 2 ? 7u : 8u))
+        cpu.eax = 0;
 }
 
 inline void activateTrack(Menu& model, unsigned row)
@@ -605,8 +753,16 @@ inline void selectRoundTrack(win32::WinApplication* app, x86::CPU& cpu, Word mod
 
 inline void syncRounds(win32::WinApplication* app, Menu& model, Word mode, bool trackPage)
 {
-    const unsigned count = app->getMemory<Word>(model.extraSelection(2));
-    model.roundCount = mode == 1 ? std::min(maxRounds - 2, count) + 2 : mode == 2 ? 7 : 1;
+    const unsigned minimum = mode == 2 ? 1 : 2;
+    const unsigned choices = maxLocalRounds - minimum + 1;
+    const unsigned count = std::min(choices - 1, Word(app->getMemory<Word>(model.extraSelection(2))));
+    app->getMemory<Word>(model.extraSelection(2)) = count;
+    for (unsigned i = 0; i < choices; ++i)
+        app->getMemory<uint16_t>(model.extraList(2) + 2 * i) = roundLabel(minimum + i);
+    app->getMemory<uint16_t>(model.extraList(2) + 2 * choices) = 0;
+    model.roundCount = mode == 1 || mode == 2 ? count + minimum : 1;
+    if (mode == 2)
+        app->getMemory<Word>(model.extraSelection(7)) = model.roundCount;
     auto selection = app->getMemory<Word>(model.extraSelection(1));
     const auto next = std::min(unsigned(selection), model.roundCount - 1);
     const auto row = Word(app->getMemory<Word>(model.selection()));
@@ -618,7 +774,7 @@ inline void syncRounds(win32::WinApplication* app, Menu& model, Word mode, bool 
     }
     selection = next;
     for (unsigned i = 0; i < model.roundCount; ++i)
-        app->getMemory<uint16_t>(model.extraList(1) + 2 * i) = textBase + 11 + i;
+        app->getMemory<uint16_t>(model.extraList(1) + 2 * i) = roundLabel(i + 1);
     app->getMemory<uint16_t>(model.extraList(1) + 2 * model.roundCount) = 0;
 
     if (!trackPage)
@@ -634,7 +790,7 @@ inline void syncRounds(win32::WinApplication* app, Menu& model, Word mode, bool 
         if (!pageWidget && !countWidget && !addon_garage::equals(app, link, "cstround"))
             continue;
         auto flags = app->getMemory<uint8_t>(widget + 5);
-        if (pageWidget ? model.pages() > 1 : (mode == 1 || (!countWidget && mode == 2)))
+        if (pageWidget ? model.pages() > 1 : (mode == 1 || mode == 2))
             flags &= ~0x10;
         else
             flags |= 0x10;
@@ -645,9 +801,28 @@ inline void render(win32::WinApplication* app, x86::CPU& cpu)
 {
     if (configuring() && (Menu::active->error || Menu::active->civilianRequired)) {
         const Word page = addon_garage::menuName(app);
-        if (addon_garage::equals(app, page, "cstmain") || addon_garage::equals(app, page, "cstloc"))
+        if (addon_garage::equals(app, page, "cstmain") || addon_garage::equals(app, page, "cstloc") ||
+            addon_garage::equals(app, page, "cstopp"))
             addon_garage::Draw(app, cpu, addon_garage::menu(app))
-                .line(Menu::active->civilianRequired ? roomLabels[12] : labels[Menu::active->error],
+                .line(Menu::active->civilianRequired ? roomLabels[12] :
+                      Menu::active->error == 6 ? "Select at least one opponent" : labels[Menu::active->error],
+                      210, 403, addon_garage::yellow);
+    }
+    if (configuring() && !Menu::active->racing && !Menu::active->error &&
+        !Menu::active->civilianRequired &&
+        app->getMemory<Word>(Menu::active->extraSelection(6)) != 0) {
+        const Word page = addon_garage::menuName(app);
+        unsigned unavailable = 0;
+        for (unsigned i = 0; i < Menu::active->roundCount; ++i) {
+            const auto* track = Menu::active->at(Menu::active->rounds[i]);
+            unavailable += track && !(track->variants & 16);
+        }
+        if (unavailable && (addon_garage::equals(app, page, "cstmain") ||
+                            addon_garage::equals(app, page, "cstloc") ||
+                            addon_garage::equals(app, page, "cstopp")))
+            addon_garage::Draw(app, cpu, addon_garage::menu(app))
+                .line("Traffic Off on " + std::to_string(unavailable) +
+                      (unavailable == 1 ? " unsupported round" : " unsupported rounds"),
                       210, 403, addon_garage::yellow);
     }
     if (Menu::active && Menu::active->roomEditing) {
@@ -890,7 +1065,8 @@ inline void frame(win32::WinApplication* app, x86::CPU& cpu)
         restoreRecords(app, cpu, roomRecords, isolatedRoomResults);
     }
     const bool trackPage = addon_garage::equals(app, page, "cstloc");
-    if (addon_garage::equals(app, page, "cstmain") || trackPage) {
+    const bool opponentPage = addon_garage::equals(app, page, "cstopp");
+    if (addon_garage::equals(app, page, "cstmain") || trackPage || opponentPage) {
         auto& model = menu(app);
         if (!model.configuring) {
             std::memcpy(model.previousConfig.data(), &app->getMemory<char>(0x6fbb40), model.previousConfig.size());
@@ -902,8 +1078,11 @@ inline void frame(win32::WinApplication* app, x86::CPU& cpu)
             model.configuring = true;
             model.error = 0;
             model.civilianRequired = false;
-            for (unsigned i = 0; i < maxRounds; ++i)
-                model.rounds[i] = i;
+            app->getMemory<Word>(model.extraSelection(6)) = app->getMemory<Word>(0x6fd4e8) ? 0 : 1;
+            const unsigned nativeNumber = app->getMemory<Word>(0x6fd4d0);
+            app->getMemory<Word>(model.extraSelection(7)) = nativeNumber == 0 ? 0 : nativeNumber == 1 ? 1 : 7;
+            for (unsigned i = 0; i < maxLocalRounds; ++i)
+                model.rounds[i] = i % (originalCount - 1);
         }
         if (!model.racing) {
             model.updateTrackSelection(app);
@@ -913,14 +1092,37 @@ inline void frame(win32::WinApplication* app, x86::CPU& cpu)
                 return;
             if (model.conversion != conversion) {
                 model.civilianRequired = false;
+                model.setOpponentLabels(app, conversion);
 #if NFS_CONVERSION_LOCAL_TRIAL
                 if (conversion) app->getMemory<Word>(0x6fd4b4) = ::conversion::defaultLaps(2);
 #endif
             }
             model.conversion = conversion;
             const Word native = conversion ? 3 : nativeModes[mode];
+            if (native == 1 && app->getMemory<Word>(0x6fd3b8) != native)
+                app->getMemory<Word>(nativeLapSelection) = tournamentDefaultLapSelection;
             app->getMemory<Word>(0x6fd3b8) = native;
             syncRounds(app, model, native, trackPage);
+            const unsigned minimum = minimumLocalOpponents(app, native, conversion);
+            auto opponents = app->getMemory<Word>(model.extraSelection(7));
+            if (opponents < minimum)
+                opponents = minimum;
+            if (opponentPage) {
+                for (unsigned choice = 0; choice < opponentChoices; ++choice)
+                    app->getMemory<uint16_t>(model.extraFlags(7) + 2 * choice) =
+                        native == 2 ? choice == model.roundCount : choice >= minimum;
+                const Word descriptor = app->getMemory<Word>(0x559230);
+                if (win32::MemMap::containsRange(descriptor, 0x1a)) {
+                    for (unsigned i = app->getMemory<uint16_t>(descriptor + 0x18); i < 2000; ++i) {
+                        const Word widget = 0x604ee0 + i * 188;
+                        if (!win32::MemMap::containsRange(widget, 0x14) || !app->getMemory<Word>(widget)) break;
+                        if (!addon_garage::equals(app, app->getMemory<Word>(widget + 0x10), "cstopponents")) continue;
+                        // Keep EA's Number row visible so Knockout shows its
+                        // calculated grid.
+                        app->getMemory<uint8_t>(widget + 5) &= ~0x10;
+                    }
+                }
+            }
             const auto* track = model.selected(app);
             if (track)
                 app->getMemory<Word>(0x6fd4ac) = track->profile;
@@ -971,9 +1173,18 @@ inline bool acceptRace(win32::WinApplication* app, Word action)
     }
     model.updateTrackSelection(app);
     syncRounds(app, model, mode, false);
-    // EA's native traffic option stores 1 for Off.
-    const bool traffic = app->getMemory<Word>(0x6fd4e8) == 0;
-    unsigned required = (mode == 3 ? 32 : 0) | (traffic ? 16 : 0);
+    const unsigned rivals = app->getMemory<Word>(model.extraSelection(7));
+    if (rivals >= opponentChoices || rivals < minimumLocalOpponents(app, mode, model.conversion)) {
+        model.error = 6;
+        return false;
+    }
+    if (app->getMemory<Word>(model.extraSelection(6)) >= trafficLabels.size()) {
+        model.error = 4;
+        return false;
+    }
+    // Traffic support is evaluated separately per round. An incompatible
+    // circuit retains the requested level for later rounds but runs Off.
+    unsigned required = mode == 3 ? 32 : 0;
     for (unsigned i = 0; i < model.conditions.size(); ++i) {
         model.conditions[i] = app->getMemory<Word>(0x6fd4c0 + 4 * i);
         if (model.conditions[i])

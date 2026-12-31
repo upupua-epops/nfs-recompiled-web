@@ -1,3 +1,6 @@
+#ifdef NFS_GLIDE3_RACE_PERFORMANCE
+#include "race-performance/serialized_bridge.h"
+#else
 // Included within driver_probe. No ownership survives a guest VM unlock.
 #ifdef NFS_GLIDE3_GAME_PREVIEW
 void DriverApp::beginRenderEpoch(const x86::CPU& cpu){
@@ -37,4 +40,5 @@ static void hostGraphicsInterop(win32::WinApplication& base,bool begin){
 void installSerializedBridge(DriverApp& app){NFS2_ASSERT(app.graphicsGate);app.setExecutionRelease(beforeExecutionRelease);app.setGraphicsInterop(hostGraphicsInterop);}
 #else
 void installSerializedBridge(DriverApp&){}
+#endif
 #endif

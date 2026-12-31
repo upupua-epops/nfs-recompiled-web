@@ -67,8 +67,16 @@ public:
         auto* target = participant(runner);
         target->role = Role::Police;
         ++issuer->conversions;
-        if (initialAi_ && reinforcementCount_ && issuer->driver.nativeAi && !target->driver.nativeAi && !retired_)
-            retirementRequested_ = true;
+        if (canRetireReinforcements(*issuer, *target)) retirementRequested_ = true;
+        return true;
+    }
+
+    // Start the same retirement before conversion only when the native police
+    // register is full. Credit and role changes still belong to fine().
+    bool requestRetirementForFine(uint32_t generation, uint32_t officer, uint32_t runner) {
+        if (!canFine(generation, officer, runner) || !canRetireReinforcements(*entry(officer), *entry(runner)))
+            return false;
+        retirementRequested_ = true;
         return true;
     }
 
@@ -142,6 +150,10 @@ public:
     bool retirementRequested() const { return retirementRequested_; }
 
 private:
+    bool canRetireReinforcements(const Entry& issuer, const Entry& target) const {
+        return initialAi_ && reinforcementCount_ && issuer.driver.nativeAi && !target.driver.nativeAi && !retired_;
+    }
+
     Entry* participant(uint32_t id) {
         for (std::size_t i = 0; i < count_; ++i)
             if (participants_[i].driver.id == id) return &participants_[i];

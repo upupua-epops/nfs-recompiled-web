@@ -70,6 +70,24 @@ def unsigned_catalogue_branch(body):
     return body.replace(signed_condition, 'cpu.flags.cf || cpu.flags.zf')
 
 
+def safe_tournament_points(body):
+    native = '    cpu.dx = app->getMemory<x86::reg16>(x86::reg32(4542224) /* 0x454f10 */ + cpu.esi * 2);\n'
+    if body != native:
+        raise ValueError('unexpected native Tournament point read')
+    return ('#ifdef NFS_ADDON_CAREER\n'
+            '    cpu.dx = custom_event::tournamentPoints(app, unsigned(cpu.esi));\n'
+            '#else\n' + body + '#endif\n')
+
+
+def safe_tournament_track_label(body):
+    native = '    cpu.ebx = app->getMemory<x86::reg32>(x86::reg32(5623812) /* 0x55d004 */ + cpu.eax * 4);\n'
+    if body != native:
+        raise ValueError('unexpected native Tournament track caption read')
+    return ('#ifdef NFS_ADDON_CAREER\n'
+            '    cpu.ebx = custom_event::tournamentTrackLabel(app, unsigned(cpu.eax));\n'
+            '#else\n' + body + '#endif\n')
+
+
 def patch_player_selector(source, read_pe):
     # EA stores the catalogue ordinal in its selection descriptor. Only the
     # open widget uses display rows, including the hover and scroll positions.
@@ -315,6 +333,21 @@ def patch_results(generation, pe):
     verify_generation(generation)
 
 
+def guard_tournament_lap_default(source, read_pe):
+    pc, encoding = 0x44c269, 'a3b0d46f00'
+    if read_pe(pc, len(encoding) // 2).hex() != encoding:
+        raise ValueError(f'Unexpected Tournament lap default at {pc:#x}')
+    # EA refreshes its original Tournament default during menu updates.
+    def guard(body):
+        native = '    app->getMemory<x86::reg32>(x86::reg32(7328944) /* 0x6fd4b0 */) = cpu.eax;\n'
+        if body != native:
+            raise ValueError('Unexpected translated Tournament lap default')
+        return ('#ifdef NFS_ADDON_CAREER\n'
+                '    if (custom_event::useNativeTournamentLapDefault(app))\n'
+                '#endif\n    ' + body)
+    return patch_instruction(source, pc, encoding, guard)
+
+
 def patch_garage(generation, read_pe, info):
     for pc in (0x442be1, 0x442be8, 0x442c41, 0x442c48, 0x442cdb, 0x442cf5, 0x4d185c, 0x4d188e):
         if read_pe(pc, 1) != b'\xc3':
@@ -326,6 +359,9 @@ def patch_garage(generation, read_pe, info):
         if read_pe(pc, len(original)) != original:
             raise ValueError(f'Unexpected native records boundary for Custom Event at {pc:#x}')
     units = {
+        13: (
+            (0x446317, '8b1c8504d05500', 'custom_event::tournamentTrackLabel'),
+        ),
         12: (
             (0x442b90, '53', 'if (custom_event::list(app, cpu, addon_garage::List::Colour) ||'
              ' addon_garage::list(app, cpu, addon_garage::List::Colour)) return;'),
@@ -356,6 +392,7 @@ def patch_garage(generation, read_pe, info):
              '        app->getMemory<uint32_t>(cpu.ebp - 0x10) = 0;\n'
              '        goto L_0x0044b360;\n    }'),
             (0x44b87d, 'e88ef6ffff', 'addon_garage::changeGroup(app, cpu.eax)'),
+            (0x44c269, 'a3b0d46f00', 'custom_event::useNativeTournamentLapDefault(app)'),
         ),
         15: (
             (0x44e92f, '0f850f010000', 'if (int last = custom_event::roundEnds(app, 1); last >= 0) cpu.flags.zf = last;'),
@@ -363,8 +400,11 @@ def patch_garage(generation, read_pe, info):
             (0x44ea23, '7513', 'if (int last = custom_event::roundEnds(app, 2, 1); last >= 0) cpu.flags.zf = last;'),
             (0x44efec, 'ba9c945300', 'addon_garage::finish(app);'),
             (0x45078c, 'e87fedffff', 'custom_event::prepareRoomRecords(app);'),
+            (0x452020, '53', 'cpu.eax = custom_opponents::expand(*app, cpu.eax);'),
+            (0x452190, '56', 'cpu.eax = custom_opponents::expand(*app, cpu.eax);'),
         ),
         16: (
+            (0x4550b5, '668b1475104f4500', 'custom_event::tournamentPoints'),
             (0x45542d, 'e8dea0ffff', 'custom_event::prepareRoomRecords(app);'),
         ),
         18: (
@@ -385,8 +425,15 @@ def patch_garage(generation, read_pe, info):
             (0x468ea6, 'eb28', 'cpu.esi = addon_garage::previewModel(app, cpu.esi);'),
         ),
         21: (
+            (0x4739b2, 'f6052eeb550020',
+             'custom_opponents::nameRival(*app, app->getMemory<uint32_t>(cpu.ebp - 0x14));'),
+            (0x473ddb, '31c9', 'custom_event::setSingleRaceRivals(app);'),
+            (0x47421e, 'a118d56f00', 'custom_event::setKnockoutGridSize(app, cpu);'),
+            (0x4742d6, '8b0445fcd36f00', 'custom_event::boundNativeRoundLookup(app, cpu, 2);'),
             (0x4742ee, 'a3acd46f00', 'custom_event::selectRoundTrack(app, cpu, 2);'),
+            (0x47432e, '8b048504d05500', 'custom_event::boundNativeRoundLookup(app, cpu, 1);'),
             (0x47433a, 'a3acd46f00', 'custom_event::selectRoundTrack(app, cpu, 1);'),
+            (0x4745a3, '8b1518d56f00', 'custom_event::setTournamentGridSize(app, cpu);'),
         ),
         26: (
             (0x4a36f8, 'e8f3fcffff', 'custom_event::configureRace(app);'),
@@ -399,6 +446,7 @@ def patch_garage(generation, read_pe, info):
             (0x4cf0e1, '7502', 'if (int last = custom_event::roundEnds(app, 1); last >= 0) cpu.flags.zf = last;'),
         ),
         33: (
+            (0x4d1000, '51', 'cpu.eax = custom_opponents::expand(*app, cpu.eax);'),
             (0x4d1850, '3da2070000', 'if (custom_event::text(app, cpu) || addon_garage::text(app, cpu)) return;'),
         ),
     }
@@ -417,14 +465,21 @@ def patch_garage(generation, read_pe, info):
         for pc, raw, call in sites:
             if read_pe(pc, len(raw) // 2).hex() != raw:
                 raise ValueError(f'Unexpected native Garage boundary at {pc:#x}')
-            if pc == 0x44b87d:
+            if pc == 0x44c269:
+                source = guard_tournament_lap_default(source, read_pe)
+            elif pc == 0x44b87d:
                 source = patch_instruction(source, pc, raw, lambda body:
                     f'#ifdef NFS_ADDON_CAREER\n    if (!{call})\n#endif\n    {{\n' +
                     ''.join('    ' + line for line in body.splitlines(keepends=True)) + '    }\n')
+            elif pc == 0x4550b5:
+                source = patch_instruction(source, pc, raw, safe_tournament_points)
+            elif pc == 0x446317:
+                source = patch_instruction(source, pc, raw, safe_tournament_track_label)
             else:
                 source = patch_instruction(source, pc, raw, lambda body:
                     f'#ifdef NFS_ADDON_CAREER\n    {call}\n#endif\n' + body)
         unit.write_text('#ifdef NFS_ADDON_CAREER\n#include <lib/custom_event.h>\n'
+                        '#include <lib/custom_opponent_names.h>\n'
                         '#if defined(NFS_NETIPX18B_NATIVE_LOBBY) && defined(NFS_GLIDE3_TOUCH_PREVIEW)\n'
                         '#include "guest.h"\n#endif\n#endif\n' + source)
         info['files'][unit.name] = fingerprint(unit)

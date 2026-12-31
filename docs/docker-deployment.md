@@ -6,12 +6,14 @@
 
 Use Docker Engine with the Buildx and Compose plugins. Apple Silicon needs a Linux builder with amd64 emulation enabled. Ubuntu on Intel or AMD builds and runs natively. The container builder installs Emscripten and the other build tools. [Docker multi-platform builds](https://docs.docker.com/build/building/multi-platform/)
 
-Install Python 3.11 or later on the build host to retain effective car IDs. Keep a private backup of `inputs/addon-identities.json` alongside your collection. A Docker build brings its active assignments back to this file before tagging the resulting image. Seed the file from your previous vehicle manifest before introducing colliding packages to an existing collection. [Addon format and migration](https://github.com/upupua-epops/nfs3-web/blob/port-web/docs/new-car-addons.md)
+Install Python 3.11 or later on the build host to retain effective car IDs. Keep a private backup of `inputs/addon-identities.json` alongside your collection. A Docker build brings its active assignments back to this file before tagging the resulting image. Seed the file from your previous vehicle manifest before introducing colliding packages to an existing collection. [Addon format and migration](https://github.com/upupua-epops/nfs-recompiled-web/blob/port-web/docs/new-car-addons.md)
 
 Place your PC disc data track at `inputs/NFS3.iso` and the official Modern Patch archive at `inputs/nfs3_modern_patch_v1.6.1.7z`. The container build reads prepared folders from `inputs/addons/`. It also imports optional collections extracted to `inputs/Update_models/`, `inputs/NFS_CARS_TO_ADD/` and `inputs/NFS_TRACKS_UPDATE/`. Supply each add-on through one source.
 
+Use the same private `inputs/lod-private/` directory on macOS and Linux to reproduce previously validated vehicle geometry. The builder verifies the cached VIVs before reuse. Use `--lod=on` to require valid LODs. Blender stays in the build stage.
+
 ```sh
-./build.sh --docker
+./build.sh --docker --lod=on
 ./scripts/export-docker.sh nfs-recompiled:local build/nfs3-portable
 ```
 

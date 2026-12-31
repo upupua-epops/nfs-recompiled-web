@@ -4,6 +4,7 @@ cd "$(dirname "$0")/.."
 root="$PWD"
 profile=${1:?Missing Docker profile}
 diagnostics=${2:?Missing Docker diagnostics setting}
+lod=${3:-auto}
 image=${NFS_DOCKER_IMAGE:-nfs-recompiled:local}
 jobs=${NFS_BUILD_JOBS:-4}
 [[ "$jobs" =~ ^[1-9][0-9]*$ ]] || { echo 'NFS_BUILD_JOBS must be a positive integer.' >&2; exit 2; }
@@ -39,10 +40,29 @@ else
     (umask 077; printf '{"schema":1,"assignments":{}}\n' > "$scratch/addon-identities.json")
 fi
 
+# Import only reusable, content-keyed LOD entries. The builder revalidates
+# every candidate against its source VIV and current policy before using it.
+"$registry_python" -B - "$root/inputs/lod-private/cache" "$scratch/lod-cache" <<'PYLOD'
+from pathlib import Path
+import re
+import shutil
+import sys
+
+source, destination = (Path(arg) for arg in sys.argv[1:])
+destination.mkdir(mode=0o700)
+if source.is_dir():
+    for entry in source.iterdir():
+        if entry.is_file() and not entry.is_symlink() and (
+            entry.name == "legacy-blender.sha256" or re.fullmatch(r"[a-f0-9]{64}\.(?:viv|json)", entry.name)
+        ):
+            shutil.copyfile(entry, destination / entry.name)
+PYLOD
+
 docker buildx build --platform linux/amd64 --load --tag "$staging" \
     --build-context "nfsrevision=$scratch" \
     --build-arg "NFS_DOCKER_PROFILE=$profile" \
     --build-arg "NFS_DOCKER_DIAGNOSTICS=$diagnostics" \
+    --build-arg "NFS_DOCKER_LOD=$lod" \
     --build-arg "NFS_DOCKER_JOBS=$jobs" "$root"
 loaded=1
 # Bring back classifications and IDs before exposing the local image tag.

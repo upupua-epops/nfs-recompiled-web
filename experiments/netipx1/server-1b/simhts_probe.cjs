@@ -45,7 +45,7 @@ if (process.env.NET_IPX_VEHICLE_DATA) {
     assert(mode === '--live-ipx-native-cpu-thrash' && /^[a-f0-9]{64}$/.test(process.env.NET_IPX_VEHICLE_DATA));
     let text = ini.toString('latin1');
     for (const [profile, original] of [['AllowHugeTextures=1', 'AllowHugeTextures=0'],
-        ['OwnHeapLimitMb=64', 'OwnHeapLimitMb=32']]) {
+        ['OwnHeapLimitMb=80', 'OwnHeapLimitMb=32']]) {
         const line = new RegExp('^' + profile + '(?=\\r?$)', 'gm');
         assert.equal([...text.matchAll(line)].length, 1, 'Expected add-on setting: ' + profile);
         text = text.replace(line, original);

@@ -21,3 +21,8 @@ deployment
 /inputs/addon-identities.json
 /inputs/addon-identities.lock
 /inputs/.addon-identities-*
+
+/inputs/lod-private/*
+!/inputs/lod-private/exceptions.json
+!/inputs/lod-private/reviewed/
+!/inputs/lod-private/reviewed/**

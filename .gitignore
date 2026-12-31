@@ -14,3 +14,11 @@ build
 __pycache__/
 
 /music/
+
+# Private development collections and legacy local game binaries
+/New_Cars/
+/rebuild-inputs/
+/nfs2se/*.dll
+/nfs2se/*.exe
+/nfs3hp/*.dll
+/nfs3hp/*.exe

@@ -1,3 +1,6 @@
+#ifdef NFS_GLIDE3_RACE_PERFORMANCE
+#include "race-performance/draw_contract.h"
+#else
 #pragma once
 #include <array>
 #include <algorithm>
@@ -168,3 +171,4 @@ inline const char* textureUploadShapeError(int tmu,int lod,int large,int aspect,
     return nullptr;
 }
 }
+#endif

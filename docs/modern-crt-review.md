@@ -15,7 +15,7 @@ below is historical analysis, not an active implementation plan.
 
 Persistence was saved as **021d9e9252939eb37ef122c8071a1d51ee68ff96**, **Persist
 player settings and fix audio menu callback translation**, and pushed normally
-to `origin/port-web` at `https://github.com/upupua-epops/nfs3-web.git` before this
+to `origin/port-web` at `https://github.com/upupua-epops/nfs-recompiled-web.git` before this
 review. The user confirmed name retention after OK/save/reload and Audio-menu
 operation/settings retention after reload in Safari on
 **nfs3-modern-storage-fixed-20261026T225248Z**. That report does not validate a

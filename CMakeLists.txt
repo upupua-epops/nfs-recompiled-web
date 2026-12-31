@@ -614,7 +614,7 @@ function(add_game_exe name)
             message(FATAL_ERROR "Conversion diagnostic tools require a diagnostics build")
         endif()
         set(trial_adapter "${CMAKE_SOURCE_DIR}/scripts/prepare-conversion-asset-trial.py")
-        foreach(part IN ITEMS 0 2 3 7 14 15 18 21 22 30 32)
+        foreach(part IN ITEMS 0 2 3 7 14 15 18 21 22 23 30 32)
             set(trial_input ${DISASM_SOURCES})
             list(FILTER trial_input INCLUDE REGEX "(^|/)nfs3hp[.]${part}[.]cpp$")
             list(LENGTH trial_input trial_input_count)
@@ -636,9 +636,40 @@ function(add_game_exe name)
         endif()
     endif()
 
+    if(EMSCRIPTEN AND NFS_GLIDE3_DEDICATED_VOICE AND NFS_CONVERSION_MODE AND
+       NFS_GLIDE3_TOUCH_UI AND name STREQUAL "nfs3hp")
+        set(race_performance ON)
+        set(performance_adapter "${CMAKE_SOURCE_DIR}/scripts/prepare-race-performance.py")
+        foreach(part IN ITEMS 25 28 29 30 31)
+            set(performance_input ${DISASM_SOURCES})
+            list(FILTER performance_input INCLUDE REGEX "(^|/)nfs3hp[.]${part}[.]cpp$")
+            list(LENGTH performance_input performance_input_count)
+            if(NOT performance_input_count EQUAL 1)
+                message(FATAL_ERROR "Race performance requires one translation for nfs3hp.${part}.cpp")
+            endif()
+            set(performance_output "${CMAKE_CURRENT_BINARY_DIR}/race-performance/nfs3hp.${part}.cpp")
+            add_custom_command(OUTPUT "${performance_output}"
+                COMMAND "${Python3_EXECUTABLE}" -B "${performance_adapter}" "${performance_input}"
+                    "${performance_output}" "${NFS3_WEB_DATA_DIR}/nfs3.exe"
+                DEPENDS "${performance_input}" "${performance_adapter}" "${NFS3_WEB_DATA_DIR}/nfs3.exe"
+                VERBATIM)
+            list(REMOVE_ITEM DISASM_SOURCES "${performance_input}")
+            list(APPEND DISASM_SOURCES "${performance_output}")
+        endforeach()
+    endif()
+
     # adding the headers to the executable source list is what makes CMake
     # aware that the custom command must run before compilation starts.
     add_executable(${name} ${GAME_SOURCES} ${DISASM_SOURCES} ${DISASM_HEADERS})
+    if(race_performance)
+        set(performance_headers "${CMAKE_SOURCE_DIR}/experiments/modern-glide3/race-performance")
+        target_include_directories(${name} PRIVATE "${performance_headers}")
+        target_compile_definitions(${name} PRIVATE NFS_GLIDE3_RACE_PERFORMANCE=1
+            NFS_GLIDE_BATCH_REVIEW=4 NFS_LOD_DISTANCE_PROFILE=2)
+        target_include_directories(nfs_core PRIVATE "${performance_headers}")
+        target_compile_definitions(nfs_core PRIVATE NFS_GLIDE3_RACE_PERFORMANCE=1 NFS_GLIDE_BATCH_REVIEW=4)
+        target_compile_options(${name} PRIVATE -ffp-contract=off)
+    endif()
     if((NFS_CONVERSION_MODE OR NFS_CONVERSION_ASSET_TRIAL) AND name STREQUAL "nfs3hp")
         target_compile_definitions(${name} PRIVATE NFS_CONVERSION_LOCAL_TRIAL=1)
         if(NFS_CONVERSION_ROOM)

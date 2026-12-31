@@ -109,3 +109,61 @@ test('native bridge publishes complete finite snapshots with ordered batches', (
   packets[0].writeFloatBE(Infinity, 26);
   assert.equal(receiveNativeVoice({}, room, packets[0]), false);
 });
+
+test('Conversion moves both directions of Team voice on a ticket and restores roles on Restart', async () => {
+  const a = {}, b = {}, room = { creator: a };
+  const routing = createVoiceRouting({ changed() {}, retire() {}, log() {} });
+  const players = [a, b].map((client, i) => {
+    assert(routing.member(client, room, nodes[i], () => {}));
+    return routing.player(client);
+  });
+  assert.equal(routing.changeMode(a, 1), 'confirmed');
+  routing.startAccepted(room);
+  const initial = [{ node: nodes[0], role: 'interceptor' }, { node: nodes[1], role: 'runner' }];
+  assert(routing.raceConfirmed(room, 'conversion', initial));
+  const channel = players[0].channel;
+  assert.equal(players[1].channel, channel);
+  const grants = players.map((player, i) => {
+    player.granted = true;
+    return { identity: player.identity, sid: 'session-' + i, tracks: [{ sid: 'track-' + i, source: 2 }] };
+  });
+  const revisions = players.map(player => player.revision);
+  const subscriptions = [], edges = new Map();
+  const ctl = createVoiceProximity({
+    api: {
+      async participants(name) { assert.equal(name, channel); return grants; },
+      async subscribe(name, identity, tracks, enabled) {
+        assert.equal(name, channel);
+        subscriptions.push({ identity, tracks, enabled });
+      },
+    },
+    log() {},
+    policy(player, peers) { edges.set(player.identity, peers); },
+  });
+  const runtime = {}, packets = [];
+  attachNativeVoice(runtime, packet => packets.push(packet));
+  let seq = 0;
+  async function fromHost(kind, roles) {
+    runtime.beginNativeVoice(++seq, 6, kind, roles.length);
+    roles.forEach((role, i) => runtime.appendNativeVoice(seq, 0x02000000, i + 1, role));
+    let state;
+    const received = receiveNativeVoice({
+      raceRoles(r, list) { state = routing.raceRoles(r, list); return Boolean(state); },
+    }, room, packets.shift());
+    assert(received);
+    const applying = ctl.maintain(state, true);
+    assert.deepEqual(players.map(player => player.channel), [channel, channel]);
+    assert.deepEqual(players.map(player => player.revision), revisions);
+    assert.deepEqual(players.map(player => player.identity), grants.map(grant => grant.identity));
+    return applying;
+  }
+  await fromHost(2, [2, 1]);
+  for (const player of players) assert.deepEqual(edges.get(player.identity), []);
+  assert.deepEqual(subscriptions.map(update => update.enabled), [false, false]);
+  await fromHost(2, [2, 2]);
+  for (const [i, player] of players.entries()) assert.deepEqual(edges.get(player.identity), [[grants[1-i].identity, 1]]);
+  assert.deepEqual(subscriptions.slice(2).map(update => update.enabled), [true, true]);
+  await fromHost(2, [2, 1]);
+  for (const player of players) assert.deepEqual(edges.get(player.identity), []);
+  assert.deepEqual(subscriptions.slice(4).map(update => update.enabled), [false, false]);
+});

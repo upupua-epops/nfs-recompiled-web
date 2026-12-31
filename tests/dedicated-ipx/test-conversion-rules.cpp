@@ -56,6 +56,18 @@ int main() {
     assert(round.fine(6, 17, 30));
     assert(round.outcome() == Outcome::Abandoned && !round.retirementRequested());
 
+    // The last human fine may have to wait for a full police register to
+    // release a reinforcement slot. The original issuer keeps the credit.
+    assert(round.start(7, drivers.data(), drivers.size(), 30, officers.data(), officers.size()));
+    assert(!round.requestRetirementForFine(6, 44, 17));
+    assert(!round.requestRetirementForFine(7, 44, 23));
+    assert(round.requestRetirementForFine(7, 44, 17));
+    assert(round.retirementRequested() && round.entry(17)->role == Role::Runner);
+    assert(round.entry(44)->conversions == 0 && round.fine(7, 44, 17));
+    round.confirmRetirement();
+    assert(round.entry(17)->role == Role::Police && !round.retirementRequested());
+    assert(round.entry(44)->role == Role::LeftPolice && round.entry(44)->conversions == 1);
+
     std::array<Driver, conversion::maxParticipants> full{};
     for (uint32_t i = 0; i < full.size(); ++i) full[i] = {100 + i, false};
     assert(round.start(7, full.data(), full.size(), 100, nullptr, 0));

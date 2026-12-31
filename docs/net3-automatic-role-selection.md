@@ -4,7 +4,7 @@
 
 Phase A is committed and pushed to `origin/port-web` at
 **`81e1041d9194000777b7aa20cea8595f0f0e0c35`**. Local and remote SHA were checked
-equal. Origin is `https://github.com/upupua-epops/nfs3-web.git`.
+equal. Origin is `https://github.com/upupua-epops/nfs-recompiled-web.git`.
 The25-file checkpoint includes only GFX-DEFAULTS-1, NET-2R/S and associated
 tests/documentation; [its exact inventory](gfx-net2rs-integration.md) excludes
 the eight unrelated headless/space-review files and all generated artifacts.

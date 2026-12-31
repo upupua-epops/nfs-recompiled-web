@@ -32,6 +32,7 @@ function createVoiceRouting({ changed, retire, log, proximity = false, off = fal
     if (role === undefined) return null;
     if (state.mode === 2) return match.proximity;
     if (match.kind === 'normal') return state.common;
+    if (match.kind === 'conversion') return match.teams;
     return role === 'runner' ? match.runners : match.interceptors;
   }
 
@@ -45,6 +46,7 @@ function createVoiceRouting({ changed, retire, log, proximity = false, off = fal
       proximity,
       off,
       spatial: state.phase === phases.race && state.mode === 2,
+      team: state.phase === phases.race && state.mode === 1 && state.match.kind === 'conversion',
       inChannel: player.channel !== null,
     };
   }
@@ -125,7 +127,7 @@ function createVoiceRouting({ changed, retire, log, proximity = false, off = fal
   function raceConfirmed(room, kind, list) {
     const state = stateFor(room);
     if (state.phase !== phases.starting ||
-        !['normal', 'pursuit'].includes(kind) ||
+        !['normal', 'pursuit', 'conversion'].includes(kind) ||
         !Array.isArray(list) || list.length < (solo && kind === 'normal' ? 1 : 2) || list.length > 16)
       return false;
     const roster = new Map();
@@ -139,7 +141,7 @@ function createVoiceRouting({ changed, retire, log, proximity = false, off = fal
       return false;
     const matchId = state.id + '-' + randomUUID();
     state.match = { kind, roster, runners: matchId + '-runners', interceptors: matchId + '-interceptors',
-                    proximity: matchId + '-proximity' };
+                    proximity: matchId + '-proximity', teams: matchId + '-teams' };
     state.phase = phases.race;
     for (const player of state.members) {
       if (roster.has(player.node)) notify(player);
@@ -175,6 +177,18 @@ function createVoiceRouting({ changed, retire, log, proximity = false, off = fal
     return state?.phase === phases.race && state.mode === 2 ? state : undefined;
   }
 
+  function raceRoles(room, list) {
+    const state = states.get(room);
+    if (state?.phase !== phases.race || state.match.kind !== 'conversion' || !Array.isArray(list) ||
+        list.length !== state.match.roster.size ||
+        new Set(list.map(row => row.node)).size !== list.length ||
+        !list.every(row => state.match.roster.has(row.node) &&
+          ['runner', 'interceptor'].includes(row.role)))
+      return undefined;
+    for (const { node, role } of list) state.match.roster.set(node, role);
+    return state;
+  }
+
   function lobbyConfirmed(room, nodes) {
     const state = states.get(room);
     if (!state || state.phase === phases.lobby || !Array.isArray(nodes) || nodes.length > 16 ||
@@ -195,7 +209,8 @@ function createVoiceRouting({ changed, retire, log, proximity = false, off = fal
   }
 
   return {
-    member, leave, changeMode, startAccepted, raceConfirmed, racePresence, raceRetired, lobbyConfirmed, spatialState, view,
+    member, leave, changeMode, startAccepted, raceConfirmed, racePresence, raceRetired, lobbyConfirmed, spatialState,
+    raceRoles, view,
     ownerChanged(room) {
       for (const player of states.get(room)?.members ?? []) notify(player);
     },

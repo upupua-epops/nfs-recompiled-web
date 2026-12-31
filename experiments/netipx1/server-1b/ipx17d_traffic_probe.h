@@ -8,6 +8,9 @@
 #include "../ipx17a_race_roster.h"
 #include "../ipx_hot_pursuit_policy.h"
 #include "../lobby_room_options.h"
+#ifdef NFS_ADDON_CAREER
+#include <lib/custom_event.h>
+#endif
 
 namespace ipx17d {
 inline std::atomic<unsigned> configuredTrafficPool{0};
@@ -15,9 +18,14 @@ inline std::atomic<unsigned> configuredTrafficPool{0};
 inline std::atomic<int> offlineTrafficLevel{-1};
 
 inline std::optional<unsigned> offlineTrafficPool(win32::WinApplication* app) {
+    if (app->getMemory<uint32_t>(0x6fd3b0) > 1 || app->getMemory<uint32_t>(0x7a22e0) != 0)
+        return std::nullopt;
+#ifdef NFS_ADDON_CAREER
+    if (const auto selected = custom_event::raceTrafficLevel(app))
+        return netipx1::lobby_options::trafficPools[*selected];
+#endif
     const int level = offlineTrafficLevel.load(std::memory_order_relaxed);
-    if (level < 0 || unsigned(level) >= netipx1::lobby_options::trafficPools.size() ||
-        app->getMemory<uint32_t>(0x6fd3b0) > 1 || app->getMemory<uint32_t>(0x7a22e0) != 0)
+    if (level < 0 || unsigned(level) >= netipx1::lobby_options::trafficPools.size())
         return std::nullopt;
     return netipx1::lobby_options::trafficPools[level];
 }
@@ -108,6 +116,31 @@ inline constexpr uint32_t liveRaceRecordAddress(uint32_t image, uint32_t address
 }
 
 inline void applyPursuitPopulation(win32::WinApplication* app, const x86::CPU& cpu) {
+#ifdef NFS_ADDON_CAREER
+    if (app->getMemory<uint32_t>(0x6fd3b0) <= 1 && app->getMemory<uint32_t>(0x6fd3b8) == 3) {
+        if (const auto rivals = custom_event::raceOpponentCount(app)) {
+            const auto traffic = offlineTrafficPool(app);
+            const auto get = [&](uint32_t address) { return uint32_t(app->getMemory<uint32_t>(address)); };
+            const unsigned runners = get(0x6fd518), interceptors = get(0x6fd51c);
+            if (!traffic || runners + interceptors != 1 || !win32::MemMap::containsRange(arenaBase, arenaSize))
+                std::abort();
+            if (custom_event::localConversionRace()) {
+                // Conversion retains its native initial police and reinforcement
+                // rules. Only the selectable civilian roster and traffic change.
+                if (!fitsVehiclePool(1 + *rivals + get(0x6fd524), *traffic)) std::abort();
+                app->getMemory<uint32_t>(0x6fd520) = *rivals;
+                app->getMemory<uint32_t>(0x6fd528) = *traffic;
+            } else {
+                const auto plan = netipx1::hot_pursuit::population(runners + *rivals, interceptors, *traffic);
+                if (!plan || interceptors + plan->aiPolice > policeRegisterCapacity) std::abort();
+                app->getMemory<uint32_t>(0x6fd520) = *rivals;
+                app->getMemory<uint32_t>(0x6fd524) = plan->aiPolice;
+                app->getMemory<uint32_t>(0x6fd528) = *traffic;
+            }
+            return;
+        }
+    }
+#endif
     if (const auto traffic = offlineTrafficPool(app)) {
         const auto get = [&](uint32_t address) { return uint32_t(app->getMemory<uint32_t>(address)); };
         const auto racers = get(0x6fd518) + get(0x6fd51c) + get(0x6fd520) + get(0x6fd524);
@@ -147,7 +180,12 @@ inline void applyPursuitPopulation(win32::WinApplication* app, const x86::CPU& c
 }
 
 inline bool pursuitTargetHasRoom(win32::WinApplication* app, uint32_t target) {
-    if (!ipx16b::dedicatedLobbyCapacity(app) || app->getMemory<uint32_t>(0x6fd3b8) != 3)
+    bool enlarged = ipx16b::dedicatedLobbyCapacity(app);
+#ifdef NFS_ADDON_CAREER
+    enlarged |= custom_event::configuring() && custom_event::Menu::active->racing &&
+        !custom_event::Menu::active->conversion;
+#endif
+    if (!enlarged || app->getMemory<uint32_t>(0x6fd3b8) != 3)
         return true;
     if (!win32::MemMap::containsRange(target, 0x62c))
         return false;

@@ -1,3 +1,6 @@
+#ifdef NFS_GLIDE3_RACE_PERFORMANCE
+#include "race-performance/webgl_device.h"
+#else
 #pragma once
 #include "open_contract.h"
 #include <emscripten/html5.h>
@@ -413,3 +416,4 @@ public:
     }
 };
 }
+#endif

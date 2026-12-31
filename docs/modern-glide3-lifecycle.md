@@ -170,7 +170,7 @@ No new runtime dependency, shared opcode implementation or renderer code is adde
 Use the same command as the loader report with a **new** generation output, then:
 
 ```sh
-source "/Volumes/WD Black SN770 2TB/Development/emsdk/emsdk_env.sh"
+source "$NFS_DEVELOPMENT_ROOT/emsdk/emsdk_env.sh"
 export EM_CACHE="$PWD/local/emscripten-cache"
 export EM_PORTS="$PWD/local/emscripten-ports"
 emcmake cmake -S experiments/modern-glide3 -B build/modern-glide3-lifecycle-wasm-v1 -G Ninja \

@@ -9,7 +9,7 @@ VirtualProtect limitations described here remain unchanged.
 Geometry checkpoint **0f4cd84b4774dc599cd49b0c1274920276e8f7cb**, titled
 **Fix web window geometry and preserve display aspect ratio**, was pushed
 normally to `origin/port-web` before this work. The remote hash was checked;
-origin is `https://github.com/upupua-epops/nfs3-web.git`. The user's geometry
+origin is `https://github.com/upupua-epops/nfs-recompiled-web.git`. The user's geometry
 validation concerns preserved proportions on Safari resize only. This follow-up
 is saved by the user-authorized checkpoint **Correct VirtualProtect failure
 semantics for the web runtime**; its separate manual evidence is recorded below.
@@ -146,7 +146,7 @@ No CRT translation or generation inputs changed. Runtime/972 packaged assets and
 launcher build-coherence checks pass independently of game main.
 
 ```sh
-source "/Volumes/WD Black SN770 2TB/Development/emsdk/emsdk_env.sh"
+source "$NFS_DEVELOPMENT_ROOT/emsdk/emsdk_env.sh"
 NFS_WEB_MODE=debug bash scripts/build-web.sh
 node scripts/run-web-probe.cjs build/web-modern-debug/web_memory_protection_test.js
 python3 scripts/serve-web.py --directory build/web-modern-memory-protection

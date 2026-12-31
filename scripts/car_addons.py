@@ -22,31 +22,34 @@ FCE_TABLES = (12, 12, 56, 32, 12, 12)
 def read_viv(path):
     if path.stat().st_size > 64 * 1024 * 1024:
         raise ValueError(f'{path.name}: VIV exceeds the supported size')
-    data = path.read_bytes()
+    return parse_viv(path.read_bytes(), path.name)
+
+
+def parse_viv(data, label):
     if len(data) < 16:
-        raise ValueError(f'{path.name}: incomplete VIV header')
+        raise ValueError(f'{label}: incomplete VIV header')
     magic, length, count, header = struct.unpack_from('>4sIII', data)
     if magic != b'BIGF' or length != len(data) or not 16 <= header <= length or not 0 < count <= 512:
-        raise ValueError(f'{path.name}: unsupported or invalid BIGF header')
+        raise ValueError(f'{label}: unsupported or invalid BIGF header')
     members = {}
     ranges = []
     cursor = 16
     for _ in range(count):
         if cursor + 8 >= header:
-            raise ValueError(f'{path.name}: incomplete VIV directory')
+            raise ValueError(f'{label}: incomplete VIV directory')
         start, size = struct.unpack_from('>II', data, cursor)
         end = data.find(b'\0', cursor + 8, header)
         if end < 0 or not header <= start <= start + size <= length:
-            raise ValueError(f'{path.name}: invalid VIV member bounds')
+            raise ValueError(f'{label}: invalid VIV member bounds')
         name = data[cursor + 8:end].decode('ascii')
         if not name or '/' in name or '\\' in name or name.lower() in members:
-            raise ValueError(f'{path.name}: invalid or duplicate VIV member name')
+            raise ValueError(f'{label}: invalid or duplicate VIV member name')
         members[name.lower()] = (name, data[start:start + size])
         ranges.append((start, start + size))
         cursor = end + 1
     ordered = sorted(ranges)
     if any(a[1] > b[0] for a, b in zip(ordered, ordered[1:])):
-        raise ValueError(f'{path.name}: overlapping VIV members')
+        raise ValueError(f'{label}: overlapping VIV members')
     return members
 
 
@@ -212,7 +215,7 @@ def addon_files(package, spec, stock, car):
     return files, imported, excluded
 
 
-def apply_addons(directory, prepared, track_simulation_files=(), reference_disc=None):
+def apply_addons(directory, prepared, track_simulation_files=(), reference_disc=None, lod_cache=None, lod_mode="auto"):
     if not directory.exists():
         return {}
     if not directory.is_dir() or directory.is_symlink():
@@ -263,7 +266,7 @@ def apply_addons(directory, prepared, track_simulation_files=(), reference_disc=
         replacements[target] = package, spec
 
     if not arrivals:
-        return stage_addons(prepared, replacements, {}, track_simulation_files)
+        return stage_addons(prepared, replacements, {}, track_simulation_files, lod_cache, lod_mode)
 
     stock = list((prepared / CAR_ROOT).iterdir())
     stock_count = sum(p.name != 'traffic' and (p / 'car.viv').is_file() for p in stock)
@@ -298,10 +301,12 @@ def apply_addons(directory, prepared, track_simulation_files=(), reference_disc=
                 additions[car_id] = stage_new_car(package, source, entry, car_id)
             except (OSError, ValueError) as error:
                 raise ValueError(f'{package.name}: {error}') from error
-        return stage_addons(prepared, replacements, additions, track_simulation_files)
+        return stage_addons(prepared, replacements, additions, track_simulation_files, lod_cache, lod_mode)
 
 
-def stage_addons(prepared, replacements, additions, track_simulation_files):
+def stage_addons(prepared, replacements, additions, track_simulation_files, lod_cache=None, lod_mode="auto"):
+    from reviewed_vehicle_lods import load_lod_review, reviewed_lod
+    lod_review = load_lod_review(lod_cache)
     if not replacements and not additions and not track_simulation_files:
         return {}
     manifest, patches = {}, {}
@@ -318,9 +323,28 @@ def stage_addons(prepared, replacements, additions, track_simulation_files):
                             'files': [p.as_posix() for p in sorted(files)]}
         print(f'Addon selected: {package.name}: {target}', flush=True)
 
+    if lod_cache is not None:
+        from automatic_vehicle_lods import prepare_lods
+        for car_id, (files, entry) in additions.items():
+            path = CAR_ROOT / car_id / "car.viv"
+            files[path] = reviewed_lod(files[path], car_id, lod_review)
+        assets = {key:(patches[CAR_ROOT / key / "car.viv"],
+                       key.startswith("traffic/pursuit/") or key in ("lcop", "vcop", "peln"))
+                  for key in replacements if CAR_ROOT / key / "car.viv" in patches}
+        assets.update({key:(files[CAR_ROOT / key / "car.viv"], entry["police"])
+                       for key, (files, entry) in additions.items()})
+        assets = dict(sorted(assets.items(), key=lambda row: (not row[1][1], row[0])))
+        processed, _ = prepare_lods(assets, lod_cache, lod_mode)
+        for key, payload in processed.items():
+            archive = CAR_ROOT / key / "car.viv"
+            (additions[key][0] if key in additions else patches)[archive] = payload
+
     if additions:
         rows = []
         for car_id, (files, entry) in sorted(additions.items()):
+            archive = CAR_ROOT / car_id / "car.viv"
+            if lod_cache is None:
+                files[archive] = reviewed_lod(files[archive], car_id, lod_review)
             for resource in files:
                 if resource in patches or (prepared / resource).exists():
                     raise ValueError(f'duplicate add-on resource: {resource}')
@@ -329,10 +353,16 @@ def stage_addons(prepared, replacements, additions, track_simulation_files):
             print(f'New car selected: {entry["package"]}: {entry["declaredId"]} -> {car_id} (serial {entry["serial"]})', flush=True)
         patches[Path('car-catalogue.tsv')] = ''.join(rows).encode('ascii')
 
+    if lod_cache is None:
+        from automatic_vehicle_lods import report_unprepared
+        imported_vivs = {key: patches[CAR_ROOT / key / "car.viv"] for key in (*replacements, *additions)
+                         if CAR_ROOT / key / "car.viv" in patches}
+        report_unprepared(imported_vivs)
+
     ini = prepared / 'nfs3.ini'
     original_ini = ini.read_bytes()
     overrides = {b'AllowHugeTextures=0': b'AllowHugeTextures=1',
-                 b'OwnHeapLimitMb=32': b'OwnHeapLimitMb=64'}
+                 b'OwnHeapLimitMb=32': b'OwnHeapLimitMb=80'}
     updated_ini = original_ini
     for old, new in overrides.items():
         if original_ini.count(old) != 1:

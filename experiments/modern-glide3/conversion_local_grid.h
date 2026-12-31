@@ -17,26 +17,33 @@ inline void selectLocalPolice(WinApplication& app, const x86::CPU& owner, Native
     // At 474b4c EA has materialized the real human and AI runner rows.
     // The police append loop has not run and the race has yet to load.
     constexpr auto human = ipx17d::configRows;
-    constexpr auto rival = human + ipx17d::configStride;
     constexpr uint32_t humanRunnerCount = 0x6fd518;
     constexpr uint32_t humanPoliceCount = 0x6fd51c;
     constexpr uint32_t aiRunnerCount = 0x6fd520;
     constexpr uint32_t aiPoliceCount = 0x6fd524;
     const auto nativePolice = read(app, aiPoliceCount);
+    const auto rivals = read(app, aiRunnerCount);
+    const auto entrantsCount = 1 + rivals;
     if (read(app, humanRunnerCount) != 1 || read(app, humanPoliceCount) ||
-        read(app, aiRunnerCount) != 1 || !nativePolice ||
-        (read(app, uint32_t(owner.ebp) - 4) != 2) ||
-        !MemMap::containsRange(human, 2 * ipx17d::configStride) || read(app, vivHandle)) return;
+        !rivals || entrantsCount > conversion::maxParticipants || !nativePolice ||
+        (read(app, uint32_t(owner.ebp) - 4) != entrantsCount) ||
+        !MemMap::containsRange(human, entrantsCount * ipx17d::configStride) || read(app, vivHandle)) return;
 
     std::random_device random;
-    const unsigned initial = std::uniform_int_distribution<unsigned>(0, 1)(random);
-    const auto row = initial == 0 ? human : rival;
+    // EA appends the police after the civilian rows. When an AI runner is
+    // selected, use the final AI row so the native runner and police arrays
+    // remain contiguous, without moving a guest configuration or actor.
+    const unsigned initial = std::uniform_int_distribution<unsigned>(0, 1)(random) ? rivals : 0;
+    const auto row = human + initial * ipx17d::configStride;
     const auto civilModel = read(app, row + 0x14);
     if (read(app, row + 0x18) != (initial == 0 ? 1u : 2u)) return;
     PoliceAssignments entrants{};
-    entrants[0].civilian = read(app, human + 0x14);
-    entrants[1].civilian = read(app, rival + 0x14);
-    const auto assignments = drawPolice(app, owner, entrants, 2, catalogueCount, catalogueRecord,
+    for (unsigned slot = 0; slot < entrantsCount; ++slot) {
+        const auto entrant = human + slot * ipx17d::configStride;
+        if (read(app, entrant + 0x18) != (slot ? 2u : 1u)) return;
+        entrants[slot].civilian = read(app, entrant + 0x14);
+    }
+    const auto assignments = drawPolice(app, owner, entrants, entrantsCount, catalogueCount, catalogueRecord,
                                         openViv, readPhysics, closeViv);
     if (!assignments) return;
     const auto interceptor = (*assignments)[initial].interceptor;
@@ -53,7 +60,7 @@ inline void selectLocalPolice(WinApplication& app, const x86::CPU& owner, Native
         std::memcpy(name.data(), &app.getMemory<uint8_t>(row + 0x34), name.size());
         call(app, owner, makePolice, row, initial, 1);
         std::memcpy(&app.getMemory<uint8_t>(row + 0x34), name.data(), name.size());
-        app.getMemory<uint32_t>(aiRunnerCount) = 0;
+        app.getMemory<uint32_t>(aiRunnerCount) = rivals - 1;
         app.getMemory<uint32_t>(aiPoliceCount) = nativePolice - 1;
         car_catalogue::conversionPoliceConfig = row;
     }

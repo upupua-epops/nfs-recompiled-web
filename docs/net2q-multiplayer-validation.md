@@ -121,7 +121,7 @@ replace the real Safari functional acceptance or prove all game state agrees.
 
 Preflight verified `HEAD=bc0ec6e56afc4756eaa4cdd797607aed69c79cab`, active
 branch `port-web`, empty index and the actual origin fetch/push URL:
-`https://github.com/upupua-epops/nfs3-web.git`. A live remote-head check agrees
+`https://github.com/upupua-epops/nfs-recompiled-web.git`. A live remote-head check agrees
 with that parent; no rebase, merge or history rewrite is part of this operation.
 
 All tracked modifications and untracked paths were inventoried, together with

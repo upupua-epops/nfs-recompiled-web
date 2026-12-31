@@ -93,14 +93,21 @@ function createLobbyVoice(config, log, api = roomService(config)) {
     startAccepted: routing.startAccepted, raceConfirmed: routing.raceConfirmed,
     racePresence: routing.racePresence, raceRetired: routing.raceRetired,
     lobbyConfirmed: routing.lobbyConfirmed, refresh,
+    raceRoles(room, rows) {
+      const state = routing.raceRoles(room, rows);
+      if (!state) return false;
+      if (ready && state.mode === 1) void proximity.maintain(state, true);
+      return true;
+    },
     racePositions(room, frame) {
       const state = routing.spatialState(room);
       return state ? proximity.accept(state, frame) : false;
     },
     maintain() {
       if (performance.now() - lastHealth >= 1500) void refresh();
-      if (!ready || !config.proximity) return;
-      const active = new Set([...routing.active()].filter(p => p.granted).map(p => p.state));
+      if (!ready) return;
+      const active = new Set([...routing.active()].filter(p => p.granted &&
+        (config.proximity || p.state.mode === 1)).map(p => p.state));
       for (const state of active) void proximity.maintain(state);
     },
     receive(client, packet, output) {

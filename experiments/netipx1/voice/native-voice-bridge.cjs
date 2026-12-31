@@ -1,7 +1,8 @@
 'use strict';
 
 const header = [0x17, 0x42, 16];
-const phases = new Set([1, 2, 3, 4, 5]);
+const phases = new Set([1, 2, 3, 4, 5, 6]);
+const validKind = (phase, kind) => phase === 1 ? kind >= 0 && kind <= 2 : kind === (phase === 6 ? 2 : 0);
 const positionOp = 17;
 const sampleHeaderSize = 20;
 const positionSize = 18;
@@ -23,7 +24,7 @@ function attachNativeVoice(runtime, send) {
   }
   runtime.beginNativeVoice = (batch, phase, kind, count) => {
     batch >>>= 0;
-    if (batch <= latest || !phases.has(phase) || (kind !== 0 && kind !== 1) ||
+    if (batch <= latest || !phases.has(phase) || !validKind(phase, kind) ||
         !Number.isInteger(count) || count < 0 || count > 16) return;
     latest = batch;
     current = { batch, phase, kind, count, rows: [] };
@@ -88,9 +89,8 @@ function receiveNativeVoice(voice, room, packet) {
     return receivePositions(voice, room, packet);
   const phase = packet[3], kind = packet[4], count = packet[5];
   if (!packet.subarray(0, 3).equals(Buffer.from(header)) || !phases.has(phase) ||
-      count > 16 || packet.length !== 6 + count * 7 || (kind !== 0 && kind !== 1))
+      count > 16 || packet.length !== 6 + count * 7 || !validKind(phase, kind))
     return false;
-  if (phase !== 1 && kind !== 0) return false;
   const roster = [];
   for (let i = 0; i < count; i++) {
     const offset = 6 + i * 7;
@@ -101,7 +101,8 @@ function receiveNativeVoice(voice, room, packet) {
       return false;
     roster.push({ node, role: ['driver', 'runner', 'interceptor'][role] });
   }
-  if (phase === 1) return voice.raceConfirmed(room, kind === 0 ? 'normal' : 'pursuit', roster);
+  if (phase === 1) return voice.raceConfirmed(room, ['normal', 'pursuit', 'conversion'][kind], roster);
+  if (phase === 6) return voice.raceRoles(room, roster);
   const nodes = roster.map(row => row.node);
   if (phase === 2) return voice.lobbyConfirmed(room, nodes);
   if (phase === 3) return voice.racePresence(room, nodes);

@@ -26,7 +26,7 @@ macOS Apple Silicon. There was no applicable AGENTS.md in the checkout or its
 ancestors. No Neo Geo/ngdevkit hardware or toolchain requirements apply.
 
 ```sh
-source "/Volumes/WD Black SN770 2TB/Development/emsdk/emsdk_env.sh"
+source "$NFS_DEVELOPMENT_ROOT/emsdk/emsdk_env.sh"
 # Once only, into a NEW directory; never overwrite a previous preparation:
 python3 scripts/prepare-web-data.py local/resource-audit-egqtxajs/original-cd-files --output local/web-data-paths
 NFS_WEB_MODE=perf bash scripts/build-web.sh local/web-data-paths

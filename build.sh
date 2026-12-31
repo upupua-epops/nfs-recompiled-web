@@ -10,13 +10,16 @@ preview=()
 profile=production
 diagnostics=()
 docker_build=0
+lod=auto
 export NFS_DIAGNOSTICS=OFF
 for arg in "$@"; do
     case "$arg" in
         --preview) preview=(--preview); profile=preview ;;
         --diagnostics) diagnostics=(--diagnostics); export NFS_DIAGNOSTICS=ON ;;
         --docker) docker_build=1 ;;
-        -h|--help) printf 'Usage: ./build.sh [--docker] [--preview] [--diagnostics]\nPorts: production-ports.json\nInputs: inputs/NFS3.iso and inputs/nfs3_modern_patch_v1.6.1.7z\nOptional cars and visual replacements: inputs/addons/\nOptional new circuits: inputs/tracks/ (see docs/custom-tracks.md)\n'; exit 0 ;;
+        --lod=auto|--lod=on|--lod=off) lod=${arg#--lod=} ;;
+        --lod=*) die "Invalid LOD mode: ${arg#--lod=}. Use auto, on or off." ;;
+        -h|--help) printf 'Usage: ./build.sh [--docker] [--preview] [--diagnostics] [--lod=auto|on|off]\nLOD: auto (default) uses Blender when available; on requires valid results; off reuses valid LODs without running Blender.\nPorts: production-ports.json\nInputs: inputs/NFS3.iso and inputs/nfs3_modern_patch_v1.6.1.7z\nOptional cars and visual replacements: inputs/addons/\nOptional new circuits: inputs/tracks/ (see docs/custom-tracks.md)\n'; exit 0 ;;
         *) die "Unknown option: $arg" ;;
     esac
 done
@@ -24,7 +27,7 @@ for input in NFS3.iso nfs3_modern_patch_v1.6.1.7z; do
     [[ -f "inputs/$input" ]] || die "Missing inputs/$input. Place the original file there."
 done
 if [[ "$docker_build" == 1 ]]; then
-    exec bash scripts/build-docker.sh "$profile" "$NFS_DIAGNOSTICS"
+    exec bash scripts/build-docker.sh "$profile" "$NFS_DIAGNOSTICS" "$lod"
 fi
 for tool in git curl cmake ninja; do
     command -v "$tool" >/dev/null || die "Missing $tool. Install the build dependencies for your system."
@@ -62,7 +65,7 @@ export NFS_PACKAGE_SETTINGS="$work/package-settings.json"
 "$NET_IPX_BUILD_PYTHON" -B scripts/production_settings.py \
     --file "${NFS_PORTS_FILE:-$root/production-ports.json}" --profile "$profile" \
     ${diagnostics[@]+"${diagnostics[@]}"} > "$NFS_PACKAGE_SETTINGS"
-"$NET_IPX_BUILD_PYTHON" -B scripts/prepare-disc-release.py --inputs "$root/inputs" --work "$work" --extractor "$extractor"
+"$NET_IPX_BUILD_PYTHON" -B scripts/prepare-disc-release.py --inputs "$root/inputs" --work "$work" --extractor "$extractor" --lod "$lod"
 "$NET_IPX_BUILD_PYTHON" -B scripts/fetch-release-runtime.py "$target" \
     --downloads "$root/.build-tools/downloads" --runtime "$work/runtime"
 export NET_IPX_VOICE_SDK="$work/runtime/livekit-client.umd.js"

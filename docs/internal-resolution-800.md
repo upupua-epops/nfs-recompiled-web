@@ -9,7 +9,7 @@ Capacity/mode details below describe this 800 milestone before that follow-up.
 
 Fullscreen was saved and pushed normally to `origin/port-web` as
 **437b9106c56b5ba4a6ee732feff97d6b95e8398a**, **Add fullscreen support with
-preserved aspect ratio**. Origin is `https://github.com/upupua-epops/nfs3-web.git`.
+preserved aspect ratio**. Origin is `https://github.com/upupua-epops/nfs-recompiled-web.git`.
 The user's validation of `nfs3-modern-fullscreen-20261027T182458Z` covers fullscreen
 entry/exit and image appearance, not a complete race or the exact Escape/menu
 interaction. The four-cycle/backing/CSS/key-release details come from the user's
@@ -134,7 +134,7 @@ Use the existing approved SDK and local caches. The candidate was configured
 separately (the ordinary build script also builds the new probe):
 
 ```sh
-source "/Volumes/WD Black SN770 2TB/Development/emsdk/emsdk_env.sh"
+source "$NFS_DEVELOPMENT_ROOT/emsdk/emsdk_env.sh"
 export EM_CACHE="$PWD/local/emscripten-cache"
 export EM_PORTS="$PWD/local/emscripten-ports"
 emcmake cmake -S . -B build/web-modern-800 -G Ninja \
